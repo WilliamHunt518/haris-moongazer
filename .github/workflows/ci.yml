@@ -30,6 +30,13 @@ jobs:
       - name: Build
         run: ./gradlew --no-daemon installDist
 
+      - name: Unit tests (duo game rules, planner and rooms)
+        run: ./gradlew --no-daemon test
+
+      - name: StratTac study engine unchanged (recorded outputs)
+        working-directory: .
+        run: tools/strattac-golden/check.sh
+
       - name: Smoke test (server starts, scenario loads, key placeholder is substituted)
         env:
           HARIS_MAPS_KEY: ci-placeholder-key
@@ -81,6 +88,30 @@ jobs:
           act '{"type":"FREE_PLAY_END"}' | grep -q '"ok":true'
           curl -sf localhost:44101/strattac/state | grep -q '"phase":"survey"'
           curl -sf localhost:44101/studio.html | grep -q 'HARIS_MAPS_KEY = "ci-placeholder-key"'
+          # Duo mode (Relay Rescue): many games in rooms, each player's token decides their role
+          curl -sf -X POST localhost:44101/reset > /dev/null
+          curl -sf -X POST -d 'file-name=RelayRescue.json' localhost:44101/mode/scenario > /dev/null
+          curl -sf -X POST localhost:44101/mode/scenario/start > /dev/null
+          curl -sf localhost:44101/strattac/config | grep -q '"mode": "duo"'
+          python3 - <<'PY'
+          import json, time, urllib.request
+          base = "http://localhost:44101/strattac/"
+          def post(path, body):
+              return json.load(urllib.request.urlopen(urllib.request.Request(base + path, json.dumps(body).encode())))
+          room = post("room", {"seats": {"strategic": "human", "tactical": "human"}, "seed": 5})
+          rid, tok = room["roomId"], room["tokens"]
+          assert post("action", {"room": rid, "token": tok["strategic"], "type": "DUO_START"})["ok"]
+          time.sleep(7)
+          state = json.load(urllib.request.urlopen(base + "state?room=%s&token=%s" % (rid, tok["tactical"])))
+          assert state["you"] == "tactical" and state["phase"] == "playing" and state["missions"], state["phase"]
+          m = state["missions"][0]
+          counts = {t: max(task["need"][t] for task in m["tasks"]) for t in m["types"]}
+          assert not post("action", {"room": rid, "token": tok["tactical"], "type": "DUO_DISPATCH", "missionId": m["id"], "counts": counts})["ok"]
+          assert post("action", {"room": rid, "token": tok["strategic"], "type": "DUO_DISPATCH", "missionId": m["id"], "counts": counts})["ok"]
+          assert not post("action", {"room": rid, "token": "wrong", "type": "DUO_PING", "text": "Thanks"})["ok"]
+          print("duo ok", rid, m["id"], counts)
+          PY
+          ls log/duo/*.jsonl
       - name: Server output
         if: always()
         run: cat server.out || true

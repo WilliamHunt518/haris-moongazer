@@ -21,10 +21,21 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.2.2'
     implementation 'com.rabbitmq:amqp-client:3.6.2'   // only for the legacy real-drone link; optional at runtime
     implementation 'net.java.dev.jna:jna:5.14.0'       // LSL event markers for the degradation study; liblsl itself is optional
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 sourceSets {
     main { java { srcDirs = ['src'] } }
+    test { java { srcDirs = ['test'] } }
+}
+
+// Unit tests (./gradlew test): the duo game's rules, planner and rooms
+tasks.named('test') {
+    useJUnitPlatform()
+    workingDir = projectDir
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -61,5 +72,17 @@ tasks.register('generateEpisodes', JavaExec) {
     def a = []
     if (project.hasProperty('out')) a << project.property('out').toString()
     if (project.hasProperty('seed')) a << project.property('seed').toString()
+    args a
+}
+
+// Duo game balance: plays AI-with-AI games and prints discovery rate, completion and scores
+//   ./gradlew -q duoBalance -Pgames=300 -Pset="pDiscoverUncover=0.5 meanGap=30"
+tasks.register('duoBalance', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'server.strattac.duo.DuoBalance'
+    workingDir = projectDir
+    def a = []
+    if (project.hasProperty('games')) a << "games=" + project.property('games')
+    if (project.hasProperty('set')) a.addAll(project.property('set').toString().split(' '))
     args a
 }

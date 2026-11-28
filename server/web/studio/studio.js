@@ -3,7 +3,7 @@
 //   studio.html?view=tactical    the tactical view (drone to task planning inside one mission)
 // Each view is meant for its own browser tab or screen. All tabs read the same server state.
 import { buildLayout, buildOverlay } from "./core/layout.js";
-import { fetchConfig, pollState, sendAction } from "./core/client.js";
+import { fetchConfig, pollState, sendAction, setRoom } from "./core/client.js";
 import "./panels/index.js";
 
 const root = document.getElementById("studio");
@@ -74,6 +74,17 @@ async function main() {
         if (e.data && e.data.view === viewName) for (const fn of viewListeners) fn(e.data);
     };
 
+    // Duo mode: this page plays one seat of one game, named in the URL or remembered for this tab
+    let duoRoom = null;
+    if (config.mode === "duo") {
+        const fromUrl = params.get("room") && params.get("token") ? { room: params.get("room"), token: params.get("token") } : null;
+        let saved = null;
+        try { saved = JSON.parse(sessionStorage.getItem("relay-room") || "null"); } catch (e) { /* storage blocked */ }
+        duoRoom = fromUrl || saved;
+        if (duoRoom) { setRoom(duoRoom); try { sessionStorage.setItem("relay-room", JSON.stringify(duoRoom)); } catch (e) { /* ignore */ } }
+        ctx.duoRoom = duoRoom;
+    }
+
     root.innerHTML = "";
     root.className = "st-root" + (view.frame ? " st-framed" : "");
     if (view.frame) root.style.borderWidth = view.frame + "px";
@@ -82,12 +93,18 @@ async function main() {
     top.style.flex = "1 1 0";
     for (const node of view.overlays || []) buildOverlay(root, node, ctx, instances);
 
-    pollState((state) => {
+    const deliver = (state) => {
         ctx.state = state;
         for (const inst of instances) {
             try { inst.update && inst.update(state); } catch (e) { console.error(e); }
         }
-    }, () => console.warn("Lost contact with the server"));
+    };
+    // Duo mode with no game yet: the panels get a lobby state and the flow overlay offers a game
+    if (config.mode === "duo" && !duoRoom) { deliver({ mode: "duo", phase: "lobby" }); return; }
+    pollState(deliver, (e) => {
+        if (config.mode === "duo" && e && e.message === "gone") deliver({ mode: "duo", phase: "gone" });
+        else console.warn("Lost contact with the server");
+    });
 }
 
 main();

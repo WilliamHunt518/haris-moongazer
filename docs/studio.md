@@ -155,3 +155,74 @@ original study code.
 
 Not yet ported: the tutorial actions (PR 7) and the reducer's older `ACCEPT_RECOVERY`, `APPLY_MANUAL_RECOVERY` and
 `REPRIORITISE_TASK` actions, which the original's own interface no longer sends.
+
+## Duo mode: Relay Rescue
+
+`RelayRescue.json` runs the StratTac engine's two-role mode (`"strattac": {"mode": "duo"}`): the study's game split
+between a **strategic** player, who sends drone teams from the hub and answers requests, and a **tactical** player, who
+chains each mission's drones through its tasks. Each seat is a person or the simple AI partner run on the server. The
+screens come in later steps.
+
+The rules live in `server/src/server/strattac/duo/` and leave the study engine untouched:
+
+- **Four drone types** (Fast, Camera, Lifter, Medic) and six task types (`DuoRules.TASKS`). Every mission's tasks use
+  exactly three types; the fourth is its `missingType`.
+- **Discovered tasks.** A finished task can uncover one new task per mission (more likely after Recce, Thermal search
+  and Area survey). Most need the missing type, so the tactical player has to ask for it. Their waiting penalty runs
+  at double rate, and finishing one within 75 s earns a bonus.
+- **Chains, no lockouts.** The tactical player gives each drone an ordered list of tasks; a task starts once every
+  drone chained to it has arrived. `DuoPlanner` projects a plan's timeline and finish time and finds tasks that can
+  never start (understaffed, or two chains waiting on each other).
+- **Ownership.** Drones at the hub or flying home belong to the strategic player; drones sent to a mission belong to
+  the tactical player until the mission ends or they are released.
+- **Waves and the forecast.** Missions arrive in one-minute phases with their own intensity, size mix and missing-type
+  mix. The strategic player's forecast shows the phase settings for the next two minutes, not the missions.
+- **Seeds.** The same seed and the same actions at the same 0.1 s ticks give the same game.
+
+Every value in `DuoRules` (duration, fleet, speeds, arrival rate, discovery chances, penalties) can be overridden in
+the scenario's `strattac.duo` block.
+
+### Rooms and the API
+
+Many games run at once, each in a room (`DuoRooms`), all stepped by the simulator's main loop. A player is known only
+by a random token for that game.
+
+| Call | Does |
+|---|---|
+| `POST /strattac/room` `{"seats": {"strategic": "human", "tactical": "ai"}, "seed"?}` | Opens a room (each seat `human` or `ai`); answers `roomId`, `seed` and a token per human seat |
+| `GET /strattac/state?room=<id>&token=<token>` | The room's state: missions, drones, requests, pings, score, reserve, forecast, a feed of recent actions, and `you` (the caller's role) |
+| `POST /strattac/action` `{"room", "token", "type", ...}` | One action; the token decides the role, so a player can never act for the other seat |
+
+Actions: `DUO_START`; strategic `DUO_DISPATCH` (`missionId` with `counts` per type from the hub, or `droneIds` of drones
+at the hub or flying home; credits open requests for that mission); tactical `DUO_PLAN` (`missionId`, `chains`: drone id
+to task ids in order), `DUO_PREVIEW` (the same, projected but not applied), `DUO_RELEASE` (`droneIds`), `DUO_REQUEST`
+(`missionId`, `droneType`, `count`, `taskId`?), `DUO_CANCEL_REQUEST` (`requestId`); either role `DUO_PING` (`text`: one
+of "On it", "Can't spare one", "Hurry please", "Thanks") and `DUO_VIEW` (logs what a player looked at). A plan that gives
+a task more drones of a type than it needs, or a drone a task that does not use its type, is refused.
+
+Each room's events are written as it plays to `log/duo/<time>_<room>_<seed>.jsonl` (ignored by git); `"logDir"` in the
+`strattac` block moves or turns off these files.
+
+### The simple AI partners
+
+`DuoAI` holds one partner per role. Both act through the same actions a player sends, after human-like delays drawn
+from a generator seeded by the game, so an AI-with-AI game replays exactly.
+
+- **Strategic.** 3 to 6 s after a mission arrives, it sends the most any one task needs of each type (chaining covers
+  the rest), plus a spare of the type the hub can best afford on D and E missions. It waits while any type the mission
+  uses is missing from the hub. It answers a request 2 to 5 s later with the nearest drone of that type (at the hub or
+  flying home), and pings "Can't spare one" if there is none.
+- **Tactical.** About a second per drone after its team or the mission's tasks change, it chains the drones greedily:
+  discovered tasks first, then the most points per second of work, each with the drones that can get there soonest.
+  It asks for any type it lacks and releases drones no remaining task uses.
+
+`./gradlew -q duoBalance -Pgames=300 [-Pset="meanGap=30 pDiscoverUncover=0.5"]` plays AI-with-AI games headless and
+prints the numbers the defaults were tuned on. With the defaults, the AI pair finishes about 73% of tasks (77% for
+missions that arrive at least 90 s before the end), about half of missions get a discovered task, and three quarters
+of those need the missing type.
+
+### Keeping the study safe
+
+`tools/strattac-golden/check.sh` recomputes the study engine's mission plans, assistant cards, tactical plans and 40
+scripted sessions and checks them against the outputs recorded when the port was verified against the original. CI
+runs it, and `./gradlew test` runs the duo game's unit tests.

@@ -6,3 +6,6 @@ import "./strategicMap.js";
 import "./tactical.js";
 import "./studyFlow.js";
 import "./tutorial.js";
+import "./duo.js";
+import "./duoStrategic.js";
+import "./duoTactical.js";
