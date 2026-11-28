@@ -124,9 +124,22 @@
             {
               "row": [
                 {
+                  "panel": "duoMissions",
+                  "width": 300
+                },
+                {
                   "column": [
                     {
-                      "panel": "duoMap",
+                      "row": [
+                        {
+                          "panel": "duoPlanner",
+                          "flex": 1
+                        },
+                        {
+                          "panel": "duoMissionMap",
+                          "width": 520
+                        }
+                      ],
                       "flex": 1
                     },
                     {
