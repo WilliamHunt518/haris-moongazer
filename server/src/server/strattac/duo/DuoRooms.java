@@ -104,6 +104,7 @@ public class DuoRooms {
             Seat seat = new Seat(role, kind);
             if ("human".equals(kind)) { seat.token = randomId(24); seat.lastSeenMs = System.currentTimeMillis(); tokens.put(role, seat.token); }
             if (agents != null && agents.get(role) != null) { seat.agent = agents.get(role); seat.kind = seat.agent.kind(); }
+            else if ("ai".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s) : new DuoAI.Tactical(s);
             room.seats.put(role, seat);
         }
         openLog(room);
@@ -127,8 +128,11 @@ public class DuoRooms {
             r.engine.step(dt);
             if ("playing".equals(r.engine.phase()))
                 for (Seat s : r.seats.values()) if (s.agent != null) {
-                    try { s.agent.act(r.engine, s.role); }
-                    catch (RuntimeException e) { logger.warning("Duo agent failed in room " + r.id + ": " + e); }
+                    // Under the engine's lock, so agents read a state no player action is changing
+                    synchronized (r.engine) {
+                        try { s.agent.act(r.engine, s.role); }
+                        catch (RuntimeException e) { logger.warning("Duo agent failed in room " + r.id + ": " + e); }
+                    }
                 }
             if ("ended".equals(r.engine.phase()) && r.endedMs == 0) { r.endedMs = System.currentTimeMillis(); closeLog(r); }
         }

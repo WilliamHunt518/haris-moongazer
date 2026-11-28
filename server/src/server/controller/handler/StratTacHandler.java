@@ -19,7 +19,7 @@ import java.util.Map;
  *   POST /strattac/action  one operator action, as a JSON object with a "type" field
  *
  * In duo mode (a scenario with "strattac": {"mode": "duo"}) many games run at once, each in a room:
- *   POST /strattac/room    open a room: {"seats": {"strategic": "human"|"ai"|"open", "tactical": ...}, "seed"?}
+ *   POST /strattac/room    open a room: {"seats": {"strategic": "human"|"ai", "tactical": ...}, "seed"?}
  *                          answers {"roomId", "seed", "tokens": {role: token}}
  *   GET  /strattac/state?room=<id>&token=<token>   the room's state, with the caller's role as "you"
  *   POST /strattac/action  {"room", "token", "type", ...}; the token decides the role. DUO_START starts the game.
@@ -118,7 +118,7 @@ public class StratTacHandler extends RestHandler {
             if (body.get("seats") instanceof Map<?, ?> m)
                 for (Map.Entry<?, ?> e : m.entrySet()) {
                     String kind = String.valueOf(e.getValue());
-                    if (!kind.equals("human") && !kind.equals("open")) kind = "open";   // server agents are chosen by the server
+                    if (!kind.equals("human") && !kind.equals("ai")) kind = "open";
                     seats.put(String.valueOf(e.getKey()), kind);
                 }
             Long seed = body.get("seed") instanceof Number n ? n.longValue() : null;

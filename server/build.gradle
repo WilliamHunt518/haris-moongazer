@@ -74,3 +74,15 @@ tasks.register('generateEpisodes', JavaExec) {
     if (project.hasProperty('seed')) a << project.property('seed').toString()
     args a
 }
+
+// Duo game balance: plays AI-with-AI games and prints discovery rate, completion and scores
+//   ./gradlew -q duoBalance -Pgames=300 -Pset="pDiscoverUncover=0.5 meanGap=30"
+tasks.register('duoBalance', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'server.strattac.duo.DuoBalance'
+    workingDir = projectDir
+    def a = []
+    if (project.hasProperty('games')) a << "games=" + project.property('games')
+    if (project.hasProperty('set')) a.addAll(project.property('set').toString().split(' '))
+    args a
+}

@@ -50,22 +50,22 @@ public final class DuoRules {
 
     public static TaskType task(int id) { return TASKS[id - 1]; }
 
-    // ---- Tunable values ------------------------------------------------------------------------------------------
+    // ---- Tunable values (defaults tuned with DuoBalance: AI pair finishes ~73% of tasks, ~50% of missions get a discovery) ------------------------------------------------------------------------------------------
 
     public double duration = 360;            // seconds of play
-    public double arrivalsStopAt = 315;      // no new missions after this
-    public double meanGap = 30;              // mean seconds between missions at intensity 1
+    public double arrivalsStopAt = 295;      // no new missions after this
+    public double meanGap = 33;              // mean seconds between missions at intensity 1
     public double phaseLength = 60;          // the forecast's phases
     public double forecastWindow = 120;      // how far ahead the forecast looks
     public Map<String, Integer> fleet = counts(6, 6, 6, 6);
     public Map<String, Double> speed = new LinkedHashMap<>();
     public double zoneRadius = 80;
-    public double pDiscoverUncover = 0.5;    // chance a finished Recce/search/survey uncovers a task
+    public double pDiscoverUncover = 0.45;   // chance a finished Recce/search/survey uncovers a task
     public double pDiscoverOther = 0.25;     // chance any other finished task does
     public double pNeedsMissingType = 0.75;  // share of discovered tasks that need the mission's missing type
-    public double penaltyScale = 0.02;       // waiting penalty per second = size rate x task points x this
+    public double penaltyScale = 0.015;       // waiting penalty per second = size rate x task points x this
     public double discoveredPenaltyFactor = 2;
-    public double discoveredBonusWindow = 60;
+    public double discoveredBonusWindow = 75;
     public int discoveredBonus = 25;
     public Map<String, Double> sizeRate = new LinkedHashMap<>();
     public Map<String, int[]> sizeTasks = new LinkedHashMap<>();   // min and max task count per size
@@ -83,7 +83,7 @@ public final class DuoRules {
         DuoRules r = new DuoRules();
         if (o == null) return r;
         r.duration = num(o, "duration", r.duration);
-        r.arrivalsStopAt = num(o, "arrivalsStopAt", Math.min(r.arrivalsStopAt, r.duration - 45));
+        r.arrivalsStopAt = num(o, "arrivalsStopAt", Math.min(r.arrivalsStopAt, r.duration - 65));
         r.meanGap = num(o, "meanGap", r.meanGap);
         r.phaseLength = num(o, "phaseLength", r.phaseLength);
         r.forecastWindow = num(o, "forecastWindow", r.forecastWindow);
