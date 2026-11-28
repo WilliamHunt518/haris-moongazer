@@ -518,6 +518,8 @@ public class DuoEngine {
     public synchronized Map<String, Object> snapshot() {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("mode", "duo");
+        // Changes whenever the clock or anything an action touches changes, so pollers can skip unchanged states
+        s.put("version", Math.round(t * 10) * 1_000_000L + eventSeq);
         s.put("phase", phase);
         s.put("t", t);
         s.put("duration", rules.duration);

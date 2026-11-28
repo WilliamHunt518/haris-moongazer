@@ -1,6 +1,7 @@
 {
   "gameId": "Relay Rescue",
   "gameDescription": "Two-player search and rescue: one player sends drone teams from the hub, the other plans each mission's drones; tasks found during missions need the drone type a team lacks. The StratTac engine's duo mode.",
+  "page": "studio.html?view=strategic",
   "gameCentre": {
     "lat": 54.54515,
     "lng": -3.2937
@@ -49,9 +50,98 @@
       {
         "id": "Medic",
         "label": "Medic",
-        "short": "M",
+        "short": "Md",
         "colour": "#eab308"
       }
     ]
+  },
+  "interface": {
+    "theme": "dark",
+    "views": {
+      "strategic": {
+        "title": "Relay Rescue: hub command",
+        "badge": "STRATEGIC",
+        "accent": "#22d3ee",
+        "frame": 4,
+        "overlays": [
+          {
+            "panel": "duoFlow"
+          }
+        ],
+        "layout": {
+          "column": [
+            {
+              "panel": "duoHeader"
+            },
+            {
+              "row": [
+                {
+                  "column": [
+                    {
+                      "panel": "duoReserve"
+                    },
+                    {
+                      "panel": "duoQueue",
+                      "flex": 1
+                    }
+                  ],
+                  "width": 420
+                },
+                {
+                  "column": [
+                    {
+                      "panel": "duoMap",
+                      "flex": 1
+                    },
+                    {
+                      "panel": "duoPartner",
+                      "height": 112
+                    }
+                  ],
+                  "flex": 1
+                }
+              ],
+              "flex": 1
+            }
+          ]
+        }
+      },
+      "tactical": {
+        "title": "Relay Rescue: mission planning",
+        "badge": "TACTICAL",
+        "accent": "#f59e0b",
+        "frame": 4,
+        "overlays": [
+          {
+            "panel": "duoFlow"
+          }
+        ],
+        "layout": {
+          "column": [
+            {
+              "panel": "duoHeader"
+            },
+            {
+              "row": [
+                {
+                  "column": [
+                    {
+                      "panel": "duoMap",
+                      "flex": 1
+                    },
+                    {
+                      "panel": "duoPartner",
+                      "height": 112
+                    }
+                  ],
+                  "flex": 1
+                }
+              ],
+              "flex": 1
+            }
+          ]
+        }
+      }
+    }
   }
 }
