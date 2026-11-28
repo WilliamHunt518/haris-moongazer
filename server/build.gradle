@@ -21,10 +21,21 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.2.2'
     implementation 'com.rabbitmq:amqp-client:3.6.2'   // only for the legacy real-drone link; optional at runtime
     implementation 'net.java.dev.jna:jna:5.14.0'       // LSL event markers for the degradation study; liblsl itself is optional
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 sourceSets {
     main { java { srcDirs = ['src'] } }
+    test { java { srcDirs = ['test'] } }
+}
+
+// Unit tests (./gradlew test): the duo game's rules, planner and rooms
+tasks.named('test') {
+    useJUnitPlatform()
+    workingDir = projectDir
 }
 
 tasks.withType(JavaCompile).configureEach {

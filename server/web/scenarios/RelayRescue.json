@@ -1,0 +1,57 @@
+{
+  "gameId": "Relay Rescue",
+  "gameDescription": "Two-player search and rescue: one player sends drone teams from the hub, the other plans each mission's drones; tasks found during missions need the drone type a team lacks. The StratTac engine's duo mode.",
+  "gameCentre": {
+    "lat": 54.54515,
+    "lng": -3.2937
+  },
+  "simSpeed": 1.0,
+  "tickRate": 10,
+  "strattac": {
+    "mode": "duo",
+    "world": {
+      "width": 1400,
+      "height": 800,
+      "hub": [
+        700,
+        400
+      ]
+    },
+    "map": {
+      "type": "terrain",
+      "bbox": {
+        "north": 54.5986,
+        "south": 54.4917,
+        "west": -3.4715,
+        "east": -3.1159
+      }
+    },
+    "duo": {},
+    "droneTypes": [
+      {
+        "id": "Fast",
+        "label": "Fast",
+        "short": "F",
+        "colour": "#3b82f6"
+      },
+      {
+        "id": "Camera",
+        "label": "Camera",
+        "short": "C",
+        "colour": "#22c55e"
+      },
+      {
+        "id": "Lifter",
+        "label": "Lifter",
+        "short": "L",
+        "colour": "#ef4444"
+      },
+      {
+        "id": "Medic",
+        "label": "Medic",
+        "short": "M",
+        "colour": "#eab308"
+      }
+    ]
+  }
+}

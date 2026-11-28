@@ -3,6 +3,7 @@ package server.controller;
 import server.Simulator;
 import server.strattac.StratTacEngine;
 import server.strattac.StudyLogWriter;
+import server.strattac.duo.DuoRooms;
 import tool.GsonUtils;
 
 import java.nio.file.Path;
@@ -22,17 +23,30 @@ public class StratTacController extends AbstractController {
     private volatile StratTacEngine engine;
     private volatile Map<String, Object> scenario;
     private StudyLogWriter studyLog;
+    /** The duo game (Relay Rescue): the engine's two-role mode, with many games at once. Null in study mode. */
+    private volatile DuoRooms duoRooms;
 
     public StratTacController(Simulator simulator) {
         super(simulator, StratTacController.class.getName());
     }
 
+    @SuppressWarnings("unchecked")
     public void configure(Map<String, Object> scenario) {
         this.scenario = scenario;
-        this.engine = new StratTacEngine(scenario, LOGGER);
         closeLog();
+        closeRooms();
         Object st = scenario.get("strattac");
         Object dir = st instanceof Map<?, ?> m ? m.get("logDir") : null;
+        if (st instanceof Map<?, ?> m && "duo".equals(m.get("mode"))) {
+            // "logDir": false turns the files off; a string picks another directory
+            Path duoDir = Boolean.FALSE.equals(dir) ? null : Path.of(dir instanceof String d && !d.isBlank() ? d : "log/duo");
+            Object block = m.get("duo");
+            this.engine = null;
+            this.duoRooms = new DuoRooms(block instanceof Map<?, ?> b ? (Map<String, Object>) b : null, duoDir, LOGGER);
+            LOGGER.info(String.format("%s; STCFG; StratTac duo mode configured", simulator.getState().getTime()));
+            return;
+        }
+        this.engine = new StratTacEngine(scenario, LOGGER);
         // "logDir": false turns the files off; a string picks another directory
         if (!Boolean.FALSE.equals(dir)) {
             studyLog = new StudyLogWriter(Path.of(dir instanceof String d && !d.isBlank() ? d : "log/strattac"), LOGGER);
@@ -42,16 +56,19 @@ public class StratTacController extends AbstractController {
     }
 
     public boolean isEnabled() {
-        return engine != null;
+        return engine != null || duoRooms != null;
     }
 
     public void step(double dt) {
         StratTacEngine e = engine;
         if (e != null) e.step(dt);
+        DuoRooms r = duoRooms;
+        if (r != null) r.step(dt);
     }
 
     public void reset() {
         closeLog();
+        closeRooms();
         engine = null;
         scenario = null;
     }
@@ -69,10 +86,22 @@ public class StratTacController extends AbstractController {
             out.put("gameId", s.get("gameId"));
             out.put("strattac", s.get("strattac"));
             out.put("interface", s.get("interface"));
-            out.put("rules", server.strattac.Params.rules());
+            DuoRooms r = duoRooms;
+            out.put("mode", r != null ? "duo" : "study");
+            out.put("rules", r != null ? r.rulesJson() : server.strattac.Params.rules());
         }
         out.put("enabled", s != null);
         return GsonUtils.toJson(out);
+    }
+
+    private void closeRooms() {
+        DuoRooms r = duoRooms;
+        duoRooms = null;
+        if (r != null) r.closeAll();
+    }
+
+    public DuoRooms getDuoRooms() {
+        return duoRooms;
     }
 
     private void closeLog() {
