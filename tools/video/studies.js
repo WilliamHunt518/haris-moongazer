@@ -1,0 +1,258 @@
+// Per-study clips for the demo pages and Will's paper pages: node studies.js <clip> [...]
+// Each clip drives the real interface on a running server (live.js) and writes <paper-id>-<clip>.mp4 (1080p30) and a
+// .marks.json with the moments used for posters and loops (see make_studies.sh). Clip names: see CLIPS at the end.
+const {browser}=require('./scene');
+const {LiveScene,state,post,sleep}=require('./live');
+const fs=require('fs');const path=require('path');
+const OUT=process.env.HARIS_STUDY_OUT||path.join(__dirname,'out','studies');fs.mkdirSync(OUT,{recursive:true});
+const VP={width:1280,height:720};
+
+async function scene(b,name,vp=VP){return new LiveScene(b,name,{viewport:vp}).init();}
+const ep=async()=>(await state()).episode||{};
+const val=(s,js,arg)=>s.page.evaluate(js,arg);
+// The main map, with or without a Maps key
+const GM="(window.$&&$('#map_canvas').gmap?$('#map_canvas').gmap('get','map'):(window.__mgMaps||[])[0])";
+async function fitTo(s,pts,pad={top:40,left:40,bottom:40,right:40}){
+  await s.page.evaluate(([pts,pad,GM])=>{const m=eval(GM);if(!m||!pts.length)return;const B=new google.maps.LatLngBounds();
+    pts.forEach(p=>B.extend(new google.maps.LatLng(p[0],p[1])));
+    if(pad==='center'){m.setCenter(B.getCenter());return;}
+    m.fitBounds(B,pad);},[pts,pad,GM]);await sleep(600);}
+async function zoomBy(s,dz,dx=0,dy=0){await s.page.waitForFunction(GM=>{try{return !!eval(GM);}catch(e){return false;}},GM,{timeout:15000}).catch(()=>{});
+  const ok=await s.page.evaluate(([dz,dx,dy,GM])=>{const m=eval(GM);if(!m||m.getZoom()==null)return false;m.setZoom(m.getZoom()+dz);if(dx||dy)m.panBy(dx,dy);return true;},[dz,dx,dy,GM]).catch(()=>false);
+  if(!ok)console.log('zoomBy: map not ready');await sleep(500);}
+const ll=o=>[o.coordinate.latitude,o.coordinate.longitude];
+
+// ---- Swarm size and workload (AHFE 2026) --------------------------------------------------------------------------
+async function swarmView(s){
+  // The study's fixed view, nudged so the flock stays on screen as the leader flies east
+  await val(s,GM=>{const m=eval(GM);if(m)m.panBy(170,0);},GM);
+}
+async function answerReview(s,colour,wl,conf){
+  await s.rec(1.2);
+  if(colour){await s.page.check(`input[name=ep_colour][value=${colour}]`,{force:true});await s.rec(1.0);}
+  await s.page.check(`input[name=ep_workload][value="${wl}"]`,{force:true});await s.rec(0.9);
+  await s.page.check(`input[name=ep_performance][value="${conf}"]`,{force:true});await s.rec(0.9);
+  await s.page.click('#episode_review_submit');
+}
+// Waits for a running episode, records it with a Space press `pressAfter` s after the disappearance, then answers the
+// questionnaire if there is one. Marks deg<i> (disappearance) and review<i>.
+async function swarmEpisode(s,i,{pressAfter=1.0,answer=null,degAt}){
+  const t0=(await state()).time;let pressed=false;
+  await s.recUntil(async()=>{const e=await ep();const into=(await state()).time-t0;
+    if(!s.marks['deg'+i]&&into>=degAt)s.mark('deg'+i);
+    if(!pressed&&into>=degAt+pressAfter){pressed=true;await s.page.keyboard.press('Space');}
+    return e.phase==='review'||e.index!==i;},20);
+  if(answer){s.mark('review'+i);await answerReview(s,...answer);
+    await s.recUntil(async()=>{const e=await ep();return e.phase!=='review';},6);}
+}
+async function swarmTask(b){
+  const s=await scene(b,'swarm_task');
+  await s.start('Demos/SwarmSizeDemo.json',{startButton:false});
+  await s.page.click('#start_scenario');
+  await s.recUntil(async()=>(await ep()).phase==='running',10);await swarmView(s);
+  await swarmEpisode(s,1,{degAt:5,pressAfter:1.1,answer:['yellow',4,6]});   // 12 drones
+  await swarmEpisode(s,2,{degAt:4,pressAfter:0.9,answer:['red',3,6]});      // 8 drones
+  await s.rec(1.5);
+  return s;
+}
+async function swarmSizeChange(b){
+  const s=await scene(b,'swarm_size');
+  await s.start('Demos/SwarmSizeChange.json',{startButton:false});
+  await s.page.click('#start_scenario');
+  await s.recUntil(async()=>(await ep()).phase==='running',10);await swarmView(s);
+  await swarmEpisode(s,1,{degAt:5,pressAfter:1.0});     // 8 drones
+  await swarmEpisode(s,2,{degAt:4,pressAfter:1.6});     // 20 drones
+  await swarmEpisode(s,3,{degAt:5,pressAfter:1.2,answer:['blue',5,5]});     // 12 drones, then the end questionnaire
+  await s.rec(1.0);
+  return s;
+}
+
+
+// ---- Predictive formal modelling (THRI 2025, HRI 2024) -------------------------------------------------------------
+// The parcel delivery mission (40 deliveries, 6 minutes, £2,000). It runs in real time, as in the study (the PRISM
+// estimates take several seconds each), and the clip is sped up 4x, so 90 s covers the whole mission.
+// plan(st, s) is the operator: it returns 'add', 'remove' or null for the current state.
+async function pfmRun(b,name,file,plan,{until=356}={}){
+  const s=await scene(b,name);
+  await s.start(file,{simSpeed:1});
+  s.setSpeed(4);
+  const scroll=()=>val(s,()=>{const e=document.querySelector('#remove_agent');if(e)e.scrollIntoView({block:'end'});});
+  await scroll();
+  await s.recUntil(async()=>{const st=await state();if(!st.inProgress||st.time>=until)return true;
+    const act=plan(st);
+    if(act){s.counts=s.counts||{};s.counts[act]=(s.counts[act]||0)+1;s.mark(act+s.counts[act]);await scroll();await s.page.click('#'+act+'_agent').catch(()=>{});}
+    return false;},until+30);
+  return s;
+}
+function withPrediction(){let adds=0,removes=0,last=-1e9,est0=null;
+  return st=>{const t=st.time,est=st.estimatedCompletionTime,lim=st.timeLimit||360;
+    if(adds<3&&t>=6+adds*3){adds++;last=t;return 'add';}          // add drones early
+    if(est0===null&&est&&Math.abs(est-540)>0.01)est0=t;            // first estimate in
+    if(est0===null||t-last<45||!est)return null;
+    // Trim while the estimate says the deliveries finish comfortably in time; add one back if it slips over
+    if(removes<2&&est<lim-60){removes++;last=t;return 'remove';}
+    if(t<280&&est>lim+15){last=t;return 'add';}
+    return null;};}
+function withoutPrediction(){let adds=0;
+  return st=>{if(adds<3&&st.time>=200+adds*4){adds++;return 'add';}return null;};}
+const pfmWith=b=>pfmRun(b,'pfm_with','PFM_SFV.json',withPrediction());
+const pfmWithout=b=>pfmRun(b,'pfm_without','PFM_SNV.json',withoutPrediction());
+
+
+// ---- AAMAS 2023 demo: progressive-resolution scouting ---------------------------------------------------------------
+// A scripted operator: when a drone has brought an unclassified target's image down to `level`, open its popup, watch
+// it sharpen for `watch` seconds, then classify it (correctly). Marks open<n> and decide<n>; the first are open/sharp.
+function scoutOperator(s,{level=5,watch=2.5,max=99}={}){let busy=null,n=0;
+  return async()=>{const st=await state();const res=(st.scouting&&st.scouting.results)||{};
+    if(busy){if(res[busy.id]){busy=null;return;}            // a drone got there first and closed it
+      if(Date.now()-busy.t>watch*1000){const real=(st.targets.find(t=>t.id===busy.id)||{}).real;
+        s.mark('decide'+n);await s.page.click(real?'#decide_casualty':'#decide_no_casualty',{timeout:800}).catch(()=>{});busy=null;
+        await val(s,GM=>{if(window.__home)eval(GM).panTo(window.__home);},GM);}
+      return;}
+    if(n>=max)return;
+    if(st.time<3)return;
+    const c=(st.targets||[]).filter(t=>t.visible&&!res[t.id]&&t.resolutionLevel<=level&&t.resolutionLevel>=2)
+      .sort((a,b)=>a.resolutionLevel-b.resolutionLevel)[0];
+    if(!c)return;
+    await s.page.evaluate(id=>{const mk=$('#map_canvas').gmap('get','markers')[id];if(mk)google.maps.event.trigger(mk,'click');},c.id);
+    await sleep(250);if(!(await s.page.$('#scout_popup_canvas')))return;
+    n++;busy={id:c.id,t:Date.now()};if(n===1){s.mark('open');setTimeout(()=>s.mark('sharp'),watch*600);}s.mark('open'+n);
+  };}
+async function scoutStart(s,simSpeed=1){
+  await s.start('ScoutingDemo.json',{simSpeed});
+  const st=await state();await fitTo(s,st.targets.map(ll),'center');await zoomBy(s,0,0,90);
+  await val(s,GM=>{window.__home=eval(GM).getCenter();},GM);
+}
+async function scoutRun(s,op,until){await s.recUntil(async()=>{const st=await state();if(op)await op();
+  return !st.inProgress||st.time>=until;},until+20);}
+async function aamasOverview(b){const s=await scene(b,'aamas_overview');await scoutStart(s,1);await scoutRun(s,null,45);return s;}
+async function aamasClassifyEarly(b){const s=await scene(b,'aamas_early');await scoutStart(s,1);
+  await scoutRun(s,scoutOperator(s,{level:5,watch:3.5,max:4}),40);return s;}
+async function aamasHumanVsAuto(b){const s=await scene(b,'aamas_hva');s.setSpeed(2);
+  await scoutStart(s,1);s.mark('human');await scoutRun(s,scoutOperator(s,{level:6,watch:1.5}),89.5);
+  s.setSpeed(1);await s.rec(2.5);s.setSpeed(2);
+  await scoutStart(s,1);s.mark('auto');await scoutRun(s,null,89.5);s.setSpeed(1);await s.rec(2.5);return s;}
+
+
+// ---- Visualisation quality and task density (RO-MAN 2023): the resolution study -----------------------------------
+// The operator draws four search areas over Southampton Common and auto-allocates the five drones. The server runs at
+// 4x. Scans arrive in the View Scans tab; each is classified, or a high-resolution revisit is requested.
+const RES_AREAS=[[50.9246,-1.4075],[50.9322,-1.4128],[50.9334,-1.4044],[50.9245,-1.4122]];
+const box=(lat,lng,h=0.0016,w=0.0024)=>[lat+h,lng-w,lat+h,lng+w,lat-h,lng+w,lat-h,lng-w].join(',');
+async function resStart(s){
+  await s.start('ResolutionStudy_SimpleHigh.json',{simSpeed:4});
+  const st=await state();await fitTo(s,st.targets.map(ll),'center');await zoomBy(s,0,0,40);
+  await s.rec(1.0);
+  for(const [a,c] of RES_AREAS){await post('/tasks/region',{corners:box(a,c)});await s.rec(0.8);}
+  s.mark('areas');
+  await s.page.click('text=Run Auto Allocation');await s.rec(1.2);
+  await s.page.click('text=Confirm Allocation');s.mark('allocated');await s.rec(1.0);
+}
+const scanBtn=(s,re)=>s.page.locator('#scans_list button, #scans_list div').filter({hasText:re});
+async function openScan(s,re){const b=scanBtn(s,re).last();const id=((await b.textContent())||'').replace(/\(.*$/,'').trim();await b.click();return id;}
+async function classify(s,id){const st=await state();const t=(st.targets||[]).find(x=>x.id===id);
+  await s.page.click(t&&t.real?'#rev_real':'#rev_false');}
+async function resSearchClassify(b){const s=await scene(b,'res_search');await resStart(s);
+  await s.recUntil(async()=>Object.keys((await state()).storedImages||{}).length>=3,60);await s.rec(4);
+  await s.page.click('text=View Scans');await s.rec(1.2);
+  let id=await openScan(s,/\(low\)$/);await s.rec(2.8);s.mark('classify');await classify(s,id);await s.rec(1.5);
+  id=await openScan(s,/\(low\)$/);await s.rec(2.5);await classify(s,id);await s.rec(1.5);
+  await s.page.click('text=Monitor');await s.rec(6);return s;}
+async function resHighRes(b){const s=await scene(b,'res_high');s.setSpeed(2);await resStart(s);
+  await s.recUntil(async()=>Object.keys((await state()).storedImages||{}).length>=2,60);
+  s.setSpeed(1);await s.page.click('text=View Scans');await s.rec(1.0);
+  const id=await openScan(s,/\(low\)$/);s.mark('low');await s.rec(3.0);
+  s.mark('request');await s.page.click('#rev_deep');await s.rec(1.5);
+  await s.page.click('text=Monitor');s.setSpeed(2);
+  await s.recUntil(async()=>((await state()).deepScannedIds||[]).includes(id),60);
+  s.setSpeed(1);await s.rec(0.8);await s.page.click('text=View Scans');await s.rec(1.0);
+  await scanBtn(s,new RegExp('^\\s*'+id+'\\(high\\)')).first().click({timeout:8000});s.mark('highres');await s.rec(4.5);
+  await classify(s,id);await s.rec(2.0);return s;}
+
+
+// ---- Digital twin (book chapter 2024): the hurricane-response use case ----------------------------------------------
+// Five drones and two ground vehicles; the server runs at 4x. Areas are created through the server API, as the
+// drawing tools would, then the operator runs the planner and confirms.
+const DT_AREAS=[[50.9330,-1.4120],[50.9335,-1.4055],[50.9245,-1.4115],[50.9240,-1.4065]];
+const DT_PATROL=[50.9275,-1.4140,50.9275,-1.4050,50.9300,-1.4050,50.9300,-1.4140];
+async function fillAllocation(){ // give any task the planner left empty to an idle drone, then confirm
+  const st=await state();const busy=new Set(Object.keys(st.allocation||{}));const taken=new Set(Object.values(st.allocation||{}));
+  const idle=st.agents.filter(a=>a.type==='standard'&&!busy.has(a.id));
+  for(const t of st.tasks||[])if(!taken.has(t.id)&&idle.length)await post('/allocation/allocate',{agentId:idle.shift().id,taskId:t.id});
+  await post('/allocation/confirm');}
+async function dtStart(s,{fast=false}={}){
+  await s.start('Demos/DigitalTwin.json',{simSpeed:4});
+  const st=await state();await fitTo(s,st.targets.map(ll),'center');await zoomBy(s,0,0,40);
+  await s.rec(fast?0.3:1.0);
+  for(const [a,c] of DT_AREAS){await post('/tasks/region',{corners:box(a,c,0.0015,0.0022)});await s.rec(fast?0.2:0.7);}
+  await post('/tasks/patrol',{path:DT_PATROL.join(',')});await s.rec(fast?0.3:1.0);s.mark('areas');
+  await s.page.click('text=Run Auto Allocation');await s.rec(fast?0.4:1.4);
+  await s.page.click('text=Confirm Allocation');await fillAllocation();s.mark('allocated');await s.rec(1.0);
+}
+async function toggle(s,id){await s.page.click('#'+id);await s.rec(0.2);}
+async function dtOperator(b){const s=await scene(b,'dt_operator');await dtStart(s);await s.rec(6);
+  s.mark('overlays');await toggle(s,'explored_overlay_toggle');await s.rec(5);
+  await toggle(s,'hazard_overlay_toggle');await s.rec(4);
+  await toggle(s,'uncertainties_toggle');await s.rec(3.5);
+  await toggle(s,'ranges_toggle');await s.rec(4);
+  await toggle(s,'ranges_toggle');await toggle(s,'uncertainties_toggle');await s.rec(3);return s;}
+const PRIO=['#rev_high','#rev_med','#rev_low'];
+async function dtAnalyst(b){const s=await scene(b,'dt_analyst');s.setSpeed(3);await dtStart(s,{fast:true});
+  await s.recUntil(async()=>Object.keys((await state()).storedImages||{}).length>=4,90);s.setSpeed(1);
+  await s.page.click('text=View Scans');await s.rec(1.2);
+  for(let i=0;i<3;i++){const id=await openScan(s,/\(low\)$/);await s.rec(2.6);if(i===0)s.mark('triage');
+    const st=await state();const t=(st.targets||[]).find(x=>x.id===id);
+    await s.page.click(t&&t.real===false?'#rev_low':PRIO[i%3]).catch(()=>{});await s.rec(1.4);}
+  await s.page.click('text=Monitor');await s.rec(4);return s;}
+async function dtGround(b){const s=await scene(b,'dt_ground');s.setSpeed(3);await dtStart(s,{fast:true});
+  const seen={};let n=0;s.setSpeed(2);
+  await s.recUntil(async()=>{const st=await state();if(!st.inProgress||st.time>=290)return true;
+    for(const [tid,ref] of Object.entries(st.storedImages||{})){if(seen[tid])continue;seen[tid]=1;
+      await post('/review/classify',{ref,priority:[3,2,1][n++%3]});if(n===1)s.mark('firstTriage');}
+    return false;},200);
+  return s;}
+
+// ---- Adaptive workload (ICRA 2024 workshop) --------------------------------------------------------------------------
+// Tasks keep arriving and the operator keeps the drones busy with the planner; the workload slider (standing in for
+// the fNIRS measure) switches the map between individual drones and tasks (levels 1-3) and the heatmap (4-5).
+// Moving the slider across the heatmap threshold redraws the page: wait for that off camera, so the clip cuts
+// straight from one view to the other.
+async function setWorkload(s,v,crosses=false){
+  const loaded=crosses?s.page.waitForEvent('load',{timeout:15000}).catch(()=>{}):null;
+  await Promise.race([s.page.evaluate(v=>{const e=document.getElementById('workload_slider');e.value=v;$(e).trigger('change');},v),sleep(3000)]).catch(()=>{});
+  if(crosses){await loaded;console.log('reloaded');await sleep(2500);await s.overlay().catch(()=>{});await zoomBy(s,-1);}}
+async function adaptiveHeatmap(b){const s=await scene(b,'adaptive');
+  await s.start('Demos/AdaptiveWorkload.json',{simSpeed:1});s.setSpeed(2);   // the heatmap is slow to capture
+  await zoomBy(s,-1);
+  const keep=async()=>{await post('/allocation/auto-allocate');await post('/allocation/confirm');};
+  // Wall seconds below; the clip plays them at 2x
+  await setWorkload(s,2);await s.rec(2);await keep();
+  let last=Date.now();const tick=async()=>{if(Date.now()-last>6000){last=Date.now();await keep();}};
+  await s.rec(14,tick);
+  await setWorkload(s,3);await s.rec(5,tick);
+  await setWorkload(s,4,true);s.mark('heat');await s.rec(12,tick);
+  await setWorkload(s,5);await s.rec(10,tick);
+  await setWorkload(s,3,true);s.mark('single');await s.rec(12,tick);
+  await setWorkload(s,5,true);await s.rec(12,tick);return s;}
+
+// ---- registry ----------------------------------------------------------------------------------------------------
+const CLIPS={
+  'paper-swarm-size-workload-task':swarmTask,
+  'paper-swarm-size-workload-size-change':swarmSizeChange,
+  'paper-user-study-predictive-modelling-with-prediction':pfmWith,
+  'paper-user-study-predictive-modelling-without-prediction':pfmWithout,
+  'paper-visualisation-quality-search-and-classify':resSearchClassify,
+  'paper-visualisation-quality-high-res-request':resHighRes,
+  'paper-adaptive-workload-heatmap':adaptiveHeatmap,
+  'paper-digital-twin-operator':dtOperator,
+  'paper-digital-twin-analyst':dtAnalyst,
+  'paper-digital-twin-ground-teams':dtGround,
+  'paper-aamas-demo-overview':aamasOverview,
+  'paper-aamas-demo-classify-early':aamasClassifyEarly,
+  'paper-aamas-demo-human-vs-auto':aamasHumanVsAuto,
+};
+if(require.main===module)(async()=>{const b=await browser();
+  for(const n of process.argv.slice(2)){if(!CLIPS[n])throw new Error('unknown clip '+n);
+    const s=await CLIPS[n](b);s.encode(path.join(OUT,n+'.mp4'));await s.close();console.log('done',n,s.outTime().toFixed(1)+'s',JSON.stringify(s.marks));}
+  await post('/reset');await b.close();})().catch(e=>{console.error(e);process.exit(1)});
+module.exports={CLIPS};

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demonstrating performance benefits of human-swarm teaming · HARIS demo</title>
+<meta name="description" content="The original command-centre demo. Five drones fly to twelve reported casualties. Each target&#x27;s image sharpens as a drone approaches, so the operator can classify it early and free that drone for the n">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../demos.css">
+<link rel="icon" href="../../img/hare-wordmark.svg">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/hare-wordmark.svg" alt=""><b>HARIS</b><span>Moongazer</span></a>
+  <nav><a href="../">All study demos</a><a href="../../">About HARIS</a></nav>
+</div></header>
+<main><div class="wrap">
+<p class="eyebrow"><span>AAMAS 2023 · Best Demo</span><span class="status recording">Recording</span></p>
+<h1>Demonstrating performance benefits of human-swarm teaming</h1>
+<p class="lede">The original command-centre demo. Five drones fly to twelve reported casualties. Each target&#x27;s image sharpens as a drone approaches, so the operator can classify it early and free that drone for the next target. Left alone, the drones classify on arrival and are right 80% of the time.</p>
+<div class="player">
+<div class="tabs" role="group" aria-label="Choose a clip">
+  <button type="button" data-clip="overview" data-src="../media/paper-aamas-demo-overview.mp4" data-poster="../media/paper-aamas-demo-overview-poster.webp" data-caption="Drones search the area and the allocation updates as targets are claimed and classified.">Overview</button>
+  <button type="button" data-clip="classify-early" data-src="../media/paper-aamas-demo-classify-early.mp4" data-poster="../media/paper-aamas-demo-classify-early-poster.webp" data-caption="The operator opens a target, watches its image sharpen as a drone closes in, and classifies it early.">Classify early</button>
+  <button type="button" data-clip="human-vs-auto" data-src="../media/paper-aamas-demo-human-vs-auto.mp4" data-poster="../media/paper-aamas-demo-human-vs-auto-poster.webp" data-caption="The same mission twice: first with the operator classifying early, then fully autonomous.">Human vs autonomous</button>
+</div>
+<video id="clip" controls playsinline preload="metadata" poster="../media/paper-aamas-demo-overview-poster.webp" src="../media/paper-aamas-demo-overview.mp4"></video>
+<p class="caption" id="cap">Drones search the area and the allocation updates as targets are claimed and classified.</p>
+</div>
+<div class="cta">
+  <a class="btn primary" href="https://williamhunt518.github.io/papers/paper-aamas-demo/">Read about the paper</a>
+  <a class="btn" href="../../">What is HARIS?</a>
+</div>
+<p class="about">These clips were recorded in HARIS, an open-source simulator for studying how people supervise swarms of drones and ground robots. The study ran in HARIS, and the clips recreate its task in the current version. A playable version of this demo will appear on this page.</p>
+</div></main>
+<script>
+(function(){
+  var v=document.getElementById('clip'),cap=document.getElementById('cap'),tabs=document.querySelectorAll('.tabs button');
+  function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
+    v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
+  tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
+  var want=(location.hash||'').slice(1);var start=tabs[0];
+  tabs.forEach(function(b){if(b.dataset.clip===want)start=b;});
+  if(start)show(start,false);
+})();
+</script>
+<footer><div class="wrap">HARIS · Human And Robot Interactive Swarm simulator · open source research platform</div></footer>
+</body>
+</html>

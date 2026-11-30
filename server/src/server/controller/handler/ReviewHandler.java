@@ -78,7 +78,8 @@ public class ReviewHandler extends RestHandler {
         }
     }
 
-    /** Degradation study questionnaire: workload (mental demand) and performance (confidence), each 1 to 7. */
+    /** Degradation study questionnaire: workload (mental demand) and performance (confidence), each 1 to 7, and optionally
+     * the colour the participant thinks disappeared (colour). */
     private void handleReportEpisode(Request req, Response resp) throws IOException {
         Map<String, String> params = req.getParams();
         if (!checkParams(params, List.of("workload", "performance"), resp))
@@ -90,7 +91,7 @@ public class ReviewHandler extends RestHandler {
                 resp.send(400, "workload and performance must be 1 to 7");
                 return;
             }
-            this.simulator.getEpisodeController().submitReview(workload, performance);
+            this.simulator.getEpisodeController().submitReview(workload, performance, params.get("colour"));
             resp.sendOkay();
         } catch (NumberFormatException e) {
             resp.send(400, "workload and performance must be whole numbers");

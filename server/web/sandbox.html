@@ -11,8 +11,10 @@
     <link rel="stylesheet" href="style.css"/>
     <link rel="stylesheet" href="lib/spop/spop.css">
 
+    <script>window.HARIS_MAPS_KEY = "%HARIS_MAPS_KEY%";</script>
     <script type="text/javascript"
             src="//maps.googleapis.com/maps/api/js?key=%HARIS_MAPS_KEY%&v=3.64&libraries=drawing,geometry,visualization"></script>
+    <script src="theme/basemap.js"></script>
     <script type="text/javascript" src="lib/lab/LAB-2.0.3.min.js"></script>
     <script type="text/javascript" src="loadMain.js"></script>
 
@@ -790,6 +792,10 @@
 <!-- Degradation study questionnaire, over the whole page -->
     <div id="episode_review" style="display: none;">
         <div class="episode_review_card">
+            <div id="episode_colour_q" style="display: none;">
+                <h3>Which colour disappeared?</h3>
+                <div class="episode_scale episode_colours"></div>
+            </div>
             <h3>How mentally demanding was it?</h3>
             <div class="episode_scale"><span class="episode_scale_end">Very low</span>
                 <label><input type="radio" name="ep_workload" value="1"><span>1</span></label>

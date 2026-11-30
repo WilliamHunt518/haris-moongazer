@@ -1,0 +1,126 @@
+{
+  "gameId": "SwarmSizeDemo",
+  "simSpeed": 1.0,
+  "gameDescription": "Swarm size and workload demo. Each short episode shows a swarm of coloured drones following a leader. Partway through, one drone disappears without warning. Press SPACE (or the button) as soon as you notice. After each episode you say which colour disappeared and how demanding it was.",
+  "uIOptions": [
+    {
+      "name": "monitor",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "editmode",
+      "default": false,
+      "toggleable": false
+    }
+  ],
+  "flockingEnabled": true,
+  "loggingById": false,
+  "gameCentre": {
+    "lat": 50.943033788203586,
+    "lng": -1.4305110955547788
+  },
+  "allocationMethod": "maxsum",
+  "allocationStyle": "manual",
+  "motionScale": 5,
+  "episodeReview": "each",
+  "episodes": [
+    {
+      "episodeLength": 7.0,
+      "numAgents": 12,
+      "degradationTime": 5,
+      "colours": [
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red"
+      ],
+      "degColour": "yellow",
+      "prevAgents": 0,
+      "episodeCode": "EP-0-12-y-5"
+    },
+    {
+      "episodeLength": 7.0,
+      "numAgents": 8,
+      "degradationTime": 4,
+      "colours": [
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red"
+      ],
+      "degColour": "red",
+      "prevAgents": 12,
+      "episodeCode": "EP-12-8-r-4"
+    },
+    {
+      "episodeLength": 7.0,
+      "numAgents": 20,
+      "degradationTime": 5,
+      "colours": [
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red"
+      ],
+      "degColour": "green",
+      "prevAgents": 8,
+      "episodeCode": "EP-8-20-g-5"
+    },
+    {
+      "episodeLength": 7.0,
+      "numAgents": 16,
+      "degradationTime": 3,
+      "colours": [
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "red"
+      ],
+      "degColour": "blue",
+      "prevAgents": 20,
+      "episodeCode": "EP-20-16-b-3"
+    }
+  ],
+  "episodeAskColour": true
+}

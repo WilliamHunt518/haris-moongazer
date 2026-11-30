@@ -199,6 +199,8 @@ public class State {
         noiseOptions.clear();
 
         storedImages.clear();
+        deepScannedIds.clear();   // scans are per run: target ids repeat in the next scenario
+        pendingIds.clear();
         uiOptions.clear();
         dynamicUIFeatures.clear();
         hazardHits.init();
@@ -222,6 +224,8 @@ public class State {
         hazardHits.clear();
         hazardHits.init();
         storedImages.clear();
+        deepScannedIds.clear();
+        pendingIds.clear();
     }
 
     /**

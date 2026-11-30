@@ -49,6 +49,8 @@ public class EpisodeController extends AbstractController {
     private int falsePresses;
     private long episodeWallStartMs;
     private Integer pendingWorkload, pendingPerformance;
+    private String pendingColour;
+    private boolean askColour;   // "episodeAskColour": the questionnaire also asks which colour disappeared
 
     private Double previousTickRate = null;   // restored when the study ends
     private LslMarkerStream lsl;
@@ -81,6 +83,8 @@ public class EpisodeController extends AbstractController {
         phase = null;
         pendingWorkload = null;
         pendingPerformance = null;
+        pendingColour = null;
+        askColour = false;
     }
 
     public boolean isEnabled() {
@@ -121,6 +125,7 @@ public class EpisodeController extends AbstractController {
         }
         if (scenario.get("episodeReview") instanceof String r && List.of("none", "each", "end").contains(r))
             reviewMode = r;
+        askColour = Boolean.TRUE.equals(scenario.get("episodeAskColour"));
         lslWanted = Boolean.TRUE.equals(scenario.get("lslMarkers"));
         recordWanted = Boolean.TRUE.equals(scenario.get("recordEpisodes"));
         LOGGER.info(String.format("%s; EPCFG; Episodes configured (count, review, lsl, record); %s; %s; %s; %s",
@@ -208,11 +213,18 @@ public class EpisodeController extends AbstractController {
                 }
             }
             case PHASE_REVIEW -> {
-                if (pendingWorkload != null && pendingPerformance != null) {
+                if (pendingWorkload != null && pendingPerformance != null && (!askColour || pendingColour != null)) {
+                    if (askColour) {
+                        Episode ep = episodes.get(index);
+                        boolean right = ep.degColour() != null && ep.degColour().equalsIgnoreCase(pendingColour);
+                        LOGGER.info(String.format("%s; DGCOL; Colour answer (code, answer, actual, correct); %s; %s; %s; %s",
+                                now, ep.code(), pendingColour, ep.degColour(), right));
+                    }
                     LOGGER.info(String.format("%s; WKLD; User set workload level to (level); %s", now, pendingWorkload));
                     LOGGER.info(String.format("%s; PRCP; User set Subjective performance level to (level); %s", now, pendingPerformance));
                     pendingWorkload = null;
                     pendingPerformance = null;
+                    pendingColour = null;
                     if (index < episodes.size() - 1)
                         startNext();
                     else
@@ -319,8 +331,15 @@ public class EpisodeController extends AbstractController {
 
     /** Questionnaire answers (1 to 7). The next episode starts once both have been given. */
     public synchronized void submitReview(Integer workload, Integer performance) {
+        submitReview(workload, performance, null);
+    }
+
+    /** As above, plus the colour the participant thinks disappeared (asked when the scenario sets episodeAskColour). */
+    public synchronized void submitReview(Integer workload, Integer performance, String colour) {
         if (!PHASE_REVIEW.equals(phase))
             return;
+        if (colour != null && !colour.isBlank())
+            pendingColour = colour.trim();
         if (workload != null)
             pendingWorkload = workload;
         if (performance != null)
@@ -339,6 +358,10 @@ public class EpisodeController extends AbstractController {
         s.put("phase", phase == null ? "waiting" : phase);
         s.put("review", reviewMode);
         s.put("pressed", pressed);
+        if (askColour && index >= 0 && index < episodes.size()) {
+            s.put("askColour", true);
+            s.put("colours", new ArrayList<>(new java.util.LinkedHashSet<>(episodes.get(index).colours())));
+        }
         state().setEpisode(s);
     }
 

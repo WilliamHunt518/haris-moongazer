@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Effects of swarm size variability on operator workload · HARIS demo</title>
+<meta name="description" content="The monitoring task. A swarm of coloured drones follows a leader across the map, and partway through one drone disappears without warning. The operator presses Space as soon as they notice, then says ">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../demos.css">
+<link rel="icon" href="../../img/hare-wordmark.svg">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/hare-wordmark.svg" alt=""><b>HARIS</b><span>Moongazer</span></a>
+  <nav><a href="../">All study demos</a><a href="../../">About HARIS</a></nav>
+</div></header>
+<main><div class="wrap">
+<p class="eyebrow"><span>AHFE 2026</span><span class="status recording">Recording</span></p>
+<h1>Effects of swarm size variability on operator workload</h1>
+<p class="lede">The monitoring task. A swarm of coloured drones follows a leader across the map, and partway through one drone disappears without warning. The operator presses Space as soon as they notice, then says which colour vanished and rates how demanding the episode was. The swarm size changes from one episode to the next.</p>
+<div class="player">
+<div class="tabs" role="group" aria-label="Choose a clip">
+  <button type="button" data-clip="task" data-src="../media/paper-swarm-size-workload-task.mp4" data-poster="../media/paper-swarm-size-workload-task-poster.webp" data-caption="A 12-drone episode: a yellow drone disappears, the operator reports it and answers the review. The next episode, with 8 drones, follows.">One episode</button>
+  <button type="button" data-clip="size-change" data-src="../media/paper-swarm-size-workload-size-change.mp4" data-poster="../media/paper-swarm-size-workload-size-change-poster.webp" data-caption="Consecutive episodes with a big jump in swarm size, from 8 drones to 20 and back down to 12.">Size change</button>
+</div>
+<video id="clip" controls playsinline preload="metadata" poster="../media/paper-swarm-size-workload-task-poster.webp" src="../media/paper-swarm-size-workload-task.mp4"></video>
+<p class="caption" id="cap">A 12-drone episode: a yellow drone disappears, the operator reports it and answers the review. The next episode, with 8 drones, follows.</p>
+</div>
+<div class="cta">
+  <a class="btn primary" href="https://williamhunt518.github.io/papers/paper-swarm-size-workload/">Read about the paper</a>
+  <a class="btn" href="../../">What is HARIS?</a>
+</div>
+<p class="about">These clips were recorded in HARIS, an open-source simulator for studying how people supervise swarms of drones and ground robots. The study ran in HARIS, and the clips recreate its task in the current version. A playable version of this demo will appear on this page.</p>
+</div></main>
+<script>
+(function(){
+  var v=document.getElementById('clip'),cap=document.getElementById('cap'),tabs=document.querySelectorAll('.tabs button');
+  function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
+    v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
+  tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
+  var want=(location.hash||'').slice(1);var start=tabs[0];
+  tabs.forEach(function(b){if(b.dataset.clip===want)start=b;});
+  if(start)show(start,false);
+})();
+</script>
+<footer><div class="wrap">HARIS · Human And Robot Interactive Swarm simulator · open source research platform</div></footer>
+</body>
+</html>

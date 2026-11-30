@@ -1098,6 +1098,15 @@ App.Views.Map = Backbone.View.extend({
         if (ep.phase === "review") {
             panel.hide();
             if (!review.is(":visible")) {
+                var cq = $("#episode_colour_q");
+                if (ep.askColour && ep.colours) {
+                    cq.find(".episode_colours").html(ep.colours.map(function (c) {
+                        var name = String(c).replace(/[^a-z]/gi, "");
+                        return '<label class="episode_colour"><input type="radio" name="ep_colour" value="' + name + '">'
+                            + '<span><i style="background:' + name + '"></i>' + name.charAt(0).toUpperCase() + name.slice(1) + '</span></label>';
+                    }).join(""));
+                    cq.show();
+                } else cq.hide();
                 review.find("input[type=radio]").prop("checked", false);
                 $("#episode_review_submit").prop("disabled", true);
                 review.show();
