@@ -254,6 +254,7 @@ Scenarios: `Degradation_Tutorial.json` (6 episodes and a questionnaire at the en
 | Scenario field | Type | Default | Meaning |
 |---|---|---|---|
 | `episodeReview` | string | `"none"` | `"each"` or `"end"` shows a questionnaire after every episode or after the last one: how mentally demanding it was and how confident the participant is, each 1 to 7 (logged as `WKLD` and `PRCP`). |
+| `episodeAskColour` | boolean | `false` | The questionnaire also asks which colour disappeared, with one button per colour in that episode (logged as `DGCOL` with the answer and whether it was right). |
 | `motionScale` | number | `1` | Multiplies how far drones move and turn per tick. The study files use `5`, which matches the speed the study ran at (`gameSpeed` 25 on the old engine). |
 | `complexFlocking` | boolean | `false` | Tighter spacing (150 m instead of 250 m) and more heading noise (±20° instead of ±10°). |
 | `lslMarkers` | boolean | `false` | Sends each episode code, `DEG` (disappearance), `CLTT`/`CLTF` (press after or before it), `REVIEW` and `END` on a Lab Streaming Layer outlet named `OxysoftMarkers`, for fNIRS or EEG recordings. Needs liblsl installed: put it on the library path or set `HARIS_LSL_LIB` to the file. Without it the run carries on with no markers. |

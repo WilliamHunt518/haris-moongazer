@@ -1083,6 +1083,9 @@ body.episode-mode #game_info, body.episode-mode #accordion_smallview { display: 
 .episode_scale { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .episode_scale label { display: flex; flex-direction: column; align-items: center; padding: 6px 10px; border: 1px solid #ccd; border-radius: 6px; background: #f6f7f9; cursor: pointer; }
 .episode_scale_end { font-size: 13px; opacity: .7; }
+.episode_colours label { flex-direction: row; gap: 8px; padding: 8px 14px; }
+.episode_colours span { display: flex; align-items: center; gap: 6px; }
+.episode_colours i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); }
 #episode_review_submit { margin-top: 16px; padding: 8px 22px; font: 600 15px sans-serif; border: 0; border-radius: 6px; background: #01386a; color: #fff; cursor: pointer; }
 #episode_review_submit:disabled { opacity: .4; cursor: default; }
 

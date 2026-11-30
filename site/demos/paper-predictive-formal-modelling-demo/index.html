@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The effect of predictive formal modelling at runtime on performance · HARIS demo</title>
+<meta name="description" content="A parcel delivery mission: 40 deliveries in 6 minutes on a £2,000 budget, with 3 to 10 drones. The operator can add or remove drones at any time. With prediction on, a formal model of the mission esti">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../demos.css">
+<link rel="icon" href="../../img/hare-wordmark.svg">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/hare-wordmark.svg" alt=""><b>HARIS</b><span>Moongazer</span></a>
+  <nav><a href="../">All study demos</a><a href="../../">About HARIS</a></nav>
+</div></header>
+<main><div class="wrap">
+<p class="eyebrow"><span>HRI 2024</span><span class="status recording">Recording</span></p>
+<h1>The effect of predictive formal modelling at runtime on performance</h1>
+<p class="lede">A parcel delivery mission: 40 deliveries in 6 minutes on a £2,000 budget, with 3 to 10 drones. The operator can add or remove drones at any time. With prediction on, a formal model of the mission estimates when it will finish, and the Add Agent and Remove Agent buttons show how that would change.</p>
+<p class="shared">The same delivery mission as the THRI 2025 user study.</p>
+<div class="player">
+<div class="tabs" role="group" aria-label="Choose a clip">
+  <button type="button" data-clip="prediction" data-src="../media/paper-user-study-predictive-modelling-with-prediction.mp4" data-poster="../media/paper-user-study-predictive-modelling-with-prediction-poster.webp" data-caption="The estimated completion time is on. The operator adds drones early, then trims the fleet once the estimate shows the deliveries will finish in time, which keeps the mission cost down.">With prediction</button>
+  <button type="button" data-clip="prediction" data-src="../media/paper-user-study-predictive-modelling-without-prediction.mp4" data-poster="../media/paper-user-study-predictive-modelling-without-prediction-poster.webp" data-caption="The same mission with no estimate. With nothing to warn them, the operator adds drones only late in the mission, once it is clear deliveries are falling behind.">Without prediction</button>
+</div>
+<video id="clip" controls playsinline preload="metadata" poster="../media/paper-user-study-predictive-modelling-with-prediction-poster.webp" src="../media/paper-user-study-predictive-modelling-with-prediction.mp4"></video>
+<p class="caption" id="cap">The estimated completion time is on. The operator adds drones early, then trims the fleet once the estimate shows the deliveries will finish in time, which keeps the mission cost down.</p>
+</div>
+<div class="cta">
+  <a class="btn primary" href="https://williamhunt518.github.io/papers/paper-predictive-formal-modelling-demo/">Read about the paper</a>
+  <a class="btn" href="../../">What is HARIS?</a>
+</div>
+<p class="about">These clips were recorded in HARIS, an open-source simulator for studying how people supervise swarms of drones and ground robots. The study ran in HARIS, and this is the same scenario in the current version. A playable version of this demo will appear on this page.</p>
+</div></main>
+<script>
+(function(){
+  var v=document.getElementById('clip'),cap=document.getElementById('cap'),tabs=document.querySelectorAll('.tabs button');
+  function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
+    v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
+  tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
+  var want=(location.hash||'').slice(1);var start=tabs[0];
+  tabs.forEach(function(b){if(b.dataset.clip===want)start=b;});
+  if(start)show(start,false);
+})();
+</script>
+<footer><div class="wrap">HARIS · Human And Robot Interactive Swarm simulator · open source research platform</div></footer>
+</body>
+</html>

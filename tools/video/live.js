@@ -1,0 +1,56 @@
+// Live scene recorder: drives a running HARIS server in real time (no frozen clock) and records the HARIS view.
+// Each captured frame keeps its wall-clock time, so the encoded video plays at true speed, or faster where a
+// segment was recorded with a speed-up. Used for the per-study clips (studies.js), where the operator's actions
+// (review panels, scan requests, adding drones) must happen in the real interface rather than in a replay.
+const {Scene,sleep,post,BASE,FPS}=require('./scene');
+const fs=require('fs');const path=require('path');const {execFileSync}=require('child_process');
+
+class LiveScene extends Scene{
+  constructor(b,name,opts={}){super(b,name,Object.assign({clock:false},opts));this.times=[];this.speeds=[];this.marks={};this.speed=1;this.t0=null;}
+  async init(){await super.init();this.page.on('dialog',d=>d.dismiss().catch(()=>{}));
+    // A page that reloads itself (the adaptive interface does) gets the overlay and any view set-up again
+    this.page.on('load',()=>{if(!this.started)return;setTimeout(async()=>{try{await this.overlay();if(this.onReload)await this.onReload(this);}catch(e){}},1200);});
+    await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mgcur{display:none!important}";document.head.appendChild(s);});'});
+    return this;}
+  // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
+  async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){
+    await post('/reset');await sleep(300);
+    const r=await post('/mode/scenario',{'file-name':file});if(!r.ok)throw new Error('cannot load '+file);
+    if(simSpeed)await post('/mode/timing',{speed:simSpeed});
+    if(!page){const j=await (await fetch(BASE+'/mode/page')).json();page=j.page||'sandbox.html';}
+    await this.page.goto(BASE+'/'+page);await sleep(2500);
+    if(before)await before(this);
+    await this.overlay();
+    if(startButton){await this.page.click('text=Start Scenario',{timeout:8000}).catch(()=>post('/mode/scenario/start'));}
+    await sleep(800);this.started=true;
+  }
+  async timing(speed){await post('/mode/timing',{speed});}
+  setSpeed(x){this.speed=x;}
+  mark(name){this.marks[name]=this.outTime();}
+  outTime(){let t=0;for(let i=1;i<this.times.length;i++)t+=(this.times[i]-this.times[i-1])/1000/this.speeds[i];return t;}
+  async frame(){
+    const r=await this.cdp.send('Page.captureScreenshot',{format:'jpeg',quality:92,clip:{x:0,y:0,width:this.vp.width,height:this.vp.height,scale:1920/this.vp.width}});
+    this.times.push(Date.now());this.speeds.push(this.speed);
+    fs.writeFileSync(path.join(this.dir,String(this.n++).padStart(6,'0')+'.jpg'),Buffer.from(r.data,'base64'));
+  }
+  // Record for `sec` wall seconds; fn(elapsedSec) runs before each frame and may act on the page.
+  async rec(sec,fn){const t0=Date.now();let next=t0;
+    while(Date.now()-t0<sec*1000){if(fn)await fn((Date.now()-t0)/1000);await this.frame();
+      next+=1000/FPS;const w=next-Date.now();if(w>0)await sleep(w);else next=Date.now();}}
+  // Record until cond() is true (checked about every frame) or `max` seconds pass.
+  async recUntil(cond,max=60){const t0=Date.now();while(Date.now()-t0<max*1000){if(await cond())return true;await this.rec(0.25);}return false;}
+  // Encode to H.264 1080p30, each frame shown for its real duration divided by its segment's speed-up.
+  encode(out){
+    const list=path.join(this.dir,'list.txt');let s='';
+    for(let i=0;i<this.n;i++){const f=String(i).padStart(6,'0')+'.jpg';
+      const d=i+1<this.n?(this.times[i+1]-this.times[i])/1000/this.speeds[i+1]:1/FPS;
+      s+=`file '${f}'\nduration ${Math.max(d,0.001).toFixed(4)}\n`;}
+    s+=`file '${String(this.n-1).padStart(6,'0')}.jpg'\n`;fs.writeFileSync(list,s);
+    execFileSync('ffmpeg',['-y','-loglevel','error','-f','concat','-safe','0','-i',list,'-vf','fps=30,scale=1920:1080,format=yuv420p',
+      '-c:v','libx264','-preset','slow','-crf','18','-r','30','-movflags','+faststart',out]);
+    fs.writeFileSync(out.replace(/\.mp4$/,'.marks.json'),JSON.stringify({marks:this.marks,duration:this.outTime()},null,1));
+    return out;
+  }
+}
+async function state(){return (await fetch(BASE+'/state.json')).json();}
+module.exports={LiveScene,state,post,sleep,BASE};

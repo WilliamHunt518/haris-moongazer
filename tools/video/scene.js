@@ -19,7 +19,9 @@ class Scene{
   async init(){
     const vp=this.vp=this.opts.viewport||{width:1280,height:720};
     this.ctx=await this.b.newContext({viewport:vp,deviceScaleFactor:1920/vp.width});
-    if(!this.opts.realMap&&!process.env.REAL_MAP) await this.ctx.addInitScript({content:BASEMAP});
+    // The app draws a plain grid itself when the server has no Maps key (web/theme/basemap.js); FORCE_GRID=1 forces the
+    // grid even with a key.
+    if(this.opts.forceGrid||process.env.FORCE_GRID) await this.ctx.addInitScript({content:BASEMAP});
     await this.ctx.addInitScript({content:OVJS});
     await this.ctx.route(/^http:\/\/maps\.gstatic\.com\//,async r=>{
       try{const res=await r.fetch({url:r.request().url().replace('http:','https:')});await r.fulfill({response:res});}

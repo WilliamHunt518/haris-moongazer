@@ -117,17 +117,28 @@ var MapController = {
             self.reportDegradation();
         });
         $("#episode_review").on("change", "input[type=radio]", function () {
-            var ready = $("input[name=ep_workload]:checked").length && $("input[name=ep_performance]:checked").length;
+            var ready = $("input[name=ep_workload]:checked").length && $("input[name=ep_performance]:checked").length
+                && (!$("#episode_colour_q").is(":visible") || $("input[name=ep_colour]:checked").length);
             $("#episode_review_submit").prop("disabled", !ready);
         });
         $("#episode_review_submit").on("click", function () {
             $(this).prop("disabled", true);
             $.post("/review/report/episode", {
                 workload: $("input[name=ep_workload]:checked").val(),
-                performance: $("input[name=ep_performance]:checked").val()
+                performance: $("input[name=ep_performance]:checked").val(),
+                colour: $("input[name=ep_colour]:checked").val() || ""
             });
         });
         this.state.on("change:workloadLevel change:dynamicUIFeatures", function () {
+            // Adaptive interface: the map draws drones and tasks either as markers or as a heatmap, chosen as they
+            // are added (MapAgentController.onAgentAdd notes which), so when the workload level crosses into or out of
+            // a heatmap level, redraw the page.
+            var heat = MapController.isHeatmapMode();
+            if (MapController.heatmapModeAtLoad !== undefined && heat !== MapController.heatmapModeAtLoad
+                && self.state.isInProgress()) {
+                window.location.reload();
+                return;
+            }
             MapAgentController.updateAllAgentMarkerIcons(true);
             MapTaskController.updateAllTaskIcons(true);
         });

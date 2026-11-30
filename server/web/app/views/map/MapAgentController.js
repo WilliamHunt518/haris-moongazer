@@ -106,6 +106,7 @@ var MapAgentController = {
     },
     onAgentAdd: function (agent) {
         console.log("Agent add")
+        if (MapController.heatmapModeAtLoad === undefined) MapController.heatmapModeAtLoad = MapController.isHeatmapMode();
         if (MapController.isHeatmapMode()) {
             MapAgentController.heatmapAgentUpdateGeneric(true);
         } else {

@@ -16,9 +16,9 @@
         "spawnTime": 30,
         "spawnRate": 45
       }
-    ]
+    ],
+    "spawnRadius": 1200
   },
-  "spawnRadius": 1200,
   "timeLimitSeconds": 60,
   "nextScenarioFile": "DynamicTaskingShiftHeatmap.json",
   "dynamicUIFeatures": {
@@ -38,7 +38,7 @@
       ""
     ]
   },
-  "flockingEnabled" : false,
+  "flockingEnabled": false,
   "loggingById": true,
   "gameCentre": {
     "lat": 50.929378522204615,

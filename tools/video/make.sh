@@ -1,8 +1,9 @@
 #!/bin/bash
 # Record the presentation videos and the website clips from the recorded runs in server/web/replays.
 # Needs: a running server (cd server && ./gradlew run), Node with Playwright, ffmpeg.
-# Without HARIS_MAPS_KEY the map is drawn as a plain grid, which avoids Google's "for development purposes only" tiles.
-# With a key (set on the server), pass REAL_MAP=1 to keep Google's map.
+# The map is Google's when the server has a Maps key (HARIS_MAPS_KEY), and a plain grid otherwise; the app picks the
+# fallback itself (web/theme/basemap.js), so recordings, the live sim and the Pages demo look the same.
+# FORCE_GRID=1 draws the grid even with a key.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT=${HARIS_VIDEO_OUT:-$PWD/out}; export HARIS_VIDEO_OUT=$OUT; mkdir -p "$OUT"

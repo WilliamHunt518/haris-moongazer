@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""
+Write the per-study demo pages, site/demos/<paper-id>/index.html, and the list at site/demos/index.html.
+
+Each page is the stable landing point that Will's paper pages link to (https://williamhunt518.github.io/papers/<id>/
+links to .../haris-moongazer/demos/<id>/). Keep the paths: when a demo becomes playable, change `status` and the
+page body here, never the URL. Clips are web copies (720p) of the study recordings made by tools/video/make_studies.sh,
+in site/demos/media/. Visitor-facing text stays high level: no file names or internal tooling.
+
+Usage: python3 tools/build_demo_pages.py
+"""
+import html, json, os
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+SITE = os.path.join(ROOT, "site")
+PAPER = "https://williamhunt518.github.io/papers/{}/"
+
+PFM_CLIPS = [
+    ("paper-user-study-predictive-modelling-with-prediction", "With prediction",
+     "The estimated completion time is on. The operator adds drones early, then trims the fleet once the estimate "
+     "shows the deliveries will finish in time, which keeps the mission cost down."),
+    ("paper-user-study-predictive-modelling-without-prediction", "Without prediction",
+     "The same mission with no estimate. With nothing to warn them, the operator adds drones only late in the "
+     "mission, once it is clear deliveries are falling behind."),
+]
+PFM_LEDE = ("A parcel delivery mission: 40 deliveries in 6 minutes on a £2,000 budget, with 3 to 10 drones. The "
+            "operator can add or remove drones at any time. With prediction on, a formal model of the mission "
+            "estimates when it will finish, and the Add Agent and Remove Agent buttons show how that would change.")
+
+STUDIES = [
+    {
+        "id": "paper-swarm-size-workload",
+        "title": "Effects of swarm size variability on operator workload",
+        "venue": "AHFE 2026",
+        "lede": "The monitoring task. A swarm of coloured drones follows a leader across the map, and partway through "
+                "one drone disappears without warning. The operator presses Space as soon as they notice, then says "
+                "which colour vanished and rates how demanding the episode was. The swarm size changes from one "
+                "episode to the next.",
+        "clips": [
+            ("paper-swarm-size-workload-task", "One episode",
+             "A 12-drone episode: a yellow drone disappears, the operator reports it and answers the review. "
+             "The next episode, with 8 drones, follows."),
+            ("paper-swarm-size-workload-size-change", "Size change",
+             "Consecutive episodes with a big jump in swarm size, from 8 drones to 20 and back down to 12."),
+        ],
+    },
+    {
+        "id": "paper-user-study-predictive-modelling",
+        "title": "A user study evaluation of predictive formal modelling at runtime",
+        "venue": "THRI 2025",
+        "lede": PFM_LEDE,
+        "clips": PFM_CLIPS,
+    },
+    {
+        "id": "paper-predictive-formal-modelling-demo",
+        "title": "The effect of predictive formal modelling at runtime on performance",
+        "venue": "HRI 2024",
+        "lede": PFM_LEDE,
+        "clips": PFM_CLIPS,
+        "shared": "The same delivery mission as the THRI 2025 user study.",
+    },
+    {
+        "id": "paper-successful-swarms-roman",
+        "title": "Successful swarms: operator situational awareness with modelling and verification at runtime",
+        "venue": "RO-MAN 2023",
+        "lede": "Runtime modelling and verification tell the operator, while the mission runs, whether the swarm will "
+                "finish in time. HARIS shows this in the delivery mission from the follow-up studies: a live "
+                "completion estimate, and the predicted effect of adding or removing a drone.",
+        "clips": PFM_CLIPS,
+        "shared": "Shown with the delivery mission from the predictive formal modelling studies.",
+    },
+    {
+        "id": "paper-visualisation-quality",
+        "title": "The effect of data visualisation quality and task density",
+        "venue": "RO-MAN 2023",
+        "lede": "Search and rescue over Southampton Common. The operator sends drones to search areas, and each "
+                "possible casualty they find arrives as a low-resolution scan to classify. When unsure, the operator "
+                "can request a high-resolution revisit, and a drone flies back for a clearer image.",
+        "clips": [
+            ("paper-visualisation-quality-search-and-classify", "Search and classify",
+             "The operator draws search areas, the drones sweep them, and a low-resolution scan is classified."),
+            ("paper-visualisation-quality-high-res-request", "High-resolution request",
+             "Unsure of a scan, the operator requests a better image; a drone revisits and the clearer image arrives."),
+        ],
+    },
+    {
+        "id": "paper-aamas-demo",
+        "title": "Demonstrating performance benefits of human-swarm teaming",
+        "venue": "AAMAS 2023 · Best Demo",
+        "lede": "The original command-centre demo. Five drones fly to twelve reported casualties. Each target's image "
+                "sharpens as a drone approaches, so the operator can classify it early and free that drone for the "
+                "next target. Left alone, the drones classify on arrival and are right 80% of the time.",
+        "clips": [
+            ("paper-aamas-demo-overview", "Overview",
+             "Drones search the area and the allocation updates as targets are claimed and classified."),
+            ("paper-aamas-demo-classify-early", "Classify early",
+             "The operator opens a target, watches its image sharpen as a drone closes in, and classifies it early."),
+            ("paper-aamas-demo-human-vs-auto", "Human vs autonomous",
+             "The same mission twice: first with the operator classifying early, then fully autonomous."),
+        ],
+    },
+    {
+        "id": "paper-adaptive-workload",
+        "title": "Adaptive human-swarm interaction based on fNIRS workload measurement",
+        "venue": "ICRA 2024 workshop",
+        "lede": "An interface that adapts to the operator's workload. As workload rises, individual drones and tasks "
+                "are grouped into areas on a heatmap, so there is less to track. Here the workload level is set "
+                "with a slider; in the study it came from an fNIRS brain-activity measurement.",
+        "clips": [
+            ("paper-adaptive-workload-heatmap", "Heatmap",
+             "The slider raises and lowers the workload level: at high workload the map switches to the heatmap, "
+             "and at low workload back to individual drones and tasks."),
+        ],
+    },
+    {
+        "id": "paper-digital-twin",
+        "title": "Enabling trustworthiness in human-swarm systems through a digital twin",
+        "venue": "Book chapter, 2024",
+        "lede": "The co-created hurricane-response use case. Drones search and patrol the area, low-resolution scans "
+                "of possible casualties are triaged by priority, and autonomous ground vehicles carry out rescues in "
+                "that order.",
+        "clips": [
+            ("paper-digital-twin-operator", "Operator",
+             "The operator creates search and patrol areas, auto-allocates drones to them and uses the map overlays."),
+            ("paper-digital-twin-analyst", "Analyst",
+             "Scans arrive for review and each one is triaged as high, medium or low priority."),
+            ("paper-digital-twin-ground-teams", "Ground teams",
+             "Ground vehicles respond to the triaged casualties in priority order."),
+        ],
+        "shared": "In this version one person plays both the operator and analyst roles on one screen.",
+    },
+]
+
+CSS = """
+:root{--bg:#f3f5f7;--surface:#fff;--ink:#0f1a24;--muted:#56636f;--line:#d3dae1;--accent:#1c5a85;--signal:#e78404;
+  --display:"Archivo","Arial Narrow",system-ui,sans-serif;--body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;--r:10px}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0c131a;--surface:#131c25;--ink:#e4ebf1;--muted:#97a5b2;
+  --line:#253341;--accent:#6fb3e0;--signal:#ffaf46;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0c131a;--surface:#131c25;--ink:#e4ebf1;--muted:#97a5b2;--line:#253341;--accent:#6fb3e0;--signal:#ffaf46;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--body);-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1080px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{border-bottom:1px solid var(--line);background:var(--bg)}
+header .wrap{display:flex;align-items:center;gap:16px;padding-block:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink)}
+.brand img{width:28px;height:28px}
+.brand b{font:800 20px/1 var(--display);font-stretch:125%;letter-spacing:.02em}
+.brand span{font:500 11px/1 var(--mono);color:var(--accent);letter-spacing:.12em;text-transform:uppercase}
+header nav{margin-left:auto;display:flex;gap:16px;font-size:14px}
+header nav a{color:var(--muted);text-decoration:none}
+header nav a:hover{color:var(--ink)}
+main{padding-block:36px 56px}
+.eyebrow{font:500 12px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.status{font:600 11px/1 var(--mono);letter-spacing:.08em;padding:5px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--surface)}
+.status.playable{color:#fff;background:var(--accent);border-color:var(--accent)}
+h1{font:800 clamp(28px,4.2vw,44px)/1.08 var(--display);font-stretch:108%;margin:12px 0 0;text-wrap:balance}
+.lede{margin:16px 0 0;font-size:18px;color:var(--muted);max-width:68ch}
+.shared{margin:10px 0 0;font-size:14px;color:var(--muted)}
+.player{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:0 12px 32px rgba(13,42,64,.10)}
+.player video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#0d2a40}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px 0}
+.tabs button{font:500 14px/1 var(--body);padding:9px 14px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.caption{padding:12px 16px 16px;color:var(--muted);font-size:15px;min-height:3.2em}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--surface)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn.primary{color:#0c131a}}
+:root[data-theme="dark"] .btn.primary{color:#0c131a}
+.about{margin-top:40px;padding-top:24px;border-top:1px solid var(--line);color:var(--muted);font-size:15px;max-width:72ch}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin-top:28px}
+.card{display:block;text-decoration:none;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.card img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#0d2a40}
+.card div{padding:14px 16px 16px}
+.card h2{font:700 18px/1.25 var(--display);margin:6px 0 0}
+.card:hover{border-color:var(--accent)}
+footer{border-top:1px solid var(--line);padding-block:24px 36px;color:var(--muted);font-size:13px}
+"""
+
+HEAD = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content="{desc}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="{up}demos.css">
+<link rel="icon" href="{up}../img/hare-wordmark.svg">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="{up}../"><img src="{up}../img/hare-wordmark.svg" alt=""><b>HARIS</b><span>Moongazer</span></a>
+  <nav><a href="{up}">All study demos</a><a href="{up}../">About HARIS</a></nav>
+</div></header>
+"""
+
+FOOT = """<footer><div class="wrap">HARIS · Human And Robot Interactive Swarm simulator · open source research platform</div></footer>
+</body>
+</html>
+"""
+
+SCRIPT = """<script>
+(function(){
+  var v=document.getElementById('clip'),cap=document.getElementById('cap'),tabs=document.querySelectorAll('.tabs button');
+  function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
+    v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
+  tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
+  var want=(location.hash||'').slice(1);var start=tabs[0];
+  tabs.forEach(function(b){if(b.dataset.clip===want)start=b;});
+  if(start)show(start,false);
+})();
+</script>
+"""
+
+
+def esc(s):
+    return html.escape(s, quote=True)
+
+
+def page(st):
+    out = [HEAD.format(title=esc(st["title"]) + " · HARIS demo", desc=esc(st["lede"][:200]), up="../")]
+    status = st.get("status", "recording")
+    out.append('<main><div class="wrap">\n')
+    out.append(f'<p class="eyebrow"><span>{esc(st["venue"])}</span><span class="status {status}">'
+               f'{"Playable" if status == "playable" else "Recording"}</span></p>\n')
+    out.append(f'<h1>{esc(st["title"])}</h1>\n<p class="lede">{esc(st["lede"])}</p>\n')
+    if st.get("shared"):
+        out.append(f'<p class="shared">{esc(st["shared"])}</p>\n')
+    out.append('<div class="player">\n')
+    if len(st["clips"]) > 1:
+        out.append('<div class="tabs" role="group" aria-label="Choose a clip">\n')
+        for cid, label, cap in st["clips"]:
+            short = cid[len(st["id"]) + 1:] if cid.startswith(st["id"] + "-") else cid.split("-")[-1]
+            out.append(f'  <button type="button" data-clip="{esc(short)}" data-src="../media/{cid}.mp4" '
+                       f'data-poster="../media/{cid}-poster.webp" data-caption="{esc(cap)}">{esc(label)}</button>\n')
+        out.append('</div>\n')
+    first = st["clips"][0]
+    out.append(f'<video id="clip" controls playsinline preload="metadata" poster="../media/{first[0]}-poster.webp" '
+               f'src="../media/{first[0]}.mp4"></video>\n')
+    out.append(f'<p class="caption" id="cap">{esc(first[2])}</p>\n</div>\n')
+    if len(st["clips"]) == 1:
+        # Keep the same markup hooks so the script works with one clip
+        out.append(f'<div class="tabs" hidden><button type="button" data-clip="" data-src="../media/{first[0]}.mp4" '
+                   f'data-poster="../media/{first[0]}-poster.webp" data-caption="{esc(first[2])}"></button></div>\n')
+    out.append('<div class="cta">\n'
+               f'  <a class="btn primary" href="{PAPER.format(st["id"])}">Read about the paper</a>\n'
+               '  <a class="btn" href="../../">What is HARIS?</a>\n</div>\n')
+    out.append('<p class="about">These clips were recorded in HARIS, an open-source simulator for studying how people '
+               'supervise swarms of drones and ground robots. The study ran in HARIS, and this is the same scenario '
+               'in the current version. A playable version of this demo will appear on this page.</p>\n')
+    out.append('</div></main>\n')
+    out.append(SCRIPT)
+    out.append(FOOT)
+    return "".join(out)
+
+
+def index():
+    out = [HEAD.format(title="HARIS study demos", desc="Recorded demos of the studies that ran in HARIS.", up="")]
+    out.append('<main><div class="wrap">\n<p class="eyebrow">HARIS Moongazer</p>\n<h1>Study demos</h1>\n'
+               '<p class="lede">Each study that ran in HARIS has a demo here: a recording of its scenario in the '
+               'current version, and later a version you can play.</p>\n<div class="list">\n')
+    for st in STUDIES:
+        c = st["clips"][0][0]
+        out.append(f'<a class="card" href="{st["id"]}/"><img src="media/{c}-poster.webp" alt="" loading="lazy">'
+                   f'<div><p class="eyebrow">{esc(st["venue"])}</p><h2>{esc(st["title"])}</h2></div></a>\n')
+    out.append('</div>\n</div></main>\n')
+    out.append(FOOT)
+    return "".join(out).replace('href="../"', 'href="../"')
+
+
+def main():
+    d = os.path.join(SITE, "demos")
+    os.makedirs(os.path.join(d, "media"), exist_ok=True)
+    open(os.path.join(d, "demos.css"), "w").write(CSS.lstrip())
+    for st in STUDIES:
+        os.makedirs(os.path.join(d, st["id"]), exist_ok=True)
+        open(os.path.join(d, st["id"], "index.html"), "w").write(page(st))
+    open(os.path.join(d, "index.html"), "w").write(index())
+    json.dump([{"id": s["id"], "clips": [c[0] for c in s["clips"]], "status": s.get("status", "recording")}
+               for s in STUDIES], open(os.path.join(d, "demos.json"), "w"), indent=1)
+    print("wrote", len(STUDIES), "demo pages")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,67 @@
+[
+ {
+  "id": "paper-swarm-size-workload",
+  "clips": [
+   "paper-swarm-size-workload-task",
+   "paper-swarm-size-workload-size-change"
+  ],
+  "status": "recording"
+ },
+ {
+  "id": "paper-user-study-predictive-modelling",
+  "clips": [
+   "paper-user-study-predictive-modelling-with-prediction",
+   "paper-user-study-predictive-modelling-without-prediction"
+  ],
+  "status": "recording"
+ },
+ {
+  "id": "paper-predictive-formal-modelling-demo",
+  "clips": [
+   "paper-user-study-predictive-modelling-with-prediction",
+   "paper-user-study-predictive-modelling-without-prediction"
+  ],
+  "status": "recording"
+ },
+ {
+  "id": "paper-successful-swarms-roman",
+  "clips": [
+   "paper-user-study-predictive-modelling-with-prediction",
+   "paper-user-study-predictive-modelling-without-prediction"
+  ],
+  "status": "recording"
+ },
+ {
+  "id": "paper-visualisation-quality",
+  "clips": [
+   "paper-visualisation-quality-search-and-classify",
+   "paper-visualisation-quality-high-res-request"
+  ],
+  "status": "recording"
+ },
+ {
+  "id": "paper-aamas-demo",
+  "clips": [
+   "paper-aamas-demo-overview",
+   "paper-aamas-demo-classify-early",
+   "paper-aamas-demo-human-vs-auto"
+  ],
+  "status": "recording"
+ },
+ {
+  "id": "paper-adaptive-workload",
+  "clips": [
+   "paper-adaptive-workload-heatmap"
+  ],
+  "status": "recording"
+ },
+ {
+  "id": "paper-digital-twin",
+  "clips": [
+   "paper-digital-twin-operator",
+   "paper-digital-twin-analyst",
+   "paper-digital-twin-ground-teams"
+  ],
+  "status": "recording"
+ }
+]
