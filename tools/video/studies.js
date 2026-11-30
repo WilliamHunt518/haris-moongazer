@@ -251,7 +251,7 @@ const CLIPS={
   'paper-aamas-demo-classify-early':aamasClassifyEarly,
   'paper-aamas-demo-human-vs-auto':aamasHumanVsAuto,
 };
-(async()=>{const b=await browser();
+if(require.main===module)(async()=>{const b=await browser();
   for(const n of process.argv.slice(2)){if(!CLIPS[n])throw new Error('unknown clip '+n);
     const s=await CLIPS[n](b);s.encode(path.join(OUT,n+'.mp4'));await s.close();console.log('done',n,s.outTime().toFixed(1)+'s',JSON.stringify(s.marks));}
   await post('/reset');await b.close();})().catch(e=>{console.error(e);process.exit(1)});

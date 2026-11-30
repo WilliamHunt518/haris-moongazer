@@ -27,6 +27,7 @@ h1{font:800 clamp(28px,4.2vw,44px)/1.08 var(--display);font-stretch:108%;margin:
 .shared{margin:10px 0 0;font-size:14px;color:var(--muted)}
 .player{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:0 12px 32px rgba(13,42,64,.10)}
 .player video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#0d2a40}
+.tabs[hidden]{display:none}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px 0}
 .tabs button{font:500 14px/1 var(--body);padding:9px 14px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}

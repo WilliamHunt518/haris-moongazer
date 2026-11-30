@@ -174,3 +174,4 @@ server/*.summary.csv
 server/log/recordings/
 server/log/strattac/
 server/log/duo/
+__pycache__/

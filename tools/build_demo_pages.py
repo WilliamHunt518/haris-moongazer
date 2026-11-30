@@ -17,8 +17,8 @@ PAPER = "https://williamhunt518.github.io/papers/{}/"
 
 PFM_CLIPS = [
     ("paper-user-study-predictive-modelling-with-prediction", "With prediction",
-     "The estimated completion time is on. The operator adds drones early, then trims the fleet once the estimate "
-     "shows the deliveries will finish in time, which keeps the mission cost down."),
+     "The estimated completion time is on. The operator adds drones as soon as it shows the mission running late, "
+     "then keeps adjusting the fleet as the estimate updates. The deliveries finish in time, a little over budget."),
     ("paper-user-study-predictive-modelling-without-prediction", "Without prediction",
      "The same mission with no estimate. With nothing to warn them, the operator adds drones only late in the "
      "mission, once it is clear deliveries are falling behind."),
@@ -161,6 +161,7 @@ h1{font:800 clamp(28px,4.2vw,44px)/1.08 var(--display);font-stretch:108%;margin:
 .shared{margin:10px 0 0;font-size:14px;color:var(--muted)}
 .player{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:0 12px 32px rgba(13,42,64,.10)}
 .player video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#0d2a40}
+.tabs[hidden]{display:none}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px 0}
 .tabs button{font:500 14px/1 var(--body);padding:9px 14px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -252,7 +253,7 @@ def page(st):
                f'  <a class="btn primary" href="{PAPER.format(st["id"])}">Read about the paper</a>\n'
                '  <a class="btn" href="../../">What is HARIS?</a>\n</div>\n')
     out.append('<p class="about">These clips were recorded in HARIS, an open-source simulator for studying how people '
-               'supervise swarms of drones and ground robots. The study ran in HARIS, and this is the same scenario '
+               'supervise swarms of drones and ground robots. The study ran in HARIS, and the clips recreate its task '
                'in the current version. A playable version of this demo will appear on this page.</p>\n')
     out.append('</div></main>\n')
     out.append(SCRIPT)

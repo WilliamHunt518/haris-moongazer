@@ -145,7 +145,17 @@ cd server && ./gradlew run          # in one terminal
 tools/video/make.sh                 # in another; videos land in tools/video/out/
 ```
 
-Without a Maps key, Google draws "for development purposes only" over every tile, so the recorder replaces the base map with a plain grid. With a working key on the server, run `REAL_MAP=1 tools/video/make.sh` to keep Google's map. Scenes, captions and timings are in `tools/video/short.js` and `tools/video/long.js`.
+Every page draws a plain grid in place of Google's map when the server has no Maps key (`server/web/theme/basemap.js`), so the live sim, the Pages demo and the recordings look the same; with a key they all show Google's map. `FORCE_GRID=1 tools/video/make.sh` keeps the grid even with a key. Scenes, captions and timings are in `tools/video/short.js` and `tools/video/long.js`.
+
+### Study demo pages and clips
+
+`site/demos/<paper-id>/` holds one page per study, with its clips, a short description and a link back to the paper's page; `tools/build_demo_pages.py` writes them from the list at its top. The clips are recorded live rather than replayed, because each one shows the operator's own actions (answering a review, adding a drone, requesting a high-resolution scan): `tools/video/studies.js` loads the study's scenario, drives the real interface in headless Chromium and keeps each frame's wall-clock time, so the video plays at true speed, or 2 to 4 times faster where a stretch is sped up. `tools/video/finish_studies.py` then cuts a poster and an optional loop from each 1080p master and writes smaller copies to `site/demos/media/`.
+
+```bash
+cd server && PRISM_HOME=/path/to/prism ./gradlew run   # PRISM is needed for the predictive-model clips
+tools/video/make_studies.sh /path/to/deliverables      # every clip, about 40 minutes
+tools/video/make_studies.sh /path/to/deliverables paper-aamas-demo-overview   # one clip
+```
 
 ### Publishing
 
