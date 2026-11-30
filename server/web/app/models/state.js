@@ -70,6 +70,10 @@ App.Models.State  = Backbone.Model.extend({
         // See https://github.com/jashkenas/backbone/issues/56#issuecomment-15646745
         // remove:false prevents firing of removed events (might not be wanted)
         //  but also prevents DELETE HTTP requests being sent (probably wanted!).
+        // The map draws new agents and tasks as markers or as a heatmap depending on the workload level, so take
+        // that level (and the features per level) before the collections fire their add events
+        if (this.agents.length === 0 && (resp.workloadLevel !== undefined || resp.dynamicUIFeatures !== undefined))
+            this.set(_.pick(resp, "workloadLevel", "dynamicUIFeatures"), {silent: true});
         this.agents.update(resp.agents, {parse: true});
         this.ghosts.update(resp.ghosts, {parse: true});
         this.tasks.update(resp.tasks, {parse: true});

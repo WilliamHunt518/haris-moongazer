@@ -17,7 +17,9 @@ async function fitTo(s,pts,pad={top:40,left:40,bottom:40,right:40}){
     pts.forEach(p=>B.extend(new google.maps.LatLng(p[0],p[1])));
     if(pad==='center'){m.setCenter(B.getCenter());return;}
     m.fitBounds(B,pad);},[pts,pad,GM]);await sleep(600);}
-async function zoomBy(s,dz,dx=0,dy=0){await s.page.evaluate(([dz,dx,dy,GM])=>{const m=eval(GM);m.setZoom(m.getZoom()+dz);if(dx||dy)m.panBy(dx,dy);},[dz,dx,dy,GM]);await sleep(500);}
+async function zoomBy(s,dz,dx=0,dy=0){await s.page.waitForFunction(GM=>{try{return !!eval(GM);}catch(e){return false;}},GM,{timeout:15000}).catch(()=>{});
+  const ok=await s.page.evaluate(([dz,dx,dy,GM])=>{const m=eval(GM);if(!m||m.getZoom()==null)return false;m.setZoom(m.getZoom()+dz);if(dx||dy)m.panBy(dx,dy);return true;},[dz,dx,dy,GM]).catch(()=>false);
+  if(!ok)console.log('zoomBy: map not ready');await sleep(500);}
 const ll=o=>[o.coordinate.latitude,o.coordinate.longitude];
 
 // ---- Swarm size and workload (AHFE 2026) --------------------------------------------------------------------------
@@ -213,17 +215,25 @@ async function dtGround(b){const s=await scene(b,'dt_ground');s.setSpeed(3);awai
 // ---- Adaptive workload (ICRA 2024 workshop) --------------------------------------------------------------------------
 // Tasks keep arriving and the operator keeps the drones busy with the planner; the workload slider (standing in for
 // the fNIRS measure) switches the map between individual drones and tasks (levels 1-3) and the heatmap (4-5).
-async function setWorkload(s,v){await s.page.evaluate(v=>{const e=document.getElementById('workload_slider');e.value=v;$(e).trigger('change');},v);}
+// Moving the slider across the heatmap threshold redraws the page: wait for that off camera, so the clip cuts
+// straight from one view to the other.
+async function setWorkload(s,v,crosses=false){
+  const loaded=crosses?s.page.waitForEvent('load',{timeout:15000}).catch(()=>{}):null;
+  await Promise.race([s.page.evaluate(v=>{const e=document.getElementById('workload_slider');e.value=v;$(e).trigger('change');},v),sleep(3000)]).catch(()=>{});
+  if(crosses){await loaded;console.log('reloaded');await sleep(2500);await s.overlay().catch(()=>{});await zoomBy(s,-1);}}
 async function adaptiveHeatmap(b){const s=await scene(b,'adaptive');
-  await s.start('Demos/AdaptiveWorkload.json',{simSpeed:2});
-  s.onReload=async s=>{await zoomBy(s,-1);};await zoomBy(s,-1);
+  await s.start('Demos/AdaptiveWorkload.json',{simSpeed:1});s.setSpeed(2);   // the heatmap is slow to capture
+  await zoomBy(s,-1);
   const keep=async()=>{await post('/allocation/auto-allocate');await post('/allocation/confirm');};
-  await setWorkload(s,2);await s.rec(1);await keep();
+  // Wall seconds below; the clip plays them at 2x
+  await setWorkload(s,2);await s.rec(2);await keep();
   let last=Date.now();const tick=async()=>{if(Date.now()-last>6000){last=Date.now();await keep();}};
-  await s.rec(8,tick);
-  for(const v of [3,4,5]){await setWorkload(s,v);if(v===4)s.mark('heat');await s.rec(v===5?9:4,tick);}
-  for(const v of [4,3,2]){await setWorkload(s,v);if(v===3)s.mark('single');await s.rec(v===2?7:3,tick);}
-  await setWorkload(s,5);await s.rec(6,tick);return s;}
+  await s.rec(14,tick);
+  await setWorkload(s,3);await s.rec(5,tick);
+  await setWorkload(s,4,true);s.mark('heat');await s.rec(12,tick);
+  await setWorkload(s,5);await s.rec(10,tick);
+  await setWorkload(s,3,true);s.mark('single');await s.rec(12,tick);
+  await setWorkload(s,5,true);await s.rec(12,tick);return s;}
 
 // ---- registry ----------------------------------------------------------------------------------------------------
 const CLIPS={

@@ -139,8 +139,13 @@ var MapController = {
                 window.location.reload();
                 return;
             }
+            $('#workload_slider').val(self.state.getWorkloadLevel());
             MapAgentController.updateAllAgentMarkerIcons(true);
             MapTaskController.updateAllTaskIcons(true);
+        });
+        // After a reload, show the level the server holds rather than the slider's default
+        this.state.once("sync", function () {
+            $('#workload_slider').val(self.state.getWorkloadLevel());
         });
         $('#prediction_slider').on('change', function() {
             if ($(this).val() === $(this).prop('max')) {
@@ -152,9 +157,9 @@ var MapController = {
             }
         });
         $('#workload_slider').on('change', function() {
-            self.state.workloadLevel = $(this).val();
+            // Report the new level; the next state update brings it back as workloadLevel (and redraws if needed)
             $.post("/review/report/workload", {
-                level: self.state.getWorkloadLevel()
+                level: parseInt($(this).val(), 10)
             });
             //console.log("level = " + MapController.workloadLevel)
             MapAgentController.updateAllAgentMarkerIcons(true);

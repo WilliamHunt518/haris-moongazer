@@ -8,8 +8,6 @@ const fs=require('fs');const path=require('path');const {execFileSync}=require('
 class LiveScene extends Scene{
   constructor(b,name,opts={}){super(b,name,Object.assign({clock:false},opts));this.times=[];this.speeds=[];this.marks={};this.speed=1;this.t0=null;}
   async init(){await super.init();this.page.on('dialog',d=>d.dismiss().catch(()=>{}));
-    // A page that reloads itself (the adaptive interface does) gets the overlay and any view set-up again
-    this.page.on('load',()=>{if(!this.started)return;setTimeout(async()=>{try{await this.overlay();if(this.onReload)await this.onReload(this);}catch(e){}},1200);});
     await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mgcur{display:none!important}";document.head.appendChild(s);});'});
     return this;}
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
@@ -29,7 +27,12 @@ class LiveScene extends Scene{
   mark(name){this.marks[name]=this.outTime();}
   outTime(){let t=0;for(let i=1;i<this.times.length;i++)t+=(this.times[i]-this.times[i-1])/1000/this.speeds[i];return t;}
   async frame(){
-    const r=await this.cdp.send('Page.captureScreenshot',{format:'jpeg',quality:92,clip:{x:0,y:0,width:this.vp.width,height:this.vp.height,scale:1920/this.vp.width}});
+    // The context's device scale already makes the page 1920 px wide, so no clip (which forces a slower re-render)
+    // A capture can stall while the page reloads itself: give up on that frame after 3 s
+    let r=await Promise.race([this.cdp.send('Page.captureScreenshot',{format:'jpeg',quality:90}),sleep(3000).then(()=>null)]).catch(e=>{console.log('capture error',String(e).slice(0,120));return null;});
+    if(!r){this.stalls=(this.stalls||0)+1;console.log('capture stalled');
+      try{this.cdp=await this.ctx.newCDPSession(this.page);}catch(e){}
+      return;}
     this.times.push(Date.now());this.speeds.push(this.speed);
     fs.writeFileSync(path.join(this.dir,String(this.n++).padStart(6,'0')+'.jpg'),Buffer.from(r.data,'base64'));
   }
