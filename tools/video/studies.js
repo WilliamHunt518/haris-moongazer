@@ -7,7 +7,10 @@ const fs=require('fs');const path=require('path');
 const OUT=process.env.HARIS_STUDY_OUT||path.join(__dirname,'out','studies');fs.mkdirSync(OUT,{recursive:true});
 const VP={width:1280,height:720};
 
-async function scene(b,name,vp=VP){return new LiveScene(b,name,{viewport:vp}).init();}
+// Every study ran on the interface before Moongazer, so its clips use the classic look (original plane icons and
+// styling). HARIS_STUDY_LOOK=modern records them in the Moongazer look instead.
+const LOOK=process.env.HARIS_STUDY_LOOK||'classic';
+async function scene(b,name,vp=VP){return new LiveScene(b,name,{viewport:vp,look:LOOK}).init();}
 const ep=async()=>(await state()).episode||{};
 const val=(s,js,arg)=>s.page.evaluate(js,arg);
 // The main map, with or without a Maps key
