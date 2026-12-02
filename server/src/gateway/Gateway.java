@@ -298,9 +298,14 @@ public class Gateway {
         }
     }
 
-    /** {@code /play?scenario=X}: a fresh session, the scenario loaded, then the scenario's own page. */
+    /**
+     * {@code /play?scenario=X}: a fresh session, the scenario loaded, then the scenario's own page.
+     * An optional {@code &look=classic} (or {@code modern}) is passed on to that page, where theme/look.js applies it.
+     * The study links use classic, the interface the studies ran on.
+     */
     private void play(HttpExchange ex, SlotPool.Slot existing) throws IOException, InterruptedException {
-        String scenario = queryParam(ex.getRequestURI().getRawQuery(), "scenario");
+        String query = ex.getRequestURI().getRawQuery();
+        String scenario = queryParam(query, "scenario");
         SlotPool.Slot slot = existing;
         if (slot == null) {
             slot = claimSlot();
@@ -326,7 +331,7 @@ public class Gateway {
                 target = p == null || p.isBlank() ? "/sandbox.html" : (p.startsWith("/") ? p : "/" + p);
             }
         }
-        ex.getResponseHeaders().add("Location", target);
+        ex.getResponseHeaders().add("Location", withLook(target, queryParam(query, "look")));
         ex.getResponseHeaders().add("Cache-Control", "no-store");
         ex.sendResponseHeaders(303, -1);
     }
@@ -431,6 +436,13 @@ public class Gateway {
         String secure = "https".equalsIgnoreCase(proto) ? "; Secure" : "";
         ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + SlotPool.cookieValue(slot)
                 + "; Path=/; HttpOnly; SameSite=Lax" + secure);
+    }
+
+    /** Adds {@code look=classic|modern} to a redirect target; any other value is dropped. */
+    static String withLook(String target, String look) {
+        if (!"classic".equals(look) && !"modern".equals(look))
+            return target;
+        return target + (target.contains("?") ? "&" : "?") + "look=" + look;
     }
 
     static String queryParam(String query, String name) {
