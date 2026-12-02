@@ -1,5 +1,5 @@
 {
   "_comment": "The online demo on Fly.io (docs/hosting.md). Set live to true once it is deployed, then run tools/build_demo_pages.py.",
   "base": "https://haris-moongazer.fly.dev",
-  "live": false
+  "live": true
 }
