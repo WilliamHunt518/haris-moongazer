@@ -112,6 +112,23 @@ jobs:
           print("duo ok", rid, m["id"], counts)
           PY
           ls log/duo/*.jsonl
+      - name: Online-demo gateway (2 private simulators in hosted mode)
+        run: |
+          pkill -f 'bin/haris-moongazer' || true
+          PORT=8090 HARIS_SLOTS=2 HARIS_SLOT_BASE_PORT=45101 HARIS_SLOT_CMD="$PWD/build/install/haris-moongazer/bin/haris-moongazer" \
+            java -cp 'build/install/haris-moongazer/lib/*' gateway.Gateway > gateway.out 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8090/gateway/status | grep -q '"free":2' && break; sleep 1; done
+          curl -sf localhost:8090/gateway/status | grep -q '"free":2'
+          # Visitor A plays a study through /play, visitor B opens the launch page, visitor C finds it busy
+          code=$(curl -s -c a.txt -o /dev/null -w '%{http_code}' 'localhost:8090/play?scenario=ScoutingDemo.json'); test "$code" = 303
+          curl -sf -b a.txt localhost:8090/state.json | grep -q 'Progressive-Resolution Scouting'
+          curl -sf -c b.txt localhost:8090/ | grep -q 'mg-demo-banner'
+          ! curl -sf -b b.txt localhost:8090/state.json | grep -q 'Progressive-Resolution Scouting'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8090/)" = 503
+          # Hosted mode refuses real-drone endpoints; without a seat, game requests are refused
+          test "$(curl -s -b a.txt -o /dev/null -w '%{http_code}' -X POST -d x=1 localhost:8090/teleop)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8090/state.json)" = 410
+          pkill -f gateway.Gateway
       - name: Server output
         if: always()
-        run: cat server.out || true
+        run: cat server.out gateway.out || true

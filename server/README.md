@@ -19,7 +19,8 @@ For PRISM (live predictions in predictive fleet management), set `PRISM_HOME` to
 | `web/scenarios/` | Scenario files ([reference](../docs/scenarios.md)) |
 | `web/showcase/showcase.json` | Launch page tiles ([how to add one](../docs/showcase.md#adding-or-changing-a-tile)) |
 | `build.gradle`, `settings.gradle`, `gradlew` | Gradle build |
-| `Dockerfile`, `docker-compose.yml` | Container build |
+| `Dockerfile`, `docker-compose.yml` | Container build (PRISM included) |
+| `fly.toml`, `src/gateway/` | The online demo on Fly.io ([hosting](../docs/hosting.md)) |
 | `config.example.properties` | Template for the git-ignored `config.properties` |
 | `logging.properties`, `loggingForStudy.properties` | Log formats |
 
