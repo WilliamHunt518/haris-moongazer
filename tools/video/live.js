@@ -2,21 +2,30 @@
 // Each captured frame keeps its wall-clock time, so the encoded video plays at true speed, or faster where a
 // segment was recorded with a speed-up. Used for the per-study clips (studies.js), where the operator's actions
 // (review panels, scan requests, adding drones) must happen in the real interface rather than in a replay.
-const {Scene,sleep,post,BASE,FPS}=require('./scene');
+const {Scene,sleep,post:directPost,BASE,FPS}=require('./scene');
+// HARIS_GATEWAY=1: BASE is the hosted demo (for example https://haris-moongazer.fly.dev), where a gateway gives each
+// browser its own simulator by cookie. Server calls then go through the browser context so they share that cookie,
+// scenarios are opened with /play, and the demo banner is hidden.
+const GATEWAY=!!process.env.HARIS_GATEWAY;let REQ=null;
+async function post(p,data={}){if(GATEWAY&&REQ){const r=await REQ.post(BASE+p,{form:data});return {ok:r.ok(),status:r.status()};}return directPost(p,data);}
 const fs=require('fs');const path=require('path');const {execFileSync}=require('child_process');
 
 class LiveScene extends Scene{
   constructor(b,name,opts={}){super(b,name,Object.assign({clock:false},opts));this.times=[];this.speeds=[];this.marks={};this.speed=1;this.t0=null;}
   async init(){await super.init();this.page.on('dialog',d=>d.dismiss().catch(()=>{}));
+    if(GATEWAY){REQ=this.ctx.request;await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mg-demo-banner{display:none!important}";document.head.appendChild(s);});'});}
     await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mgcur{display:none!important}";document.head.appendChild(s);});'});
     return this;}
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
   async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){
+    if(GATEWAY){await this.page.goto(BASE+'/play?scenario='+encodeURIComponent(file));await sleep(3000);
+      if(simSpeed)await post('/mode/timing',{speed:simSpeed});}
+    else{
     await post('/reset');await sleep(300);
     const r=await post('/mode/scenario',{'file-name':file});if(!r.ok)throw new Error('cannot load '+file);
     if(simSpeed)await post('/mode/timing',{speed:simSpeed});
     if(!page){const j=await (await fetch(BASE+'/mode/page')).json();page=j.page||'sandbox.html';}
-    await this.page.goto(BASE+'/'+page);await sleep(2500);
+    await this.page.goto(BASE+'/'+page);await sleep(2500);}
     if(before)await before(this);
     await this.overlay();
     if(startButton){await this.page.click('text=Start Scenario',{timeout:8000}).catch(()=>post('/mode/scenario/start'));}
@@ -55,5 +64,5 @@ class LiveScene extends Scene{
     return out;
   }
 }
-async function state(){return (await fetch(BASE+'/state.json')).json();}
+async function state(){if(GATEWAY&&REQ)return (await REQ.get(BASE+'/state.json')).json();return (await fetch(BASE+'/state.json')).json();}
 module.exports={LiveScene,state,post,sleep,BASE};

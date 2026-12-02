@@ -39,9 +39,12 @@ class Scene{
   async goto(url){await this.page.goto(url.startsWith('http')?url:BASE+'/'+url);if(this.opts.clock!==false){await sleep(1500);await this.page.clock.pauseAt(new Date(Date.parse('2026-11-22T12:00:00Z')+60000));}await this.settle(3000);}
   async overlay(){await this.page.evaluate(css=>window.__mgOverlay(css),OVCSS);}
   // advance page time without capturing
-  async settle(ms){for(let t=0;t<ms;t+=100){if(this.opts.clock!==false)await this.page.clock.runFor(100);await sleep(15);}}
+  async settle(ms){for(let t=0;t<ms;t+=100){if(this.opts.clock!==false)await this.tick(100);await sleep(15);}}
+  // Advance the frozen clock. An exception in a page timer (for example the heatmap overlay drawing before the map
+  // has bounds) surfaces here; the page carries on, so the recording should too.
+  async tick(ms){try{await this.page.clock.runFor(ms);}catch(e){if(!this.warned){console.log(this.name,'page error:',String(e).split('\n')[0]);this.warned=1;}}}
   async frame(){
-    if(this.opts.clock!==false) await this.page.clock.runFor(1000/FPS); else await sleep(1000/FPS);
+    if(this.opts.clock!==false) await this.tick(1000/FPS); else await sleep(1000/FPS);
     const r=await this.cdp.send('Page.captureScreenshot',{format:'jpeg',quality:93,clip:{x:0,y:0,width:this.vp.width,height:this.vp.height,scale:1920/this.vp.width}});
     fs.writeFileSync(path.join(this.dir,String(this.n++).padStart(6,'0')+'.jpg'),Buffer.from(r.data,'base64'));
   }

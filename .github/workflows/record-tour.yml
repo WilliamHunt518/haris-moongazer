@@ -5,13 +5,15 @@ name: Record videos
 #   make.sh                the Moongazer look: the site's overview, feature tour, feature clips and launch screenshot
 #   make_tour_classic.sh   the feature tour in the classic look (site/media/tour_classic.mp4)
 #   make_lens_clips.sh     only the operator-lens clips (site/media/lenses.mp4, lens_*.mp4)
+#   make_resolution_clip.sh  the Variable Information Quality clip (site/media/resolution.mp4), recorded live on the
+#                          hosted demo, so it takes one player seat for about a minute
 on:
   workflow_dispatch:
     inputs:
       script:
         description: Script in tools/video to run
         type: choice
-        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh]
+        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh]
         default: make.sh
 
 permissions:
@@ -43,4 +45,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898315+github-actions[bot]@users.noreply.github.com"
           git add site/media site/img
-          git commit -m "Record ${{ inputs.script }} with the map" && git push || echo "nothing to commit"
+          git commit -m "Record ${{ inputs.script }} with the map" && { git pull --rebase origin "$GITHUB_REF_NAME" && git push; } || echo "nothing to commit"
