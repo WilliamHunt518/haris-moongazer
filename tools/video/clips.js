@@ -14,7 +14,22 @@ const CLIPS={
 };
 async function clip(b,name){const [id,sp,sk,dur,f]=CLIPS[name];const s=await replay(b,'clip_'+name,id,{speed:sp,seek:sk});
   await s.fit(...F[f]);await s.hold(dur);s.encode(OUT+'/'+name+'_raw.mp4');await s.close();}
+// Operator lenses: one clip per lens, and lenses.mp4, which turns them on in turn. The communication-range and
+// path-prediction lenses don't draw in a replay, so they have no clip.
+const LENSES={uncertainty:'#uncertainties_toggle',commsrange:'#ranges_toggle',explored:'#explored_overlay_toggle',hazard:'#hazard_overlay_toggle',prediction:'#prediction_slider'};
+async function setLens(s,name,on){const sel=LENSES[name];
+  if(name==='prediction'){await s.page.evaluate(([sel,on])=>{const e=document.querySelector(sel);if(!e)return;
+    e.value=on?Math.round(Number(e.min||0)+(Number(e.max||100)-Number(e.min||0))*0.6):(e.min||0);
+    e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));},[sel,on]);return;}
+  if(await s.page.isChecked(sel)!==on)await s.page.click(sel);}
+async function lensClip(b,only){const s=await replay(b,'clip_lens_'+(only||'all'),'lenses',{speed:2,seek:(only==='explored'||only==='hazard')?15:3});
+  await s.fit({top:20,left:300,bottom:120,right:20},0,[0,.18],['agents']);
+  for(const n in LENSES)if(n!=='explored'||only&&only!=='explored')await setLens(s,n,false);await s.settle(300);
+  if(only){await setLens(s,only,true);await s.hold(8);s.encode(OUT+'/lens_'+only+'_raw.mp4');}
+  else{for(const n of ['uncertainty','hazard']){await setLens(s,n,true);await s.hold(3.2);await setLens(s,n,false);}
+    await s.hold(2.5);s.encode(OUT+'/lenses_raw.mp4');}
+  await s.close();}
 async function launch(b){const s=await new Scene(b,'launchstill',{viewport:{width:1200,height:800}}).init();await s.goto('');await s.page.screenshot({path:OUT+'/launch.png'});await s.close();}
 (async()=>{const b=await browser();for(const n of process.argv.slice(2)){
-  if(n==='launch')await launch(b);else await clip(b,n);console.log('done',n);}
+  if(n==='launch')await launch(b);else if(n==='lenses')await lensClip(b);else if(n.startsWith('lens_'))await lensClip(b,n.slice(5));else await clip(b,n);console.log('done',n);}
  await b.close();})().catch(e=>{console.error(e);process.exit(1)});
