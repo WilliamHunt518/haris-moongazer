@@ -1,0 +1,24 @@
+name: Maps check (temporary)
+on:
+  push:
+    branches: [claude/maps-check]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          npm init -y >/dev/null && npm i playwright@1.49.1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cat > c.js <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{const b=await chromium.launch();
+          for(const u of ['https://williamhunt518.github.io/haris-moongazer/app/sandbox.html','https://haris-moongazer.fly.dev/play?scenario=ScoutingDemo.json&look=classic']){
+            const p=await b.newPage();const logs=[];
+            p.on('console',m=>{const t=m.text();if(/Maps JavaScript API (error|warning)|refused|MapError/i.test(t))logs.push(t.split('\n')[0].replace(/key=[^&\s]+/g,'key=***'))});
+            p.on('framenavigated',f=>{if(f===p.mainFrame())logs.push('NAV '+f.url())});
+            try{await p.goto(u,{waitUntil:'load',timeout:90000});await p.waitForTimeout(15000);}catch(e){logs.push('ERR '+e.message.split('\n')[0])}
+            const t=await p.evaluate(()=>document.body?document.body.innerText:'').catch(()=>'');
+            logs.push('grid note: '+/Map unavailable|No map key/.test(t)+'; google error page: '+/Something went wrong/.test(t));
+            console.log('=== '+u+'\n'+logs.join('\n'));await p.close();}
+          await b.close();})();
+          JS
+          node c.js
