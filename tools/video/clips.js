@@ -21,7 +21,7 @@ async function setLens(s,name,on){const sel=LENSES[name];
   if(name==='prediction'){await s.page.evaluate(([sel,on])=>{const e=document.querySelector(sel);if(!e)return;
     e.value=on?Math.round(Number(e.min||0)+(Number(e.max||100)-Number(e.min||0))*0.6):(e.min||0);
     e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));},[sel,on]);return;}
-  if(await s.page.isChecked(sel)!==on)await s.page.click(sel);}
+  if(await s.page.isChecked(sel)!==on)await s.page.click(sel,{force:true,timeout:5000});}
 async function lensClip(b,only){const s=await replay(b,'clip_lens_'+(only||'all'),'lenses',{speed:2,seek:(only==='explored'||only==='hazard')?15:3});
   await s.fit({top:20,left:300,bottom:120,right:20},0,[0,.18],['agents']);
   for(const n in LENSES)if(n!=='explored'||only&&only!=='explored')await setLens(s,n,false);await s.settle(300);
