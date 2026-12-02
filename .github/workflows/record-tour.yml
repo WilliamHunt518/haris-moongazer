@@ -4,13 +4,14 @@ name: Record videos
 # what lands in site/media/ and site/img/ back to the branch it ran on. Run it from the Actions tab on a branch:
 #   make.sh                the Moongazer look: the site's overview, feature tour, feature clips and launch screenshot
 #   make_tour_classic.sh   the feature tour in the classic look (site/media/tour_classic.mp4)
+#   make_lens_clips.sh     only the operator-lens clips (site/media/lenses.mp4, lens_*.mp4)
 on:
   workflow_dispatch:
     inputs:
       script:
         description: Script in tools/video to run
         type: choice
-        options: [make.sh, make_tour_classic.sh]
+        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh]
         default: make.sh
 
 permissions:
