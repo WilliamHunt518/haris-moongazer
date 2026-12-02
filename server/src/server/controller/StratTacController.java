@@ -37,6 +37,8 @@ public class StratTacController extends AbstractController {
         closeRooms();
         Object st = scenario.get("strattac");
         Object dir = st instanceof Map<?, ?> m ? m.get("logDir") : null;
+        if (!server.HostedMode.keepStudyLogs())
+            dir = Boolean.FALSE;   // hosted demo: no study or game files
         if (st instanceof Map<?, ?> m && "duo".equals(m.get("mode"))) {
             // "logDir": false turns the files off; a string picks another directory
             Path duoDir = Boolean.FALSE.equals(dir) ? null : Path.of(dir instanceof String d && !d.isBlank() ? d : "log/duo");

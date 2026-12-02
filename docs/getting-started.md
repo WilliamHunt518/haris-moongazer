@@ -112,7 +112,7 @@ services:
       - JAVA_OPTS=-Dprism.home=/opt/prism
 ```
 
-Study logs are written to the container's working directory, `/app` (see [Logs](#logs)). Copy them out with `docker compose cp haris:/app/. ./out/` or similar before removing the container.
+Logs are written to `/app/log` in the container, which `docker-compose.yml` mounts as `server/log` (see [Logs](#logs)).
 
 ## Using the interface
 
@@ -143,13 +143,13 @@ A typical session chains a tutorial into the study conditions, with one log per 
 curl -X POST -d 'userName=P017' http://localhost:44101/mode/scenario/registerUser
 ```
 
-From then on the server writes that participant's actions to `P017-<gameId>.log`.
+From then on the server writes that participant's actions to `log/P017-<gameId>.log`. The name is reduced to letters, digits, `_` and `-` before it is used as a file name.
 
 **Preset links.** A form that posts `file-name=<scenario file>` to `/preset/scenario` loads that scenario and sends the browser straight to the operator interface, skipping the launch page.
 
 ### Logs
 
-Logs are written to the server's working directory (`server/` when you use `./gradlew run`, `/app` in Docker):
+Logs are written to the `log/` folder under the server's working directory (`server/log/` when you use `./gradlew run`, `/app/log` in Docker):
 
 | File | Contents |
 |---|---|
@@ -157,6 +157,18 @@ Logs are written to the server's working directory (`server/` when you use `./gr
 | `<userName>-<gameId>.log` | One participant's session in one scenario, after `registerUser` |
 
 Each line is `timestamp; time; CODE; description; values`. The codes are short tags such as `SVRST` (server reset) or `SCORE` (periodic score and mission cost), so logs are easy to filter. All `*.log` files are git-ignored.
+
+## Hosted mode (online demo)
+
+Set `HARIS_HOSTED=1` when the server is reachable by the public, as in the online demo. Hosted mode:
+
+- refuses the endpoints that drive real drones or write files (`/register`, `/teleop`, `/ardrone_pos`, `/configjson`, `/provdoc`, `/logger`) with **403**;
+- loads only the scenarios listed in `HARIS_HOSTED_SCENARIOS` (comma-separated paths under `web/scenarios/`), or any scenario when that is unset;
+- caps the simulation speed at ×4;
+- keeps no participant or study logs (`registerUser` files, StratTac study and duo files);
+- turns off generated directory listings.
+
+In every mode, scenario names with `..` or an absolute path are refused, and participant names are made safe before they become file names.
 
 ## Troubleshooting
 

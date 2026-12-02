@@ -35,7 +35,7 @@ The handlers are in `server/src/server/controller/handler/`, one per URL prefix.
 | POST | `/mode/sandbox` | | Start the sandbox. |
 | POST | `/mode/scenario` | `file-name` | Load a scenario. The path is relative to `web/scenarios/` and may include a subfolder. **400** if it can't be loaded. |
 | POST | `/mode/scenario/start` | | Start the loaded scenario's clock. |
-| POST | `/mode/scenario/registerUser` | `userName` | Register a participant. Their actions are logged to `<userName>-<gameId>.log`. |
+| POST | `/mode/scenario/registerUser` | `userName` | Register a participant. Their actions are logged to `log/<userName>-<gameId>.log` (not in [hosted mode](getting-started.md#hosted-mode-online-demo)). |
 | POST | `/mode/timing` | `[speed]`, `[tickRate]` | Change simulation speed (0.25 to 8) and tick rate (2 to 30 Hz). At least one is required. Returns the values now in effect as JSON, `{"speed": 1.0, "tickRate": 10.0}`. |
 | POST, GET | `/preset/scenario` | `file-name` | Load a scenario and redirect the browser to the operator interface. For participant links. |
 

@@ -30,6 +30,8 @@ public class Simulator {
 
     private final static String SERVER_CONFIG_FILE = "/config/serverConfig.json";
     private final static String SCENARIO_DIR_PATH = "/scenarios/";
+    /** Where server and participant logs go, relative to the working directory. */
+    public final static String LOG_DIR = "log";
     private final Logger LOGGER = Logger.getLogger(Simulator.class.getName());
 
 
@@ -109,6 +111,7 @@ public class Simulator {
     }
 
     public static void main(String[] args) {
+        new File(LOG_DIR).mkdirs();   // the logging configuration writes the server log into log/
         try {
             LogManager.getLogManager().readConfiguration(new FileInputStream("./loggingForStudy.properties"));
         } catch (final IOException e) {
@@ -149,6 +152,10 @@ public class Simulator {
     }
 
     public boolean loadScenarioMode(String scenarioFileName) {
+        if (!HostedMode.scenarioAllowed(scenarioFileName)) {
+            LOGGER.warning(String.format("%s; SCREF; Scenario refused (filename); %s ", getState().getTime(), scenarioFileName));
+            return false;
+        }
         this.state.setGameType(State.GAME_TYPE_SCENARIO);
         if(loadScenarioFromFile(webRef+"/scenarios/" + scenarioFileName)) {
             LOGGER.info(String.format("%s; SCLD; Scenario loaded (filename); %s ", getState().getTime(), scenarioFileName));
@@ -664,8 +671,15 @@ public class Simulator {
     }
 
     public void resetLogging(String userName) {
+        // The name comes from the browser and becomes a file name: keep it to safe characters
+        userName = HostedMode.safeUserName(userName);
+        if (!HostedMode.keepStudyLogs()) {
+            LOGGER.info(String.format("%s; LGSKP; Participant log not kept in hosted mode (scenario); %s ", getState().getTime(), state.getGameId()));
+            return;
+        }
         try {
-            String fileName = userName + "-" + state.getGameId() + ".log";
+            new File(LOG_DIR).mkdirs();
+            String fileName = LOG_DIR + "/" + userName + "-" + state.getGameId() + ".log";
             FileHandler fileHandler = new FileHandler(fileName);
             LogManager.getLogManager().reset();
             LogManager.getLogManager().readConfiguration(new FileInputStream("./loggingForStudy.properties"));
@@ -1317,7 +1331,7 @@ public class Simulator {
      */
     public synchronized void setTiming(Double speed, Double tickRate) {
         if (speed != null && !speed.isNaN())
-            simSpeed = Math.max(MIN_SIM_SPEED, Math.min(MAX_SIM_SPEED, speed));
+            simSpeed = Math.max(MIN_SIM_SPEED, Math.min(HostedMode.maxSpeed(MAX_SIM_SPEED), speed));
         if (tickRate != null && !tickRate.isNaN())
             highTickRate = Math.max(MIN_TICK_RATE, Math.min(MAX_TICK_RATE, Math.round(tickRate)));
         state.setTiming(simSpeed, highTickRate);

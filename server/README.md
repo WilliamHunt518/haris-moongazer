@@ -23,6 +23,6 @@ For PRISM (live predictions in predictive fleet management), set `PRISM_HOME` to
 | `config.example.properties` | Template for the git-ignored `config.properties` |
 | `logging.properties`, `loggingForStudy.properties` | Log formats |
 
-Logs are written to this folder: `Simulator.*.log` for each run, and `<participant>-<gameId>.log` for registered participants.
+Logs are written to `log/` in this folder: `Simulator.*.log` for each run, and `<participant>-<gameId>.log` for registered participants.
 
 Full documentation: [getting started](../docs/getting-started.md), [architecture](../docs/architecture.md), [REST API](../docs/api.md).
