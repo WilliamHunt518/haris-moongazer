@@ -6,47 +6,43 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: ops-console showcase. Live swarm hero, then one band per interaction pattern with a working control beside each screenshot. */
 :root{
-  --bg:#f3f5f7; --surface:#ffffff; --sunk:#e8ecf0; --ink:#0f1a24; --muted:#56636f; --line:#d3dae1;
-  --accent:#1c5a85; --accent-soft:rgba(28,90,133,.12); --signal:#e78404; --navy:#133d5b; --ok:#1f8a4c; --bad:#c23b2e;
-  --display:"Archivo","Arial Narrow",system-ui,sans-serif;
-  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  /* Sister style: same paper, ink and rust as williamhunt518.github.io */
+  --bg:#faf8f4; --surface:#fffdf9; --sunk:#f1ede5; --ink:#1d1c1a; --muted:#6b675f; --line:#e2ddd3;
+  --accent:#b4441f; --accent-ink:#8f3416; --accent-soft:rgba(180,68,31,.10); --signal:#b4441f; --navy:#1d1c1a; --ok:#3d6b3a; --bad:#b4441f;
+  --display:"Newsreader",Georgia,"Times New Roman",serif;
+  --body:"Public Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
-  --maxw:1180px; --r:10px;
+  --maxw:1160px; --r:3px;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0c131a; --surface:#131c25; --sunk:#0f171f; --ink:#e4ebf1; --muted:#97a5b2; --line:#253341;
-  --accent:#6fb3e0; --accent-soft:rgba(111,179,224,.16); --signal:#ffaf46; --navy:#0d2a40; --ok:#4cc27f; --bad:#f07a6c; color-scheme:dark}}
-:root[data-theme="dark"]{
-  --bg:#0c131a; --surface:#131c25; --sunk:#0f171f; --ink:#e4ebf1; --muted:#97a5b2; --line:#253341;
-  --accent:#6fb3e0; --accent-soft:rgba(111,179,224,.16); --signal:#ffaf46; --navy:#0d2a40; --ok:#4cc27f; --bad:#f07a6c; color-scheme:dark}
 
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font:16px/1.6 var(--body);-webkit-font-smoothing:antialiased}
 a{color:var(--accent)}
+a:hover{color:var(--accent-ink)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 .wrap{max-width:var(--maxw);margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0}
+h1,h2,h3{font-family:var(--display);font-weight:500;letter-spacing:-.01em;text-wrap:balance;margin:0}
 p{margin:0}
 .mono{font-family:var(--mono)}
-.eyebrow{font:500 12px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.eyebrow{font:600 14px/1.3 var(--body);color:var(--accent)}
 
 /* launch page shot */
 .launchshot{margin:28px 0 0}
-.launchshot img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:var(--r);box-shadow:0 12px 32px rgba(13,42,64,.12)}
+.launchshot img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:var(--r);}
 .launchshot figcaption{margin-top:10px;color:var(--muted);font-size:14px}
 
 /* header */
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
-header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--line)}
 header.top .wrap{display:flex;align-items:center;gap:24px;padding-block:12px}
 .brand .mark{width:26px;height:26px;align-self:center}
 .brand{display:flex;align-items:baseline;gap:8px;text-decoration:none;color:var(--ink)}
-.brand b{font:800 22px/1 var(--display);font-stretch:125%;letter-spacing:.02em}
-.brand span{font:500 11px/1 var(--mono);color:var(--accent);letter-spacing:.12em;text-transform:uppercase}
+.brand b{font:600 24px/1 var(--display);letter-spacing:0}
+.brand span{font:italic 400 19px/1 var(--display);color:var(--muted)}
 nav{display:flex;gap:18px;margin-left:auto;flex-wrap:wrap}
 nav a{color:var(--muted);text-decoration:none;font-size:14px;font-weight:500}
 nav a:hover{color:var(--ink)}
@@ -54,26 +50,25 @@ nav a:hover{color:var(--ink)}
 
 /* hero */
 .hero .wrap{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr);gap:36px;align-items:center;padding-block:64px 40px}
-.hero h1{font-weight:800;font-stretch:112%;font-size:clamp(34px,5vw,58px);line-height:1.02;letter-spacing:-.01em}
-.hero h1 em{font-style:normal;color:var(--accent)}
+.hero h1{font-weight:500;font-size:clamp(36px,5vw,60px);line-height:1.05;letter-spacing:-.015em}
+.hero h1 em{font-style:normal}
 .hero .lede{margin-top:20px;font-size:18px;color:var(--muted);max-width:52ch}
-.acr{margin-top:22px;font:500 13px/1.5 var(--mono);color:var(--muted)}
+.acr{margin-top:22px;font:14px/1.5 var(--body);color:var(--muted)}
 .acr u{text-decoration:none;color:var(--ink);font-weight:600}
 .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--surface)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-:root[data-theme="dark"] .btn.primary{color:#0c131a}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn.primary{color:#0c131a}}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:2px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--surface)}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.btn:hover{border-color:var(--ink)}
 .console{position:relative;border:1px solid var(--line);border-radius:var(--r);background:var(--sunk);overflow:hidden;aspect-ratio:10/9;max-width:100%}
 .console canvas{display:block;width:100%;height:100%;cursor:crosshair}
 .hud{position:absolute;left:10px;top:10px;font:500 12px/1.4 var(--mono);background:var(--surface);border:1px solid var(--line);padding:4px 8px;border-radius:4px;font-variant-numeric:tabular-nums}
 .hint{position:absolute;right:10px;bottom:10px;font:12px/1.3 var(--body);color:var(--muted);background:var(--surface);border:1px solid var(--line);padding:4px 8px;border-radius:4px}
 @media (max-width:860px){.hero .wrap{grid-template-columns:1fr;gap:32px;padding-block:40px 24px}}
 
-.facts{border-block:1px solid var(--line);background:var(--surface)}
+.facts{border-block:1px solid var(--line)}
 .facts .wrap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding-block:20px}
 .facts div{display:flex;flex-direction:column;gap:2px}
-.facts strong{font:700 26px/1.1 var(--display);font-stretch:110%;font-variant-numeric:tabular-nums}
+.facts strong{font:500 30px/1.1 var(--display);font-variant-numeric:tabular-nums}
 .facts span{font-size:13px;color:var(--muted)}
 @media (max-width:640px){.facts .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
@@ -86,22 +81,24 @@ figcaption{margin-top:10px;font-size:13.5px;color:var(--muted);max-width:80ch}
 /* sections */
 section.block{padding-block:72px}
 .sec-head{max-width:68ch;margin-bottom:40px}
-.sec-head h2{font-weight:800;font-stretch:110%;font-size:clamp(28px,3.6vw,40px);line-height:1.08;margin-top:8px}
+.sec-head h2{font-weight:500;font-size:clamp(28px,3.6vw,40px);line-height:1.08;margin-top:8px}
 .sec-head p{margin-top:14px;color:var(--muted);font-size:17px}
 
 .feature{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:44px;align-items:start;padding-block:44px;border-top:1px solid var(--line)}
 .feature.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
 .feature.flip .text{order:2}
 .feature .text{display:flex;flex-direction:column;gap:14px;min-width:0;position:sticky;top:90px}
-.feature h3{font-weight:700;font-stretch:105%;font-size:26px;line-height:1.15}
+.feature h3{font-weight:500;font-size:30px;line-height:1.15}
+.feature .award-line{font:italic 400 18px/1.3 var(--display);color:var(--muted)}
+.feature .paper{font-weight:600;text-decoration:none;border-bottom:1px solid currentColor;width:max-content}
+.feature .paper::after{content:" \2192"}
 .feature p{color:var(--ink)}
 .feature .used{font-size:13.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:12px}
 .feature .used b{color:var(--ink);font-weight:600}
-.tag{display:inline-flex;gap:6px;align-items:center;font:500 11.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:5px 8px;border-radius:4px;width:max-content}
-.tag.base{color:var(--muted);background:var(--sunk);border:1px solid var(--line)}
+.tag{font:600 14px/1.3 var(--body);color:var(--accent)}
 .media{min-width:0;display:flex;flex-direction:column;gap:12px}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
-.seg button{font:500 13px/1 var(--body);padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.seg button{font:500 14px/1 var(--body);padding:8px 12px;border-radius:2px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .seg button .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .stage{position:relative}
@@ -120,7 +117,7 @@ pre.code .c{color:var(--muted)} pre.code .k{color:var(--accent)} pre.code .s{col
 /* architecture */
 .arch{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,1.3fr) 40px minmax(0,.9fr);align-items:stretch;gap:0}
 .col{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.col h3{font-size:15px;font-stretch:110%;letter-spacing:.02em}
+.col h3{font-size:20px}
 .col .eyebrow{margin-bottom:2px}
 .chip{font-size:13.5px;padding:8px 10px;border-radius:6px;background:var(--sunk);border:1px solid var(--line)}
 .chip.new{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
@@ -135,22 +132,22 @@ pre.code .c{color:var(--muted)} pre.code .k{color:var(--accent)} pre.code .s{col
 .tbl{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
 table{border-collapse:collapse;width:100%;min-width:720px;font-size:14.5px}
 th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font:500 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:var(--sunk)}
+th{font:600 13px var(--body);color:var(--muted);background:var(--sunk)}
 tr:last-child td{border-bottom:0}
 td.y{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
-.award{display:inline-block;margin-left:6px;font:600 11px/1 var(--mono);color:var(--signal);border:1px solid currentColor;padding:3px 6px;border-radius:4px;text-transform:uppercase;letter-spacing:.05em}
+.award{margin-left:10px;font:italic 400 17px/1.3 var(--display);color:var(--muted)}
 
 .start{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
 .start .col{gap:12px}
 @media (max-width:860px){.start{grid-template-columns:1fr}}
 .credits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
 .credits div{display:flex;flex-direction:column;gap:6px;font-size:14.5px}
-.credits h3{font-size:16px}
+.credits h3{font-size:20px}
 @media (max-width:860px){.credits{grid-template-columns:1fr}}
 
 footer{border-top:1px solid var(--line);padding-block:28px 40px;color:var(--muted);font-size:13px}
 footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
-.draft{font:500 12px var(--mono);color:var(--signal)}
+.draft{font:13px var(--body);color:var(--muted)}
 @media (prefers-reduced-motion:reduce){.stage img{transition:none}}
 .fbrand{display:inline-flex;align-items:center;gap:12px}
 .fbrand img{flex:none}
@@ -178,7 +175,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <div>
       <p class="eyebrow">Human–swarm interaction research platform</p>
       <h1>Supervise a drone swarm from a browser, and <em>measure how people do it.</em></h1>
-      <p class="lede">HARIS is an open simulator in which one operator tasks a team of simulated UAVs and ground vehicles over a live map. Every interface feature can be switched on or off per experiment, so a study condition is a JSON file, not a code change.</p>
+      <p class="lede">HARIS is an open simulator in which one operator tasks a team of simulated UAVs and ground vehicles over a live map. Every interface feature can be switched on or off per experiment, so a new study condition needs no new code.</p>
       <p class="acr"><u>H</u>uman <u>A</u>nd <u>R</u>obot <u>I</u>nteractive <u>S</u>warm simulator · Java server · browser client · Google Maps</p>
       <div class="cta">
         <a class="btn primary" href="app/">Try the demo</a>
@@ -219,7 +216,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     </div>
     <figure class="launchshot">
       <img src="img/launch.webp" width="1800" height="1200" loading="lazy" alt="The HARIS Moongazer launch page: tiles for predictive fleet management, operator lenses, scan review and triage, progressive-resolution scouting, drone programmer, adaptive abstraction and the sandbox">
-      <figcaption>Seven tiles: predictive fleet management, operator lenses, scan review and triage, progressive-resolution scouting, the drone programmer, adaptive heatmaps, and the sandbox. The tiles are defined in one JSON file, so adding a showcase needs no code.</figcaption>
+      <figcaption>Seven tiles: predictive fleet management, operator lenses, scan review and triage, progressive-resolution scouting, the drone programmer, adaptive heatmaps, and the sandbox.</figcaption>
     </figure>
   </div>
 </section>
@@ -228,38 +225,33 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
   <div class="wrap">
     <div class="sec-head">
       <p class="eyebrow">Features</p>
-      <h2>Eight interaction patterns, built for user studies</h2>
-      <p>Each feature below is a design idea about how a person should supervise a swarm. HARIS lets an experimenter turn it on, off or hand it to the operator, then log what happens.</p>
+      <h2>Seven ways to help one person supervise a swarm</h2>
+      <p>Each feature is an idea about how a person should supervise many robots. Each one was built for a user study and can be switched on or off.</p>
     </div>
 
-    <!-- 1 PFM -->
     <article class="feature" id="predict">
       <div class="text">
         <span class="tag">Predictive what-if</span>
-        <h3>See the consequence of an action on the button, before you press it</h3>
-        <p>While the mission runs, HARIS builds a model of the current state and checks it with the PRISM probabilistic model checker. It runs three versions in parallel: the swarm as it is, one drone fewer and one drone more.</p>
-        <p>The answer appears as an estimated completion time, coloured against the deadline. The Add and Remove buttons show the predicted change in time and cost. A placebo mode shows plausible but uninformative numbers, so studies can test whether the prediction itself helps.</p>
-        <p class="used"><b>Used in:</b> Gu et al., RO-MAN 2023 · Abioye et al., HRI 2024 and ACM THRI 2025 (180 participants)</p>
+        <h3>See what adding or removing a drone will do, before you do it</h3>
+        <p>HARIS predicts when the mission will finish, and how that changes with one drone more or one fewer. A study can compare the real prediction with a placebo, or with none.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-user-study-predictive-modelling/">Read the paper</a>
       </div>
       <div class="media">
         <div class="seg" role="group" aria-label="Study condition" data-switch="pfm">
-          <button aria-pressed="true" data-src="media/pfm_live.mp4"><span class="dot" style="background:var(--bad)"></span>Live PRISM</button>
-          <button aria-pressed="false" data-src="media/pfm_placebo.mp4"><span class="dot" style="background:var(--signal)"></span>Placebo predictor</button>
-          <button aria-pressed="false" data-src="media/pfm_none.mp4"><span class="dot" style="background:var(--muted)"></span>No prediction</button>
+          <button aria-pressed="true" data-src="media/pfm_live.mp4">Prediction</button>
+          <button aria-pressed="false" data-src="media/pfm_placebo.mp4">Placebo</button>
+          <button aria-pressed="false" data-src="media/pfm_none.mp4">No prediction</button>
         </div>
         <figure class="stage"><video id="pfm" src="media/pfm_live.mp4" poster="media/pfm_live.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Delivery mission with estimated completion time, mission cost and Add or Remove Agent buttons"></video></figure>
-        <p class="note">The three study conditions, recorded on the same mission. Only the prediction block of the scenario file differs.</p>
       </div>
     </article>
 
-    <!-- 2 Lenses -->
     <article class="feature flip" id="lenses">
       <div class="text">
-        <span class="tag">Switchable lenses</span>
-        <h3>Information overlays the experimenter can lock, or hand to the operator</h3>
-        <p>Lenses add a layer of information to the same map: where a drone might really be, how far it can communicate, where it is heading, what has been explored and where the hazards are.</p>
-        <p>Each scenario declares every lens with a default and whether the operator may toggle it. One file can lock a lens on for one condition and off for another.</p>
-        <p class="used"><b>Used in:</b> Soorati et al. 2024, digital twin book chapter</p>
+        <span class="tag">Lenses</span>
+        <h3>Show the operator only the information a study calls for</h3>
+        <p>Lenses add one layer to the map at a time: uncertainty, comms range, predicted paths, explored ground or hazards. Each can be locked on, locked off or left to the operator.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
       <div class="media">
         <div class="seg" role="group" aria-label="Lens" data-switch="lens">
@@ -271,139 +263,81 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
           <button aria-pressed="false" data-src="img/lens_hazard.webp">Hazards</button>
         </div>
         <figure class="stage"><img id="lens" src="img/lens_uncertainty.webp" width="1100" height="935" alt="Map of the swarm with the selected lens applied"></figure>
-        <p class="note">The same frozen moment of one mission, with one lens at a time.</p>
       </div>
     </article>
 
-    <!-- 3 Progressive resolution -->
     <article class="feature" id="resolution">
       <div class="text">
         <span class="tag">Progressive detail</span>
         <h3>Decide early on a blurry image, or wait for a sharp one</h3>
-        <p>As a scout drone closes on a possible casualty, its image sharpens in ten steps, one per 50 m. The operator can classify at any point.</p>
-        <p>An early call ends the scout task and frees the drone for other work, so the operator trades evidence against speed. The swarm keeps re-allocating itself in the background.</p>
-        <p class="used"><b>Used in:</b> Hunt et al., AAMAS 2023 demo <span class="award">Best demo</span></p>
+        <p>A scout's image sharpens as it gets closer to a possible casualty. Deciding early frees the drone sooner, so the operator trades certainty for speed.</p>
+        <p class="award-line">Best demo, AAMAS 2023</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-aamas-demo/">Read the paper</a>
       </div>
       <div class="media">
         <div class="range">
           <label for="dist" class="eyebrow">Distance to target</label>
           <input type="range" id="dist" min="0" max="2" step="1" value="0" aria-valuetext="450 metres, level 9">
-          <div class="ticks"><span>450 m · level 9</span><span>250 m · level 5</span><span>&lt;50 m · level 0</span></div>
+          <div class="ticks"><span>450 m</span><span>250 m</span><span>under 50 m</span></div>
         </div>
         <figure class="stage"><img id="lv" src="img/lv9.webp" width="900" height="675" alt="Aerial image of a possible casualty at the selected resolution level"></figure>
-        <p class="note">The three image levels shown in the demo popup. A person is visible on the path at level 0, and is a pale smudge at level 9.</p>
       </div>
     </article>
 
-    <!-- 4 Triage -->
     <article class="feature flip" id="triage">
       <div class="text">
-        <span class="tag">Human → autonomous hand-off</span>
-        <h3>The air team scans, the operator triages, the ground team responds</h3>
-        <p>Drones photograph possible casualties, and the operator reviews each scan and marks it high, medium or low priority. Triaged targets become ground tasks.</p>
-        <p>An autonomous team of ground vehicles then serves them in priority order, with no further input. People judge, the robots act.</p>
-        <p class="used"><b>Used in:</b> Soorati et al. 2024, digital twin book chapter</p>
+        <span class="tag">Scan review and triage</span>
+        <h3>Drones scan, the operator triages, ground vehicles respond</h3>
+        <p>The operator marks each scanned casualty high, medium or low priority. Ground vehicles then serve them in that order on their own.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
       <div class="media">
         <figure class="stage"><video id="tri" src="media/tri.mp4" poster="media/tri.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Drones scan possible casualties while ground vehicles drive to the targets the operator has triaged"></video></figure>
-        <p class="note">A recorded run: as each scan is triaged, it becomes a ground task, and the ground vehicles serve the queue by priority.</p>
       </div>
     </article>
 
-    <!-- 5 Heatmaps -->
     <article class="feature" id="abstraction">
       <div class="text">
-        <span class="tag">Abstraction for scale</span>
-        <h3>Zoom out from individual drones to clusters, and command at either level</h3>
-        <p>A five-point slider moves the view from individual agents to heatmaps of agent and task clusters. At the abstract level, the operator drags one cluster onto another, and HARIS turns that into tasks for the individual drones.</p>
-        <p>The slider doubles as a workload control, which made it a fit for a study that measured operator workload with fNIRS brain imaging.</p>
-        <p class="used"><b>Used in:</b> Abioye, Landowska et al. 2024, fNIRS adaptive interaction</p>
+        <span class="tag">Heatmaps</span>
+        <h3>Zoom out from single drones to whole teams</h3>
+        <p>A slider turns individual drones into heatmaps of teams. The operator can then command a whole team at once, which lightens their workload.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-adaptive-workload/">Read the paper</a>
       </div>
       <div class="media">
         <div class="seg" role="group" aria-label="Heatmap version" data-switch="heat">
           <button aria-pressed="true" data-src="media/heat_lens.mp4">Allocation lens</button>
-          <button aria-pressed="false" data-src="media/heat_teams.mp4">Fixed teams (2024)</button>
+          <button aria-pressed="false" data-src="media/heat_teams.mp4">Fixed teams</button>
           <button aria-pressed="false" data-src="media/heat_study.mp4">Original study</button>
         </div>
         <figure class="stage"><video id="heat" src="media/heat_lens.mp4" poster="media/heat_lens.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Drone teams drawn as coloured clusters flying to mission zones, with an allocation board listing which team covers which mission"></video></figure>
-        <p class="note">The allocation lens gives each team a colour and letter, shared by its heat, arrow and the pips of the tasks it covers.</p>
       </div>
     </article>
 
-    <!-- 6 Allocation -->
     <article class="feature flip" id="allocation">
       <div class="text">
-        <span class="tag base">Adjustable autonomy</span>
-        <h3>Choose how much of the task allocation the operator controls</h3>
-        <p>The inherited HutSim interface had one style: the planner proposes, the operator confirms. HARIS makes the level of autonomy a per-scenario setting:</p>
-        <ul class="clean">
-          <li><b>Manual</b>, with or without a stop control</li>
-          <li><b>Propose, then confirm</b>, with undo and redo</li>
-          <li><b>Dynamic</b>, where free drones take the next task themselves</li>
-          <li><b>Continuous</b> re-allocation with no confirmation</li>
-        </ul>
-        <p>Planners include MaxSum, CBAA and CBBA, best-first, bundle and group allocation.</p>
+        <span class="tag">Adjustable autonomy</span>
+        <h3>Choose how much of the planning the operator does</h3>
+        <p>The operator can assign every task by hand, approve the swarm's plan, or let the swarm re-plan on its own as things change.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-aamas-demo/">Read the paper</a>
       </div>
       <div class="media">
         <figure><img src="img/alloc.webp" width="1600" height="1000" loading="lazy" alt="Allocation preview with yellow arrows from drones to proposed tasks, awaiting confirmation"></figure>
-        <p class="note">Propose-then-confirm, from the HutSim baseline HARIS grew from: yellow arrows show the plan before the operator accepts it.</p>
       </div>
     </article>
 
-    <!-- 7 Programmer -->
     <article class="feature" id="programmer">
       <div class="text">
-        <span class="tag">Programmable agents</span>
-        <h3>Write one drone's behaviour; every drone runs it</h3>
-        <p>The drone programmer gives each agent a <span class="mono">setup()</span> and a <span class="mono">step()</span>, with only local knowledge, messaging and movement. Agents can be limited by communication range and must relay tasks through a hub.</p>
-        <p>The ground vehicles in the triage scenario are programmed agents.</p>
+        <span class="tag">Programmable robots</span>
+        <h3>Give every robot the same simple behaviour</h3>
+        <p>Robots can be given their own rules, with only local knowledge and limited radio range. The ground vehicles in the triage task work this way.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
       <div class="media">
         <div class="seg" role="group" aria-label="Communication" data-switch="prog">
-          <button aria-pressed="true" data-src="media/prog_c.mp4">Comms constrained</button>
-          <button aria-pressed="false" data-src="media/prog_u.mp4">Unconstrained</button>
+          <button aria-pressed="true" data-src="media/prog_c.mp4">Limited range</button>
+          <button aria-pressed="false" data-src="media/prog_u.mp4">Unlimited range</button>
         </div>
         <figure class="stage"><video id="prog" src="media/prog_c.mp4" poster="media/prog_c.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Programmed agents spreading from a hub under communication limits"></video></figure>
-<pre class="code" aria-label="Example policy"><span class="k">public void</span> step() {
-  <span class="k">if</span> (a.isGoingHome()) a.followRoute();
-  <span class="k">else if</span> (a.isStopped()) {
-    <span class="c">// triage order first, then distance</span>
-    List&lt;Coordinate&gt; task = a.getHighestPriorityNearestTask();
-    <span class="k">if</span> (task != <span class="k">null</span>) { a.setTask(task); a.resume(); }
-  }
-}</pre>
-        <p class="note">Shortened from the ground-vehicle policy used in the triage scenario.</p>
-      </div>
-    </article>
-
-    <!-- 8 Scenario -->
-    <article class="feature flip" id="scenarios">
-      <div class="text">
-        <span class="tag">Scenario as data</span>
-        <h3>A study condition is a file, not a build</h3>
-        <p>Scenarios set the map, agents, tasks, time limit, allocation style, lenses and prediction settings. In the predictive-modelling study, the three conditions differ only in their prediction block.</p>
-        <ul class="clean">
-          <li>Chained scenarios for a full session, with training first</li>
-          <li>Participant links that register a user and preset a scenario</li>
-          <li>Structured per-participant logs of every operator action</li>
-          <li>Hooks for workload studies: n-back tasks and fNIRS markers</li>
-        </ul>
-      </div>
-      <div class="media">
-<pre class="code" aria-label="Scenario excerpt">{
-  <span class="k">"gameId"</span>: <span class="s">"Lenses demo"</span>,
-  <span class="k">"allocationMethod"</span>: <span class="s">"maxsum"</span>,
-  <span class="k">"allocationStyle"</span>: <span class="s">"manual"</span>,
-  <span class="k">"uIOptions"</span>: [
-    { <span class="k">"name"</span>: <span class="s">"uncertainties"</span>, <span class="k">"default"</span>: false, <span class="k">"toggleable"</span>: true },
-    { <span class="k">"name"</span>: <span class="s">"ranges"</span>,        <span class="k">"default"</span>: false, <span class="k">"toggleable"</span>: true },
-    { <span class="k">"name"</span>: <span class="s">"workloadSlider"</span>, <span class="k">"default"</span>: false, <span class="k">"toggleable"</span>: false }
-  ],
-  <span class="k">"gameCentre"</span>: { <span class="k">"lat"</span>: 50.9294, <span class="k">"lng"</span>: -1.4080 },
-  <span class="k">"agents"</span>: [ { <span class="k">"lat"</span>: 50.9288, <span class="k">"lng"</span>: -1.4095, <span class="k">"mkr"</span>: <span class="s">"UAV"</span> }, <span class="c">…</span> ],
-  <span class="k">"nextScenarioFile"</span>: <span class="s">"Main1.json"</span>
-}</pre>
-        <p class="note">Trimmed from a real scenario. The file name in <span class="mono">nextScenarioFile</span> is illustrative.</p>
       </div>
     </article>
   </div>
@@ -426,7 +360,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
         <div class="chip new">Heatmaps and abstraction slider</div>
         <div class="chip new">Prediction, cost and score panels</div>
       </div>
-      <div class="wire">HTTP · JSON</div>
+      <div class="wire">web</div>
       <div class="col">
         <p class="eyebrow">Server</p>
         <h3>Simulator</h3>
@@ -440,7 +374,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       <div class="col">
         <p class="eyebrow">Around it</p>
         <h3>Inputs and tools</h3>
-        <div class="chip new">Scenario JSON files</div>
+        <div class="chip new">Scenario files</div>
         <div class="chip">PRISM model checker<small>external, optional</small></div>
         <div class="chip">LSL markers to fNIRS<small>optional</small></div>
       </div>
