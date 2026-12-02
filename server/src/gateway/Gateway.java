@@ -318,6 +318,11 @@ public class Gateway {
         pool.touch(slot, false);
         String target = "/";
         if (scenario != null && !scenario.isBlank()) {
+            // A visitor who presses Play again keeps their slot, and loading a scenario on top of another fails on
+            // the server, so clear the old mission first (as the launch page does)
+            if (existing != null)
+                client.send(HttpRequest.newBuilder(slotUri(slot.index, "/reset")).timeout(Duration.ofSeconds(10))
+                        .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
             HttpResponse<String> r = client.send(HttpRequest.newBuilder(slotUri(slot.index, "/mode/scenario"))
                     .timeout(Duration.ofSeconds(30))
                     .header("Content-Type", "application/x-www-form-urlencoded")
