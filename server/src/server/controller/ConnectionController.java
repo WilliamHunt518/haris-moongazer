@@ -1,5 +1,6 @@
 package server.controller;
 
+import server.HostedMode;
 import server.Simulator;
 import server.controller.handler.*;
 import tool.MapsKey;
@@ -32,7 +33,7 @@ public class ConnectionController extends AbstractController {
         //LOGGER.info("Server port: " + port);
 
         final VirtualHost host = httpserver.getVirtualHost(null);
-        host.setAllowGeneratedIndex(true);
+        host.setAllowGeneratedIndex(!HostedMode.enabled());
 
         try {
             final File dir = new File(webRef);
@@ -49,6 +50,12 @@ public class ConnectionController extends AbstractController {
                     resp.getHeaders().add("Content-Language", "en");
                     resp.getHeaders().add("Pragma", "no-cache");
                     resp.getHeaders().add("Expires", "0");
+
+                    //Hosted demo: refuse the endpoints that drive real drones or write files
+                    if (HostedMode.isBlocked(req.getPath())) {
+                        resp.sendError(403, "Not available in the online demo");
+                        return 0;
+                    }
 
                     //Attempt to handle as endpoint
                     if (handleEndpoint(req, resp))
@@ -87,7 +94,7 @@ public class ConnectionController extends AbstractController {
         LOGGER.info(String.format("%s; SVPRT; Server port; %s;", Simulator.instance.getState().getTime(), port));
 
         final VirtualHost host = httpserver.getVirtualHost(null);
-        host.setAllowGeneratedIndex(true);
+        host.setAllowGeneratedIndex(!HostedMode.enabled());
 
         try {
             final File dir = new File("web/");
@@ -104,6 +111,12 @@ public class ConnectionController extends AbstractController {
                     resp.getHeaders().add("Content-Language", "en");
                     resp.getHeaders().add("Pragma", "no-cache");
                     resp.getHeaders().add("Expires", "0");
+
+                    //Hosted demo: refuse the endpoints that drive real drones or write files
+                    if (HostedMode.isBlocked(req.getPath())) {
+                        resp.sendError(403, "Not available in the online demo");
+                        return 0;
+                    }
 
                     //Attempt to handle as endpoint
                     if (handleEndpoint(req, resp))

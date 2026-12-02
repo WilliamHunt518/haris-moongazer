@@ -32,7 +32,7 @@ sourceSets {
     test { java { srcDirs = ['test'] } }
 }
 
-// Unit tests (./gradlew test): the duo game's rules, planner and rooms
+// Unit tests (./gradlew test): the duo game's rules, planner and rooms; hosted-mode checks
 tasks.named('test') {
     useJUnitPlatform()
     workingDir = projectDir
