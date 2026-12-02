@@ -10,10 +10,15 @@ in site/demos/media/. Visitor-facing text stays high level: no file names or int
 Usage: python3 tools/build_demo_pages.py
 """
 import html, json, os
+from urllib.parse import quote
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SITE = os.path.join(ROOT, "site")
 PAPER = "https://williamhunt518.github.io/papers/{}/"
+# The online demo (docs/hosting.md). Play buttons appear only once "live" is true in site/demos/play.json.
+PLAY_CONFIG = os.path.join(SITE, "demos", "play.json")
+PLAY = json.load(open(PLAY_CONFIG)) if os.path.exists(PLAY_CONFIG) else {"base": "", "live": False}
+PFM_PLAY = [("with prediction", "PFM_SFV.json"), ("without prediction", "PFM_SNV.json")]
 
 PFM_CLIPS = [
     ("paper-user-study-predictive-modelling-with-prediction", "With prediction",
@@ -30,6 +35,7 @@ PFM_LEDE = ("A parcel delivery mission: 40 deliveries in 6 minutes on a £2,000 
 STUDIES = [
     {
         "id": "paper-swarm-size-workload",
+        "play": [("the monitoring task", "Demos/SwarmSizeDemo.json")],
         "title": "Effects of swarm size variability on operator workload",
         "venue": "AHFE 2026",
         "lede": "The monitoring task. A swarm of coloured drones follows a leader across the map, and partway through "
@@ -46,6 +52,7 @@ STUDIES = [
     },
     {
         "id": "paper-user-study-predictive-modelling",
+        "play": PFM_PLAY,
         "title": "A user study evaluation of predictive formal modelling at runtime",
         "venue": "THRI 2025",
         "lede": PFM_LEDE,
@@ -53,6 +60,7 @@ STUDIES = [
     },
     {
         "id": "paper-predictive-formal-modelling-demo",
+        "play": PFM_PLAY,
         "title": "The effect of predictive formal modelling at runtime on performance",
         "venue": "HRI 2024",
         "lede": PFM_LEDE,
@@ -61,6 +69,7 @@ STUDIES = [
     },
     {
         "id": "paper-successful-swarms-roman",
+        "play": PFM_PLAY,
         "title": "Successful swarms: operator situational awareness with modelling and verification at runtime",
         "venue": "RO-MAN 2023",
         "lede": "Runtime modelling and verification tell the operator, while the mission runs, whether the swarm will "
@@ -71,6 +80,7 @@ STUDIES = [
     },
     {
         "id": "paper-visualisation-quality",
+        "play": [("search and classify", "ResolutionStudy_SimpleHigh.json")],
         "title": "The effect of data visualisation quality and task density",
         "venue": "RO-MAN 2023",
         "lede": "Search and rescue over Southampton Common. The operator sends drones to search areas, and each "
@@ -85,6 +95,7 @@ STUDIES = [
     },
     {
         "id": "paper-aamas-demo",
+        "play": [("the scouting demo", "ScoutingDemo.json")],
         "title": "Demonstrating performance benefits of human-swarm teaming",
         "venue": "AAMAS 2023 · Best Demo",
         "lede": "The original command-centre demo. Five drones fly to twelve reported casualties. Each target's image "
@@ -101,6 +112,7 @@ STUDIES = [
     },
     {
         "id": "paper-adaptive-workload",
+        "play": [("the adaptive interface", "Demos/AdaptiveWorkload.json")],
         "title": "Adaptive human-swarm interaction based on fNIRS workload measurement",
         "venue": "ICRA 2024 workshop",
         "lede": "An interface that adapts to the operator's workload. As workload rises, individual drones and tasks "
@@ -114,6 +126,7 @@ STUDIES = [
     },
     {
         "id": "paper-digital-twin",
+        "play": [("the hurricane response", "Demos/DigitalTwin.json")],
         "title": "Enabling trustworthiness in human-swarm systems through a digital twin",
         "venue": "Book chapter, 2024",
         "lede": "The co-created hurricane-response use case. Drones search and patrol the area, low-resolution scans "
@@ -224,9 +237,18 @@ def esc(s):
     return html.escape(s, quote=True)
 
 
+def playable_links(st):
+    """(label, URL) for each Play button, or [] while the online demo is not live."""
+    if not PLAY.get("live") or not PLAY.get("base"):
+        return []
+    base = PLAY["base"].rstrip("/")
+    return [(label, f"{base}/play?scenario={quote(f)}") for label, f in st.get("play", [])]
+
+
 def page(st):
     out = [HEAD.format(title=esc(st["title"]) + " · HARIS demo", desc=esc(st["lede"][:200]), up="../")]
-    status = st.get("status", "recording")
+    playable = playable_links(st)
+    status = "playable" if playable else st.get("status", "recording")
     out.append('<main><div class="wrap">\n')
     out.append(f'<p class="eyebrow"><span>{esc(st["venue"])}</span><span class="status {status}">'
                f'{"Playable" if status == "playable" else "Recording"}</span></p>\n')
@@ -249,12 +271,19 @@ def page(st):
         # Keep the same markup hooks so the script works with one clip
         out.append(f'<div class="tabs" hidden><button type="button" data-clip="" data-src="../media/{first[0]}.mp4" '
                    f'data-poster="../media/{first[0]}-poster.webp" data-caption="{esc(first[2])}"></button></div>\n')
-    out.append('<div class="cta">\n'
-               f'  <a class="btn primary" href="{PAPER.format(st["id"])}">Read about the paper</a>\n'
+    out.append('<div class="cta">\n')
+    for label, href in playable:
+        out.append(f'  <a class="btn primary" href="{esc(href)}">Play {esc(label)}</a>\n')
+    out.append(f'  <a class="btn{"" if playable else " primary"}" href="{PAPER.format(st["id"])}">Read about the paper</a>\n'
                '  <a class="btn" href="../../">What is HARIS?</a>\n</div>\n')
+    if playable:
+        out.append('<p class="shared">Play runs a private copy of HARIS in your browser for up to 30 minutes. It can '
+                   'take a few seconds to start, nothing personal is recorded, and if both seats are taken you can '
+                   'try again in a few minutes.</p>\n')
     out.append('<p class="about">These clips were recorded in HARIS, an open-source simulator for studying how people '
                'supervise swarms of drones and ground robots. The study ran in HARIS, and the clips recreate its task '
-               'in the current version. A playable version of this demo will appear on this page.</p>\n')
+               'in the current version.' + ('' if playable else ' A playable version of this demo will appear on this page.')
+               + '</p>\n')
     out.append('</div></main>\n')
     out.append(SCRIPT)
     out.append(FOOT)
@@ -265,7 +294,8 @@ def index():
     out = [HEAD.format(title="HARIS study demos", desc="Recorded demos of the studies that ran in HARIS.", up="")]
     out.append('<main><div class="wrap">\n<p class="eyebrow">HARIS Moongazer</p>\n<h1>Study demos</h1>\n'
                '<p class="lede">Each study that ran in HARIS has a demo here: a recording of its scenario in the '
-               'current version, and later a version you can play.</p>\n<div class="list">\n')
+               'current version' + (', and a version you can play in your browser.' if PLAY.get("live") else
+                                    ', and later a version you can play.') + '</p>\n<div class="list">\n')
     for st in STUDIES:
         c = st["clips"][0][0]
         out.append(f'<a class="card" href="{st["id"]}/"><img src="media/{c}-poster.webp" alt="" loading="lazy">'
@@ -283,7 +313,9 @@ def main():
         os.makedirs(os.path.join(d, st["id"]), exist_ok=True)
         open(os.path.join(d, st["id"], "index.html"), "w").write(page(st))
     open(os.path.join(d, "index.html"), "w").write(index())
-    json.dump([{"id": s["id"], "clips": [c[0] for c in s["clips"]], "status": s.get("status", "recording")}
+    json.dump([{"id": s["id"], "clips": [c[0] for c in s["clips"]],
+                "status": "playable" if playable_links(s) else s.get("status", "recording"),
+                "play": [{"label": l, "scenario": f} for l, f in s.get("play", [])]}
                for s in STUDIES], open(os.path.join(d, "demos.json"), "w"), indent=1)
     print("wrote", len(STUDIES), "demo pages")
 

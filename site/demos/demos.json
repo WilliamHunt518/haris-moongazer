@@ -5,7 +5,13 @@
    "paper-swarm-size-workload-task",
    "paper-swarm-size-workload-size-change"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "the monitoring task",
+    "scenario": "Demos/SwarmSizeDemo.json"
+   }
+  ]
  },
  {
   "id": "paper-user-study-predictive-modelling",
@@ -13,7 +19,17 @@
    "paper-user-study-predictive-modelling-with-prediction",
    "paper-user-study-predictive-modelling-without-prediction"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "with prediction",
+    "scenario": "PFM_SFV.json"
+   },
+   {
+    "label": "without prediction",
+    "scenario": "PFM_SNV.json"
+   }
+  ]
  },
  {
   "id": "paper-predictive-formal-modelling-demo",
@@ -21,7 +37,17 @@
    "paper-user-study-predictive-modelling-with-prediction",
    "paper-user-study-predictive-modelling-without-prediction"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "with prediction",
+    "scenario": "PFM_SFV.json"
+   },
+   {
+    "label": "without prediction",
+    "scenario": "PFM_SNV.json"
+   }
+  ]
  },
  {
   "id": "paper-successful-swarms-roman",
@@ -29,7 +55,17 @@
    "paper-user-study-predictive-modelling-with-prediction",
    "paper-user-study-predictive-modelling-without-prediction"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "with prediction",
+    "scenario": "PFM_SFV.json"
+   },
+   {
+    "label": "without prediction",
+    "scenario": "PFM_SNV.json"
+   }
+  ]
  },
  {
   "id": "paper-visualisation-quality",
@@ -37,7 +73,13 @@
    "paper-visualisation-quality-search-and-classify",
    "paper-visualisation-quality-high-res-request"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "search and classify",
+    "scenario": "ResolutionStudy_SimpleHigh.json"
+   }
+  ]
  },
  {
   "id": "paper-aamas-demo",
@@ -46,14 +88,26 @@
    "paper-aamas-demo-classify-early",
    "paper-aamas-demo-human-vs-auto"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "the scouting demo",
+    "scenario": "ScoutingDemo.json"
+   }
+  ]
  },
  {
   "id": "paper-adaptive-workload",
   "clips": [
    "paper-adaptive-workload-heatmap"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "the adaptive interface",
+    "scenario": "Demos/AdaptiveWorkload.json"
+   }
+  ]
  },
  {
   "id": "paper-digital-twin",
@@ -62,6 +116,12 @@
    "paper-digital-twin-analyst",
    "paper-digital-twin-ground-teams"
   ],
-  "status": "recording"
+  "status": "recording",
+  "play": [
+   {
+    "label": "the hurricane response",
+    "scenario": "Demos/DigitalTwin.json"
+   }
+  ]
  }
 ]
