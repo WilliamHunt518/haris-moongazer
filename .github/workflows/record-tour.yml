@@ -1,13 +1,17 @@
-name: Record classic tour
+name: Record videos
 
-# Records the classic-look feature tour (tools/video/make_tour_classic.sh) against the Pages demo, whose Maps key
-# allows that site, so the video shows Google's map. Commits site/media/tour_classic.mp4 and its poster back to the
-# branch it ran on. Run it from the Actions tab, or push a change to the tour scripts on a claude/ branch.
+# Records site videos against the Pages demo, whose Maps key allows that site, so they show Google's map, and commits
+# what lands in site/media/ and site/img/ back to the branch it ran on. Run it from the Actions tab on a branch:
+#   make.sh                the Moongazer look: the site's overview, feature tour, feature clips and launch screenshot
+#   make_tour_classic.sh   the feature tour in the classic look (site/media/tour_classic.mp4)
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/**']
-    paths: ['.github/workflows/record-tour.yml', 'tools/video/make_tour_classic.sh', 'tools/video/long.js', 'tools/video/scene.js']
+    inputs:
+      script:
+        description: Script in tools/video to run
+        type: choice
+        options: [make.sh, make_tour_classic.sh]
+        default: make.sh
 
 permissions:
   contents: write
@@ -15,7 +19,7 @@ permissions:
 jobs:
   record:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,14 +32,14 @@ jobs:
       - name: Record
         env:
           HARIS_URL: https://williamhunt518.github.io/haris-moongazer/app
-        run: tools/video/make_tour_classic.sh
+        run: tools/video/${{ inputs.script }}
       - uses: actions/upload-artifact@v4
         with:
-          name: haris-classic-tour
-          path: tools/video/out/haris-classic-tour.mp4
+          name: videos
+          path: tools/video/out/*.mp4
       - name: Commit the site clip
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898315+github-actions[bot]@users.noreply.github.com"
-          git add site/media/tour_classic.mp4 site/media/tour_classic.webp
-          git commit -m "Record the classic-look feature tour with the map" && git push || echo "nothing to commit"
+          git add site/media site/img
+          git commit -m "Record ${{ inputs.script }} with the map" && git push || echo "nothing to commit"

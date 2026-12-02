@@ -145,6 +145,8 @@ cd server && ./gradlew run          # in one terminal
 tools/video/make.sh                 # in another; videos land in tools/video/out/
 ```
 
+Without a Maps key that allows localhost, run the **Record videos** workflow (Actions tab, `.github/workflows/record-tour.yml`) on a branch instead. It records against the Pages demo, whose key already allows that site, and commits the new `site/media/` and `site/img/` files back to the branch. Pick `make.sh` for the Moongazer look or `make_tour_classic.sh` for the feature tour in the classic look.
+
 Every page draws a plain grid in place of Google's map when the server has no Maps key (`server/web/theme/basemap.js`), so the live sim, the Pages demo and the recordings look the same; with a key they all show Google's map. `FORCE_GRID=1 tools/video/make.sh` keeps the grid even with a key. Scenes, captions and timings are in `tools/video/short.js` and `tools/video/long.js`.
 
 ### Study demo pages and clips
