@@ -1,0 +1,131 @@
+{
+  "gameId": "Try controlling a swarm",
+  "gameDescription": "Your drones search for casualties. You review what they find, and ground vehicles go to the casualties in the order you set.<br/>A short guide at the bottom of the map walks you through it.",
+  "page": "sandbox.html?tutorial=scan-triage",
+  "hub": {
+    "lat": 50.928955248687274,
+    "lng": -1.40882186832185
+  },
+  "uIOptions": [
+    {
+      "name": "monitor",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "editmode",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "scans",
+      "default": false,
+      "toggleable": false
+    },
+    {
+      "name": "reviewPanel",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "triageButtons",
+      "default": true,
+      "toggleable": true
+    }
+  ],
+  "uncertaintyRadius": 20.0,
+  "timeLimitSeconds": 600,
+  "deepAllowed": false,
+  "reviewPanel": true,
+  "tickRate": 5,
+  "gameCentre": {
+    "lat": 50.93015524868727,
+    "lng": -1.40882186832185
+  },
+  "agents": [
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.409
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.408
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.407
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.406
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.405
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.41,
+      "programmed": true,
+      "policy": "UseCasePolicy"
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.411,
+      "programmed": true,
+      "policy": "UseCasePolicy"
+    }
+  ],
+  "hazards": [],
+  "targets": [
+    {
+      "lat": 50.931355,
+      "lng": -1.412122,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT1.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT1.png",
+      "real": true
+    },
+    {
+      "lat": 50.932055,
+      "lng": -1.411222,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT1.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT1.png",
+      "real": false
+    },
+    {
+      "lat": 50.930955,
+      "lng": -1.410922,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT2.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png",
+      "real": true
+    },
+    {
+      "lat": 50.931555,
+      "lng": -1.406722,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT3.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png",
+      "real": true
+    },
+    {
+      "lat": 50.932255,
+      "lng": -1.405722,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT4.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png",
+      "real": true
+    },
+    {
+      "lat": 50.931155,
+      "lng": -1.405422,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT2.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT2.png",
+      "real": false
+    }
+  ],
+  "simSpeed": 1.0
+}
