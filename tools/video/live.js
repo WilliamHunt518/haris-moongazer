@@ -18,7 +18,10 @@ class LiveScene extends Scene{
     return this;}
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
   async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){
-    if(GATEWAY){await this.page.goto(BASE+'/play?scenario='+encodeURIComponent(file));await sleep(3000);
+    if(GATEWAY){ // the hosted machine may be asleep: allow it time to wake
+      const u=BASE+'/play?scenario='+encodeURIComponent(file);
+      await this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}).catch(()=>this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}));
+      await this.page.waitForLoadState('load',{timeout:60000}).catch(()=>{});await sleep(3000);
       if(simSpeed)await post('/mode/timing',{speed:simSpeed});}
     else{
     await post('/reset');await sleep(300);
