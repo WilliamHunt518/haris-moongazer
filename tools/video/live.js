@@ -7,6 +7,8 @@ const {Scene,sleep,post:directPost,BASE,FPS}=require('./scene');
 // browser its own simulator by cookie. Server calls then go through the browser context so they share that cookie,
 // scenarios are opened with /play, and the demo banner is hidden.
 const GATEWAY=!!process.env.HARIS_GATEWAY;let REQ=null;
+// HARIS_MAX_SPEED caps how fast the finished video runs: simulation speed times any speed-up of the recording.
+const MAX_SPEED=Number(process.env.HARIS_MAX_SPEED)||Infinity;
 async function post(p,data={}){if(GATEWAY&&REQ){const r=await REQ.post(BASE+p,{form:data});return {ok:r.ok(),status:r.status()};}return directPost(p,data);}
 const fs=require('fs');const path=require('path');const {execFileSync}=require('child_process');
 
@@ -18,6 +20,7 @@ class LiveScene extends Scene{
     return this;}
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
   async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){
+    if(simSpeed)simSpeed=Math.min(simSpeed,MAX_SPEED);this.sim=simSpeed||1;
     if(GATEWAY){ // the hosted machine may be asleep: allow it time to wake
       const u=BASE+'/play?scenario='+encodeURIComponent(file);
       await this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}).catch(()=>this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}));
@@ -34,8 +37,8 @@ class LiveScene extends Scene{
     if(startButton){await this.page.click('text=Start Scenario',{timeout:8000}).catch(()=>post('/mode/scenario/start'));}
     await sleep(800);this.started=true;
   }
-  async timing(speed){await post('/mode/timing',{speed});}
-  setSpeed(x){this.speed=x;}
+  async timing(speed){speed=Math.min(speed,MAX_SPEED);this.sim=speed;await post('/mode/timing',{speed});}
+  setSpeed(x){this.speed=Math.max(1,Math.min(x,MAX_SPEED/(this.sim||1)));}
   mark(name){this.marks[name]=this.outTime();}
   outTime(){let t=0;for(let i=1;i<this.times.length;i++)t+=(this.times[i]-this.times[i-1])/1000/this.speeds[i];return t;}
   async frame(){
