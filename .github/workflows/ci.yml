@@ -47,7 +47,7 @@ jobs:
           curl -sf localhost:44101/state.json > /dev/null
           curl -sf -X POST -d 'file-name=AllUITest.json' localhost:44101/mode/scenario > /dev/null
           curl -sf localhost:44101/state.json | grep -q '"gameId": "All UI Test"'
-          curl -sf localhost:44101/sandbox.html | grep -q 'key=ci-placeholder-key'
+          curl -sf localhost:44101/sandbox.html | grep -q 'HARIS_MAPS_KEY = "ci-placeholder-key"'
           # Every launch-page tile must load: scenario files exist and images are served
           python3 - <<'PY'
           import json, urllib.request, urllib.parse
