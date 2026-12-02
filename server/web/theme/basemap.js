@@ -37,7 +37,7 @@
             (window.__mgMaps = window.__mgMaps || []).push(m);
             var note = document.createElement("div");
             note.className = "mg-nokey-note";
-            note.textContent = "No map key; showing a plain grid";
+            note.textContent = window.HARIS_MAPS_KEY_REFUSED ? "Map unavailable; showing a plain grid" : "No map key; showing a plain grid";
             el.appendChild(note);
             return m;
         }
@@ -49,7 +49,8 @@
     }
     if (!install()) { var iv = setInterval(function () { if (install()) clearInterval(iv); }, 1); }
     var css = document.createElement("style");
-    css.textContent = "div:has(> div > .dismissButton), div:has(> .dismissButton){display:none!important}"
+    // Google's "This page can't load Google Maps correctly" box: any div holding its OK button but not the map itself
+    css.textContent = "div:has(.dismissButton):not(:has(.gm-style)){display:none!important}"
         + ".mg-nokey-note{position:absolute;right:8px;bottom:22px;z-index:2;font:12px/1.3 system-ui,sans-serif;"
         + "color:rgba(19,61,91,.7);background:rgba(255,255,255,.7);padding:2px 6px;border-radius:4px;pointer-events:none}";
     document.addEventListener("DOMContentLoaded", function () { document.head.appendChild(css); });

@@ -2,12 +2,29 @@
  * HARIS Moongazer launch page: showcase tiles (from showcase/showcase.json), sandbox, and a searchable list of all
  * scenario files.
  *
- * Online demo (window.MG_DEMO, set by the GitHub Pages build): there is no server, so Launch opens a recorded run
- * (replays/index.json maps scenario files to recordings) and the parts that need a live server are hidden.
+ * Each tile offers "Play it yourself" (launch the scenario) and "Watch an example" (a recorded run of the selected
+ * variant, from replays/index.json; hidden when there is no recording).
+ *
+ * Online demo (window.MG_DEMO, set by the GitHub Pages build): there is no server, so Play opens the scenario on the
+ * live demo server instead, Watch plays the recording here, and the parts that need a live server are hidden.
+ * On a public server, Watch opens the recording on the Pages demo so a visitor doesn't hold a simulator while watching.
  */
+var MG_LIVE_DEMO = "https://haris-moongazer.fly.dev/";
+var MG_PAGES_DEMO = "https://williamhunt518.github.io/haris-moongazer/app/";
+
 function menuInit() {
     var demo = !!window.MG_DEMO;
     var recordings = {};  // scenario file -> replay id
+    var localHost = /^(localhost|127\.0\.0\.1|\[::1\]|)$/.test(window.location.hostname);
+    var watchUrl = function (fileName) {
+        var id = recordings[fileName];
+        if (!id) return null;
+        var page = "sandbox.html?replay=" + encodeURIComponent(id);
+        return (demo || localHost) ? page : MG_PAGES_DEMO + page;
+    };
+    var playUrl = function (fileName) {
+        return MG_LIVE_DEMO + "play?scenario=" + encodeURIComponent(fileName);
+    };
     var showError = function (msg) {
         var el = $("#loadScenarioErrorText");
         el.text(msg).fadeIn(200);
@@ -19,8 +36,7 @@ function menuInit() {
     var launching = false;
     var launchScenario = function (fileName, button) {
         if (demo) {
-            if (recordings[fileName]) window.location = "sandbox.html?replay=" + encodeURIComponent(recordings[fileName]);
-            else showError("That one isn't in the online demo. Run HARIS Moongazer yourself to try it.");
+            window.location = playUrl(fileName);
             return;
         }
         if (launching) return;
@@ -39,7 +55,7 @@ function menuInit() {
                     });
                 }).fail(function () {
                     launching = false;
-                    if (button) button.prop("disabled", false).text("Launch");
+                    if (button) button.prop("disabled", false).text(button.data("label") || "Launch");
                     showError("Unable to load " + fileName + ".");
                 });
             });
@@ -95,23 +111,39 @@ function menuInit() {
             '  </div>' +
             '  <div class="mg-tile-foot">' +
             '    <span class="mg-file" title="Scenario file">' + esc(t.file) + '</span>' +
-            '    <button class="mg-btn mg-btn-primary" type="button">Launch</button>' +
+            '    <span class="mg-tile-actions">' +
+            '      <button class="mg-btn mg-btn-primary mg-play" type="button" data-label="Play it yourself">Play it yourself</button>' +
+            '      <a class="mg-btn mg-btn-secondary mg-watch" hidden>Watch an example</a>' +
+            '    </span>' +
             '  </div>' +
             '</article>');
 
         var selected = t.file;
-        var button = tile.find(".mg-tile-foot .mg-btn");
-        if (demo) button.text("Watch");
+        var button = tile.find(".mg-play");
+        var watch = tile.find(".mg-watch");
+        var showWatch = function () {
+            var url = watchUrl(selected);
+            watch.prop("hidden", !url);
+            if (url) watch.attr("href", url);
+        };
+        tile.on("mg:recordings", showWatch);
+        showWatch();
         tile.find(".mg-chip").on("click", function () {
             selected = $(this).data("file");
             tile.find(".mg-chip").attr("aria-pressed", "false");
             $(this).attr("aria-pressed", "true");
             tile.find(".mg-file").text(selected);
+            showWatch();
         });
         button.on("click", function () { launchScenario(selected, button); });
         tile.find(".mg-tile-media").on("click", function () { launchScenario(selected, button); });
         return tile;
     };
+
+    $.getJSON("replays/index.json", function (data) {
+        (data.replays || []).forEach(function (r) { recordings[r.file] = r.id; });
+        $(".mg-tile").trigger("mg:recordings");
+    });
 
     $.getJSON("showcase/showcase.json", function (data) {
         var sandbox = $("#sandboxTile");
@@ -177,23 +209,6 @@ function menuInit() {
     if (demo) {
         $("#sandboxTile, .mg-more, #inProgressBanner").prop("hidden", true);
         $("#demoNote").prop("hidden", false);
-        // Only offer variants that have a recording
-        var hideUnrecorded = function () {
-            if (!recordingsLoaded) return;
-            $(".mg-chip").each(function () { $(this).prop("hidden", !recordings[$(this).data("file")]); });
-            // If a tile's default variant has no recording, select one that does
-            $(".mg-tile").each(function () {
-                var pressed = $(this).find('.mg-chip[aria-pressed="true"]');
-                if (pressed.length && pressed.prop("hidden")) $(this).find(".mg-chip:not([hidden])").first().trigger("click");
-            });
-        };
-        var recordingsLoaded = false;
-        $.getJSON("replays/index.json", function (data) {
-            (data.replays || []).forEach(function (r) { recordings[r.file] = r.id; });
-            recordingsLoaded = true;
-            hideUnrecorded();
-        });
-        $(document).on("mg:tiles", hideUnrecorded);
         return;
     }
 

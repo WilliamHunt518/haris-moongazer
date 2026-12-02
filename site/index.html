@@ -221,9 +221,9 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 
     <article class="feature" id="predict">
       <div class="text">
-        <span class="tag">Predictive fleet management</span>
+        <span class="tag">Predictive formal modelling for fleet management</span>
         <h3>See what adding or removing a drone will do, before you do it</h3>
-        <p>HARIS predicts when the mission will finish, and how that changes with one drone more or one fewer. A study can compare the real prediction with a placebo, or with none.</p>
+        <p>HARIS predicts when the mission will finish, and how that changes with one drone more or one fewer. See our study on how this affects operators.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-user-study-predictive-modelling/">Read the paper</a>
       </div>
       <div class="media">
@@ -239,8 +239,8 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature flip" id="lenses">
       <div class="text">
         <span class="tag">Operator lenses</span>
-        <h3>Show the operator only the information a study calls for</h3>
-        <p>Lenses add one layer to the map at a time: uncertainty, comms range, predicted paths, explored ground or hazards. Each can be locked on, locked off or left to the operator.</p>
+        <h3>Show the operator only the information they need, when they need it</h3>
+        <p>Fully configurable interface with layers for uncertainty, comms range, predicted paths, explored ground or hazards. Each can be locked on, locked off or left to the operator.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
       <div class="media">
@@ -259,8 +259,8 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature" id="triage">
       <div class="text">
         <span class="tag">Scan review and triage</span>
-        <h3>Drones scan, the operator triages, ground vehicles respond</h3>
-        <p>The operator marks each scanned casualty high, medium or low priority. Ground vehicles then serve them in that order on their own.</p>
+        <h3>Different subswarms with separate roles, all tasked by the human</h3>
+        <p>The operator commands an aerial swarm and triages casualties. Ground vehicles then serve them in that order on their own.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
       <div class="media">
@@ -289,9 +289,9 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 
     <article class="feature" id="resolution">
       <div class="text">
-        <span class="tag">Resolution study</span>
-        <h3>Accept a compressed scan, or send a drone back for a sharp one</h3>
-        <p>Drones send back compressed images of what they find. In some conditions the operator can ask for a high-resolution revisit, at the cost of a drone's time.</p>
+        <span class="tag">Variable information quality</span>
+        <h3>Simulated image scans which can be requested at a cost</h3>
+        <p>Drones send back compressed images of what they find. We let operators request higher quality at an overhead.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-visualisation-quality/">Read the paper</a>
       </div>
       <div class="media">
@@ -299,22 +299,11 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature flip" id="strattac">
-      <div class="text">
-        <span class="tag">Strategic and tactical assistants</span>
-        <h3>Plan with two AI assistants, and decide how far to trust each</h3>
-        <p>One assistant suggests how many drones to commit to each mission, the other which drone does which task. Each assistant's accuracy can be set separately, to study trust.</p>
-      </div>
-      <div class="media">
-        <figure class="stage"><img src="img/strattac.webp" width="960" height="600" loading="lazy" alt="Strategic view with missions arriving and the strategic assistant's two suggested strategies"></figure>
-      </div>
-    </article>
-
-    <article class="feature" id="programmer">
+    <article class="feature flip" id="programmer">
       <div class="text">
         <span class="tag">Drone programmer</span>
         <h3>Give every robot the same simple behaviour</h3>
-        <p>Robots can be given their own rules, with only local knowledge and limited radio range. The ground vehicles in the triage task work this way.</p>
+        <p>Robots can be given their own rules, with only local knowledge and limited communication range.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
       <div class="media">
@@ -326,7 +315,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature flip" id="abstraction">
+    <article class="feature" id="abstraction">
       <div class="text">
         <span class="tag">Adaptive abstraction</span>
         <h3>Zoom out from single drones to whole teams</h3>
