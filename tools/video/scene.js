@@ -58,16 +58,17 @@ class Scene{
   async drag(x1,y1,x2,y2,sec=1.2){await this.moveTo(x1,y1,.7);await this.page.mouse.down();await this.cursor(x1,y1,true);await this.hold(.2);
     await this.hold(sec,async k=>{const e=ease(k);const x=x1+(x2-x1)*e,y=y1+(y2-y1)*e;this.cx=x;this.cy=y;await this.page.mouse.move(x,y);await this.page.evaluate(([x,y])=>window.__mgCursor(x,y,true),[x,y]);});
     await this.hold(.3);await this.page.mouse.up();await this.cursor(x2,y2,false);}
+  // The main map: the grid fallback registers it in __mgMaps; with a Maps key it is the jQuery gmap on #map_canvas.
   // Fit the main map to every agent/task/target position seen in the replay (or the live state)
   async fit(pad={top:60,left:40,bottom:60,right:40},zoomDelta=0,frac=[0,1],keys=['agents','tasks','targets']){
-    await this.page.evaluate(([pad,zd,frac,keys])=>{const m=window.__mgMaps[0];const B=new google.maps.LatLngBounds();
+    await this.page.evaluate(([pad,zd,frac,keys])=>{const m=(window.__mgMaps||[])[0]||$('#map_canvas').gmap('get','map');const B=new google.maps.LatLngBounds();
       const fr=window.MGReplay&&MGReplay.full.length?MGReplay.full:[];const n=fr.length;
       const add=s=>{keys.forEach(k=>(s[k]||[]).forEach(o=>{if(o.coordinate&&(k!=='targets'||o.visible!==undefined))B.extend(new google.maps.LatLng(o.coordinate.latitude,o.coordinate.longitude));}));};
       if(n){for(let i=Math.floor(n*frac[0]);i<Math.min(n,Math.ceil(n*frac[1]));i+=Math.max(1,Math.floor(n/60)))add(fr[i]);}
       m.fitBounds(B,pad); if(zd) google.maps.event.addListenerOnce(m,'idle',()=>m.setZoom(m.getZoom()+zd));},[pad,zoomDelta,frac,keys]);
     await this.settle(1500);
   }
-  async zoom(z,lat,lng){await this.page.evaluate(([z,lat,lng])=>{const m=window.__mgMaps[0];if(lat!=null)m.setCenter({lat,lng});if(z)m.setZoom(z);},[z,lat,lng]);await this.settle(1200);}
+  async zoom(z,lat,lng){await this.page.evaluate(([z,lat,lng])=>{const m=(window.__mgMaps||[])[0]||$('#map_canvas').gmap('get','map');if(lat!=null)m.setCenter({lat,lng});if(z)m.setZoom(z);},[z,lat,lng]);await this.settle(1200);}
   hideCursor(){return this.cursor(-60,-60);}
   encode(out){execFileSync('ffmpeg',['-y','-loglevel','error','-framerate',String(FPS),'-i',path.join(this.dir,'%06d.jpg'),'-c:v','libx264','-preset','medium','-crf','17','-pix_fmt','yuv420p',out]);return out;}
   async close(){await this.ctx.close();}
