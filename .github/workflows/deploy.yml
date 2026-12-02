@@ -1,0 +1,61 @@
+name: Deploy online demo
+
+# Deploys the online demo to Fly.io (docs/hosting.md) on each merge to moongazer that touches the server.
+# Does nothing until the FLY_API_TOKEN repository secret exists.
+on:
+  push:
+    branches: [moongazer]
+    paths: ['server/**', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: ${{ vars.FLY_APP || 'haris-moongazer' }}
+      FLY_REGION: ${{ vars.FLY_REGION || 'lhr' }}
+    steps:
+      - name: Check that Fly.io is set up
+        id: ready
+        working-directory: .
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::notice::FLY_API_TOKEN is not set, so the online demo is not deployed. See docs/hosting.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go == 'true'
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.ready.outputs.go == 'true'
+
+      - name: Create the app and its data volume the first time
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          flyctl status --app "$FLY_APP" > /dev/null 2>&1 || flyctl apps create "$FLY_APP" --org personal
+          flyctl volumes list --app "$FLY_APP" | grep -q haris_data \
+            || flyctl volumes create haris_data --app "$FLY_APP" --region "$FLY_REGION" --size 1 --yes
+
+      - name: Pass the Maps key to the app as a Fly secret
+        if: steps.ready.outputs.go == 'true'
+        env:
+          MAPS_KEY: ${{ secrets.HARIS_MAPS_KEY_PAGES }}
+        run: |
+          if [ -n "$MAPS_KEY" ]; then
+            printf 'HARIS_MAPS_KEY=%s\n' "$MAPS_KEY" | flyctl secrets import --app "$FLY_APP" --stage
+          fi
+
+      - name: Deploy
+        if: steps.ready.outputs.go == 'true'
+        run: flyctl deploy --remote-only --app "$FLY_APP" --primary-region "$FLY_REGION" --ha=false

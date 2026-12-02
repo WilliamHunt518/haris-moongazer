@@ -100,17 +100,9 @@ HARIS_MAPS_KEY=<your-key> docker compose up --build
 
 then open <http://localhost:44101>. You can also put `HARIS_MAPS_KEY=<your-key>` in a `server/.env` file (git-ignored) instead of the command line. The key is read at run time and is never baked into the image.
 
-The image builds the server with Gradle and runs it on a Java 21 runtime. To use PRISM in the container, mount a Linux PRISM 4.8 installation and point HARIS at it with `JAVA_OPTS` (the container's start script does not read `PRISM_HOME`):
+The image builds the server with Gradle and runs it on a Java 21 runtime. It includes PRISM 4.8.1, so the PFM estimates work without further setup (`JAVA_OPTS=-Dprism.home=/opt/prism`).
 
-```yaml
-# docker-compose.override.yml
-services:
-  haris:
-    volumes:
-      - /path/to/prism-4.8:/opt/prism
-    environment:
-      - JAVA_OPTS=-Dprism.home=/opt/prism
-```
+The same image runs the online demo with a different command; see [Online demo hosting](hosting.md).
 
 Logs are written to `/app/log` in the container, which `docker-compose.yml` mounts as `server/log` (see [Logs](#logs)).
 
@@ -168,7 +160,7 @@ Set `HARIS_HOSTED=1` when the server is reachable by the public, as in the onlin
 - keeps no participant or study logs (`registerUser` files, StratTac study and duo files);
 - turns off generated directory listings.
 
-In every mode, scenario names with `..` or an absolute path are refused, and participant names are made safe before they become file names.
+In every mode, scenario names with `..` or an absolute path are refused, and participant names are made safe before they become file names. The online demo runs its simulators this way; see [Online demo hosting](hosting.md).
 
 ## Troubleshooting
 

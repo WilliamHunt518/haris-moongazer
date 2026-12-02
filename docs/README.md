@@ -8,6 +8,7 @@
 | [Architecture](architecture.md) | Server, simulation loop, allocation, agents, the drone programmer, predictive fleet management, browser client |
 | [HARIS Studio](studio.md) | Building study interfaces from the scenario file: views, panels, world maps, drone types |
 | [REST API](api.md) | Every HTTP endpoint |
+| [Online demo hosting](hosting.md) | The Fly.io demo: the gateway, settings, deployment, cost |
 | [Contributing](../CONTRIBUTING.md) | Branches, CI, and the rules for changes |
 | [For later: real drones and manual control](legacy/real-drones.md) | The inherited Android app and manual-control code, not currently maintained |
 | [Archived branches](legacy/branches.md) | The older research branches, kept as `archive/*` tags, and what each holds |

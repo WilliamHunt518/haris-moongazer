@@ -1,0 +1,48 @@
+# Fly.io settings for the online demo (docs/hosting.md). Deployed by .github/workflows/deploy.yml on each merge
+# to moongazer. The app name can be overridden there with the FLY_APP repository variable.
+app = "haris-moongazer"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# The gateway gives each visitor a private simulator (a "slot"); see src/gateway/Gateway.java.
+[processes]
+  app = "java -Xmx128m -cp /opt/haris/lib/* gateway.Gateway"
+
+[env]
+  PORT = "8080"
+  HARIS_SLOTS = "2"                 # players at once; raise with the machine's memory (about 300 MB each)
+  HARIS_IDLE_SECONDS = "300"        # a session ends after 5 minutes without activity
+  HARIS_MAX_SECONDS = "1800"        # and after 30 minutes in any case
+  HARIS_CLAIM_SECONDS = "90"        # a seat taken but never played (a crawler, a closed tab) is freed after 90 s
+  HARIS_SLOT_JAVA_OPTS = "-Xmx256m"
+  HARIS_USAGE_FILE = "/data/usage.csv"   # anonymous counts only: hour, scenario, length, how it ended
+  # HARIS_MAPS_KEY is a Fly secret, set by the deploy workflow from the repository secret. Never put it here.
+
+[mounts]
+  source = "haris_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"       # the machine sleeps when nobody is playing...
+  auto_start_machines = true        # ...and wakes on the next visit
+  min_machines_running = 0
+  processes = ["app"]
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/gateway/status"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2gb"
