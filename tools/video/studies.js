@@ -10,7 +10,7 @@ const VP={width:1280,height:720};
 // Every study ran on the interface before Moongazer, so its clips use the classic look (original plane icons and
 // styling). HARIS_STUDY_LOOK=modern records them in the Moongazer look instead.
 const LOOK=process.env.HARIS_STUDY_LOOK||'classic';
-async function scene(b,name,vp=VP){return new LiveScene(b,name,{viewport:vp,look:LOOK}).init();}
+async function scene(b,name,vp=VP,opts={}){return new LiveScene(b,name,Object.assign({viewport:vp,look:LOOK},opts)).init();}
 const ep=async()=>(await state()).episode||{};
 const val=(s,js,arg)=>s.page.evaluate(js,arg);
 // The main map, with or without a Maps key
@@ -238,6 +238,44 @@ async function adaptiveHeatmap(b){const s=await scene(b,'adaptive');
   await setWorkload(s,3,true);s.mark('single');await s.rec(12,tick);
   await setWorkload(s,5,true);await s.rec(12,tick);return s;}
 
+// ---- Moongazer site feature clips: an operator at work, in the Moongazer look, with a visible cursor ---------------
+// Screen position of a map coordinate, and the map's on-screen box
+async function mapPx(s,lat,lng){return s.page.evaluate(([lat,lng,GM])=>{const m=eval(GM);const p=m.getProjection(),b=m.getBounds();if(!p||!b)return null;
+  const k=Math.pow(2,m.getZoom());const nw=p.fromLatLngToPoint(new google.maps.LatLng(b.getNorthEast().lat(),b.getSouthWest().lng()));
+  const w=p.fromLatLngToPoint(new google.maps.LatLng(lat,lng));const r=m.getDiv().getBoundingClientRect();
+  return {x:r.left+(w.x-nw.x)*k,y:r.top+(w.y-nw.y)*k,box:{l:r.left,t:r.top,r:r.right,b:r.bottom}};},[lat,lng,GM]);}
+const feature=(b,name)=>scene(b,name,VP,{look:'modern',cursor:true});
+// Scouting: the operator pans to a possible casualty, opens its image while it is still blurry, and decides early
+async function featureScoutUser(b){const s=await feature(b,'feature_scout_user');await scoutStart(s,1);await zoomBy(s,1);
+  await s.rec(2);const done=new Set();const t0=Date.now();
+  while(Date.now()-t0<42000){const st=await state();if(!st.inProgress)break;const res=(st.scouting&&st.scouting.results)||{};
+    const c=(st.targets||[]).filter(t=>t.visible&&!res[t.id]&&!done.has(t.id)&&t.resolutionLevel<=7&&t.resolutionLevel>=2)
+      .sort((a,b)=>a.resolutionLevel-b.resolutionLevel)[0];
+    if(!c){await s.rec(0.5);continue;}
+    let p=await mapPx(s,...ll(c));if(!p){await s.rec(0.5);continue;}
+    const B=p.box,cx=(B.l+B.r)/2,cy=(B.t+B.b)/2;
+    if(p.x<B.l+60||p.x>B.r-60||p.y<B.t+60||p.y>B.b-60){ // off screen: pan towards it
+      const dx=Math.max(-380,Math.min(380,cx-p.x)),dy=Math.max(-250,Math.min(250,cy-p.y));
+      await s.dragMap(cx-dx/2,cy-dy/2,cx+dx/2,cy+dy/2,0.9);p=await mapPx(s,...ll(c));if(!p)continue;}
+    await s.glide(p.x,p.y-12,0.6);
+    await s.tap(()=>s.page.evaluate(id=>{const mk=$('#map_canvas').gmap('get','markers')[id];if(mk)google.maps.event.trigger(mk,'click');},c.id));
+    done.add(c.id);await s.rec(0.4);
+    if(!(await s.page.$('#scout_popup_canvas'))){continue;}
+    s.mark('open'+done.size);await s.rec(2.2);
+    const real=(st.targets.find(t=>t.id===c.id)||{}).real;
+    await s.clickOn(real?'#decide_casualty':'#decide_no_casualty',0.6);s.mark('decide'+done.size);await s.rec(1.0);}
+  return s;}
+// Drone programmer: zoomed in on the swarm; the operator drops new waypoints as it runs and allocates them
+async function featureProgrammerTasks(b){const s=await feature(b,'feature_programmer');await s.start('ProggedNoCom.json',{simSpeed:2});
+  let st=await state();const pts=st.agents.map(ll);await fitTo(s,pts);await s.rec(2.5);
+  const addWaypoints=async offs=>{await s.clickOn('text=Task Edit',0.6);await s.clickOn('#add_waypoint_task_mode',0.6);
+    for(const [ox,oy] of offs){const m=await mapPx(s,...pts[0]);const B=m.box,x=(B.l+B.r)/2+ox,y=(B.t+B.b)/2+oy;
+      await s.glide(x,y,0.6);await s.tap();await s.rec(0.3);}
+    await s.clickOn('#pan_mode',0.5).catch(()=>{});
+    await s.clickOn('text=Run Auto Allocation',0.7);await s.rec(0.8);await s.clickOn('text=Confirm Allocation',0.6);};
+  await addWaypoints([[-220,-120],[180,-150],[-60,140]]);s.mark('first');await s.rec(7);
+  await addWaypoints([[260,90],[-280,60]]);s.mark('second');await s.rec(8);return s;}
+
 // ---- registry ----------------------------------------------------------------------------------------------------
 const CLIPS={
   'paper-swarm-size-workload-task':swarmTask,
@@ -253,6 +291,8 @@ const CLIPS={
   'paper-aamas-demo-overview':aamasOverview,
   'paper-aamas-demo-classify-early':aamasClassifyEarly,
   'paper-aamas-demo-human-vs-auto':aamasHumanVsAuto,
+  'feature-scout-user':featureScoutUser,
+  'feature-programmer-tasks':featureProgrammerTasks,
 };
 if(require.main===module)(async()=>{const b=await browser();
   for(const n of process.argv.slice(2)){if(!CLIPS[n])throw new Error('unknown clip '+n);

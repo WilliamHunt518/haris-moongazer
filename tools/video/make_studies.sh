@@ -15,7 +15,7 @@ if [[ -n "${HARIS_LIVE_URL:-}" ]]; then export HARIS_URL=$HARIS_LIVE_URL HARIS_G
 DST=${1:-$PWD/out/study-videos}; shift || true
 CLIPS=("$@")
 if [ ${#CLIPS[@]} -eq 0 ]; then
-  mapfile -t CLIPS < <(node -e 'console.log(Object.keys(require("./studies.js").CLIPS).join("\n"))')
+  mapfile -t CLIPS < <(node -e 'console.log(Object.keys(require("./studies.js").CLIPS).filter(n=>n.startsWith("paper-")).join("\n"))')
 fi
 for c in "${CLIPS[@]}"; do
   for try in 1 2 3; do
