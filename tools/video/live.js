@@ -9,9 +9,6 @@ class LiveScene extends Scene{
   constructor(b,name,opts={}){super(b,name,Object.assign({clock:false},opts));this.times=[];this.speeds=[];this.marks={};this.speed=1;this.t0=null;}
   async init(){await super.init();this.page.on('dialog',d=>d.dismiss().catch(()=>{}));
     await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mgcur{display:none!important}";document.head.appendChild(s);});'});
-    // The interface look (theme/look.js reads it from localStorage): "classic" is the interface as the studies ran it
-    // (plane icons, original styling), "modern" the Moongazer one
-    if(this.opts.look)await this.ctx.addInitScript({content:`try{localStorage.setItem("mg-look",${JSON.stringify(this.opts.look)});}catch(e){}`});
     return this;}
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
   async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){

@@ -23,6 +23,10 @@ class Scene{
     // grid even with a key.
     if(this.opts.forceGrid||process.env.FORCE_GRID) await this.ctx.addInitScript({content:BASEMAP});
     await this.ctx.addInitScript({content:OVJS});
+    // The interface look (theme/look.js reads it from localStorage): "classic" is the original interface the studies
+    // ran on, "modern" the Moongazer one. opts.look, else HARIS_LOOK, else the app's default.
+    const look=this.opts.look||process.env.HARIS_LOOK;
+    if(look)await this.ctx.addInitScript({content:`try{localStorage.setItem("mg-look",${JSON.stringify(look)});}catch(e){}`});
     await this.ctx.route(/^http:\/\/maps\.gstatic\.com\//,async r=>{
       try{const res=await r.fetch({url:r.request().url().replace('http:','https:')});await r.fulfill({response:res});}
       catch(e){await r.fulfill({status:200,contentType:'image/png',body:PNG1});}});
