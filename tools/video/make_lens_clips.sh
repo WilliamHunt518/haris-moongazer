@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT=${HARIS_VIDEO_OUT:-$PWD/out}; export HARIS_VIDEO_OUT=$OUT; mkdir -p "$OUT"
-node clips.js lenses lens_uncertainty & node clips.js lens_explored lens_hazard & wait
+# One at a time: parallel page loads have made Google Maps fail to load
+node clips.js lenses lens_uncertainty lens_explored lens_hazard
 M=../../site/media; mkdir -p $M
 for n in lenses lens_uncertainty lens_explored lens_hazard; do
   ffmpeg -loglevel error -y -i "$OUT/site/${n}_raw.mp4" -vf scale=1280:-2 -an -c:v libx264 -preset slow -crf 28 -pix_fmt yuv420p -movflags +faststart $M/$n.mp4

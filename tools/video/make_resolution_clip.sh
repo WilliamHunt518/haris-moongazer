@@ -2,10 +2,12 @@
 # Record the Variable Information Quality clip for the site (site/media/resolution.mp4 and its poster): a scan arrives,
 # the operator opens it, requests a high-resolution image, opens that and classifies it. It is recorded live, so it
 # needs a server: by default the hosted demo, through its gateway (one player seat for about a minute), whose map has a
-# key. HARIS_URL=http://localhost:44101 HARIS_GATEWAY= records against a local server instead.
+# key. HARIS_LIVE_URL=http://localhost:44101 records against a local server instead.
 set -euo pipefail
 cd "$(dirname "$0")"
-export HARIS_URL=${HARIS_URL-https://haris-moongazer.fly.dev} HARIS_GATEWAY=${HARIS_GATEWAY-1} HARIS_STUDY_LOOK=modern
+if [[ -n "${HARIS_LIVE_URL:-}" ]]; then export HARIS_URL=$HARIS_LIVE_URL HARIS_GATEWAY=
+else export HARIS_URL=https://haris-moongazer.fly.dev HARIS_GATEWAY=1; fi
+export HARIS_STUDY_LOOK=modern
 OUT=${HARIS_VIDEO_OUT:-$PWD/out}; export HARIS_STUDY_OUT=$OUT/studies
 N=paper-visualisation-quality-high-res-request
 node studies.js $N
