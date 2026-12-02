@@ -14,9 +14,9 @@ run long.js launch pfm lens triage; run long.js scout heat prog
 python3 assemble.py "$OUT/haris-moongazer-short.mp4" "$OUT/title.png:2.6" "$OUT"/seg_short_{heat,pfm,scout}.mp4 "$OUT/end.png:3.2"
 python3 assemble.py "$OUT/haris-moongazer-tour.mp4" "$OUT/title_long.png:3" "$OUT"/seg_long_{launch,pfm,lens,triage,scout,heat,prog}.mp4 "$OUT/end.png:4"
 # Website clips (site/media) and launch screenshot
-node clips.js launch pfm_live pfm_placebo & node clips.js pfm_none tri scout & node clips.js heat_lens heat_teams heat_study & node clips.js prog_c prog_u & wait
+node clips.js launch pfm_live pfm_placebo & node clips.js pfm_none tri scout & node clips.js heat_lens heat_teams heat_study & node clips.js prog_c prog_u & node clips.js lenses lens_uncertainty & node clips.js lens_explored lens_hazard & wait
 M=../../site/media; mkdir -p $M
-for n in pfm_live pfm_placebo pfm_none tri heat_lens heat_teams heat_study prog_c prog_u scout; do
+for n in pfm_live pfm_placebo pfm_none tri heat_lens heat_teams heat_study prog_c prog_u scout lenses lens_uncertainty lens_explored lens_hazard; do
   ffmpeg -loglevel error -y -i "$OUT/site/${n}_raw.mp4" -vf scale=1280:-2 -an -c:v libx264 -preset slow -crf 28 -pix_fmt yuv420p -movflags +faststart $M/$n.mp4
   ffmpeg -loglevel error -y -ss 0.5 -i $M/$n.mp4 -frames:v 1 -c:v libwebp -quality 78 $M/$n.webp
 done

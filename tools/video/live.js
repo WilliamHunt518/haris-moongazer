@@ -2,28 +2,61 @@
 // Each captured frame keeps its wall-clock time, so the encoded video plays at true speed, or faster where a
 // segment was recorded with a speed-up. Used for the per-study clips (studies.js), where the operator's actions
 // (review panels, scan requests, adding drones) must happen in the real interface rather than in a replay.
-const {Scene,sleep,post,BASE,FPS}=require('./scene');
+const {Scene,sleep,post:directPost,BASE,FPS}=require('./scene');
+// HARIS_GATEWAY=1: BASE is the hosted demo (for example https://haris-moongazer.fly.dev), where a gateway gives each
+// browser its own simulator by cookie. Server calls then go through the browser context so they share that cookie,
+// scenarios are opened with /play, and the demo banner is hidden.
+const GATEWAY=!!process.env.HARIS_GATEWAY;let REQ=null;
+// HARIS_MAX_SPEED caps how fast the finished video runs: simulation speed times any speed-up of the recording.
+const MAX_SPEED=Number(process.env.HARIS_MAX_SPEED)||Infinity;
+async function post(p,data={}){if(GATEWAY&&REQ){const r=await REQ.post(BASE+p,{form:data});return {ok:r.ok(),status:r.status()};}return directPost(p,data);}
 const fs=require('fs');const path=require('path');const {execFileSync}=require('child_process');
 
 class LiveScene extends Scene{
   constructor(b,name,opts={}){super(b,name,Object.assign({clock:false},opts));this.times=[];this.speeds=[];this.marks={};this.speed=1;this.t0=null;}
   async init(){await super.init();this.page.on('dialog',d=>d.dismiss().catch(()=>{}));
-    await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mgcur{display:none!important}";document.head.appendChild(s);});'});
+    if(GATEWAY){REQ=this.ctx.request;await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mg-demo-banner{display:none!important}";document.head.appendChild(s);});'});}
+    // The drawn cursor is hidden unless opts.cursor (then the clip shows where the operator points)
+    if(!this.opts.cursor) await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mgcur{display:none!important}";document.head.appendChild(s);});'});
     return this;}
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
   async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){
+    if(simSpeed)simSpeed=Math.min(simSpeed,MAX_SPEED);this.sim=simSpeed||1;
+    if(GATEWAY){ // the hosted machine may be asleep: allow it time to wake
+      const u=BASE+'/play?scenario='+encodeURIComponent(file);
+      await this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}).catch(()=>this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}));
+      // /play may pass through a waking or loading page before the interface: wait for the map itself
+      await this.page.waitForSelector('#map_canvas',{state:'attached',timeout:150000}).catch(async e=>{
+        throw new Error('no HARIS page at '+this.page.url()+': '+((await this.page.textContent('body').catch(()=>''))||'').slice(0,200));});
+      await this.page.waitForLoadState('load',{timeout:60000}).catch(()=>{});await sleep(3000);
+      if(simSpeed)await post('/mode/timing',{speed:simSpeed});}
+    else{
     await post('/reset');await sleep(300);
     const r=await post('/mode/scenario',{'file-name':file});if(!r.ok)throw new Error('cannot load '+file);
     if(simSpeed)await post('/mode/timing',{speed:simSpeed});
     if(!page){const j=await (await fetch(BASE+'/mode/page')).json();page=j.page||'sandbox.html';}
-    await this.page.goto(BASE+'/'+page);await sleep(2500);
+    await this.page.goto(BASE+'/'+page);await sleep(2500);}
     if(before)await before(this);
     await this.overlay();
     if(startButton){await this.page.click('text=Start Scenario',{timeout:8000}).catch(()=>post('/mode/scenario/start'));}
     await sleep(800);this.started=true;
   }
-  async timing(speed){await post('/mode/timing',{speed});}
-  setSpeed(x){this.speed=x;}
+  // Move the drawn cursor (and the mouse) to x,y over `sec` seconds of recording
+  async glide(x,y,sec=0.7){const x0=this.cx<0?x+160:this.cx,y0=this.cy<0?y+120:this.cy;
+    await this.rec(sec,async t=>{const k=Math.min(1,t/sec),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;await this.cursor(x0+(x-x0)*e,y0+(y-y0)*e);});
+    await this.cursor(x,y);}
+  // Show a press at the cursor; fn performs the click itself (a real click, or a scripted one)
+  async tap(fn){await this.cursor(this.cx,this.cy,true);await this.rec(0.12);if(fn)await fn();else await this.page.mouse.click(this.cx,this.cy);
+    await this.rec(0.15);await this.cursor(this.cx,this.cy,false);}
+  // The visible match only: some controls (the scout popup's buttons) also exist as hidden templates
+  async clickOn(sel,sec=0.7){const v=sel+' >> visible=true';const {x,y}=await this.box(v);await this.glide(x,y,sec);await this.tap(()=>this.page.click(v,{timeout:3000}).catch(()=>{}));}
+  // Drag the map from x1,y1 to x2,y2 over `sec` seconds, as a person panning
+  async dragMap(x1,y1,x2,y2,sec=1.0){await this.glide(x1,y1,0.5);await this.page.mouse.down();await this.cursor(x1,y1,true);
+    await this.rec(sec,async t=>{const k=Math.min(1,t/sec),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;const x=x1+(x2-x1)*e,y=y1+(y2-y1)*e;
+      await this.page.mouse.move(x,y);await this.cursor(x,y,true);});
+    await this.page.mouse.up();await this.cursor(x2,y2,false);await this.rec(0.2);}
+  async timing(speed){speed=Math.min(speed,MAX_SPEED);this.sim=speed;await post('/mode/timing',{speed});}
+  setSpeed(x){this.speed=Math.max(1,Math.min(x,MAX_SPEED/(this.sim||1)));}
   mark(name){this.marks[name]=this.outTime();}
   outTime(){let t=0;for(let i=1;i<this.times.length;i++)t+=(this.times[i]-this.times[i-1])/1000/this.speeds[i];return t;}
   async frame(){
@@ -55,5 +88,5 @@ class LiveScene extends Scene{
     return out;
   }
 }
-async function state(){return (await fetch(BASE+'/state.json')).json();}
+async function state(){if(GATEWAY&&REQ)return (await REQ.get(BASE+'/state.json')).json();return (await fetch(BASE+'/state.json')).json();}
 module.exports={LiveScene,state,post,sleep,BASE};
