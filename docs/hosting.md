@@ -7,7 +7,7 @@ The online demo lets people play the studies in their browser. It runs on one sm
 The HARIS server holds one mission at a time, so two visitors on one server would overwrite each other's game. The demo therefore runs a small **gateway** (`server/src/gateway/`) in front of a few private simulators, called slots:
 
 - A visitor who opens a page gets a free slot and a cookie that keeps them on it. Every request is passed through to their own simulator.
-- `/play?scenario=<file>` starts a session with that scenario (a path under `web/scenarios/`) already loaded, and opens its page. The demo pages link here.
+- `/play?scenario=<file>` starts a session with that scenario (a path under `web/scenarios/`) already loaded, and opens its page. Add `&look=classic` to open it in the interface the studies ran on (`modern` for the Moongazer look; with neither, the visitor gets the look they last used, modern by default). The demo pages and the personal site's paper pages link here with `look=classic`.
 - `/play?scenario=Demos/TryScanTriage.json` is the "try controlling a swarm" link: scan review and triage with a six-step guide at the bottom of the map (`web/app/tutorial.js`, switched on by the scenario's `"page": "sandbox.html?tutorial=scan-triage"`). Pressing Play again in the same session resets the visitor's simulator first.
 - A session ends after 5 minutes without activity, after 30 minutes in any case, or after 90 seconds if the page never started polling the game (a crawler or a closed tab). The slot's simulator is then restarted clean for the next visitor.
 - When every slot is taken, the visitor sees a short "busy" page with a link to the videos.

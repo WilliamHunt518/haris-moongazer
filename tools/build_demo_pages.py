@@ -242,7 +242,8 @@ def playable_links(st):
     if not PLAY.get("live") or not PLAY.get("base"):
         return []
     base = PLAY["base"].rstrip("/")
-    return [(label, f"{base}/play?scenario={quote(f)}") for label, f in st.get("play", [])]
+    # look=classic: every study ran on the interface before Moongazer, so it opens in that look
+    return [(label, f"{base}/play?scenario={quote(f)}&look=classic") for label, f in st.get("play", [])]
 
 
 def page(st):
