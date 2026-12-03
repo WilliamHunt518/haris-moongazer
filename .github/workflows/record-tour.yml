@@ -22,6 +22,10 @@ on:
         type: choice
         options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh]
         default: make.sh
+      args:
+        description: Arguments for the script (for make_studies.sh, a folder and then clip names)
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -43,7 +47,8 @@ jobs:
         env:
           HARIS_URL: https://williamhunt518.github.io/haris-moongazer/app
           HARIS_LIVE_URL: https://haris-moongazer.fly.dev
-        run: tools/video/${{ inputs.script }}
+          ARGS: ${{ inputs.args }}
+        run: tools/video/${{ inputs.script }} $ARGS
       - uses: actions/upload-artifact@v4
         with:
           name: videos

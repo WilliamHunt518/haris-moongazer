@@ -228,7 +228,7 @@ async function dtAnalyst(b){const s=await scene(b,'dt_analyst');s.setSpeed(3);aw
     await s.page.click(t&&t.real===false?'#rev_low':PRIO[i%3]).catch(()=>{});await s.rec(1.4);}
   await s.page.click('text=Monitor');await s.rec(4);return s;}
 async function dtGround(b){const s=await scene(b,'dt_ground');s.setSpeed(3);await dtStart(s,{fast:true});
-  const seen={};let n=0;s.setSpeed(2);
+  const seen={};let n=0;s.setSpeed(4);   // a long, quiet stretch: shown at 4x
   await s.recUntil(async()=>{const st=await state();if(!st.inProgress||st.time>=290)return true;
     for(const [tid,ref] of Object.entries(st.storedImages||{})){if(seen[tid])continue;seen[tid]=1;
       await post('/review/classify',{ref,priority:[3,2,1][n++%3]});if(n===1)s.mark('firstTriage');}
