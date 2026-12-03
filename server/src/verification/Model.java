@@ -209,6 +209,12 @@ public class Model {
             cmd.add(prismLib + "/prism.jar;" + prismHome + "/classes;" + prismHome + ";" + prismLib + "/pepa.zip;" + prismLib + "/*");
             cmd.add("prism.PrismCL");
         } else {
+            // Below the simulator and web server in CPU priority, so the interface stays smooth while PRISM runs
+            if (new File("/usr/bin/nice").canExecute()) {
+                cmd.add("/usr/bin/nice");
+                cmd.add("-n");
+                cmd.add("10");
+            }
             cmd.add(prismHome + "/bin/prism");
         }
         cmd.add(prismModelDir + "/" + modelName + ".pm");
@@ -246,6 +252,8 @@ public class Model {
         cmd.add(cmdSb.toString());
 
         ProcessBuilder processBuilder = new ProcessBuilder(cmd);
+        // PRISM's script asks for a 1 GB heap; the simulation runs use about 200 MB, and three run at once
+        processBuilder.environment().putIfAbsent("PRISM_JAVAMAXMEM", "384m");
         if (isWindows) {
             // PRISM's native DLLs load their dependencies from PATH
             processBuilder.environment().put("PATH", prismLib + ";" + System.getenv("PATH"));
