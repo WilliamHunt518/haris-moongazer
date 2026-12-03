@@ -263,7 +263,8 @@ async function featureScoutUser(b){const s=await feature(b,'feature_scout_user')
     if(!(await s.page.$('#scout_popup_canvas'))){continue;}
     s.mark('open'+done.size);await s.rec(2.2);
     const real=(st.targets.find(t=>t.id===c.id)||{}).real;
-    await s.clickOn(real?'#decide_casualty':'#decide_no_casualty',0.6);s.mark('decide'+done.size);await s.rec(1.0);}
+    // a drone may reach the target and close the popup first
+    await s.clickOn(real?'#decide_casualty':'#decide_no_casualty',0.6).catch(()=>{});s.mark('decide'+done.size);await s.rec(1.0);}
   return s;}
 // Drone programmer: zoomed in on the swarm; the operator drops new waypoints as it runs and allocates them
 async function featureProgrammerTasks(b){const s=await feature(b,'feature_programmer');await s.start('ProggedNoCom.json',{simSpeed:2});

@@ -36,6 +36,7 @@ class LiveScene extends Scene{
       await this.page.waitForSelector('#map_canvas',{state:'attached',timeout:150000}).catch(async e=>{
         throw new Error('no HARIS page at '+this.page.url()+': '+((await this.page.textContent('body').catch(()=>''))||'').slice(0,200));});
       await this.page.waitForLoadState('load',{timeout:60000}).catch(()=>{});await sleep(3000);
+      await this.ctx.storageState({path:SEAT_FILE}).catch(()=>{}); // keep the seat for the next clip, even if this one fails
       if(simSpeed)await post('/mode/timing',{speed:simSpeed});}
     else{
     if(!reuse){await post('/reset');await sleep(300);
@@ -56,7 +57,7 @@ class LiveScene extends Scene{
   async tap(fn){await this.cursor(this.cx,this.cy,true);await this.rec(0.12);if(fn)await fn();else await this.page.mouse.click(this.cx,this.cy);
     await this.rec(0.15);await this.cursor(this.cx,this.cy,false);}
   // The visible match only: some controls (the scout popup's buttons) also exist as hidden templates
-  async clickOn(sel,sec=0.7){const v=sel+' >> visible=true';const {x,y}=await this.box(v);await this.glide(x,y,sec);await this.tap(()=>this.page.click(v,{timeout:3000}).catch(()=>{}));}
+  async clickOn(sel,sec=0.7){const v=sel+' >> visible=true';const bb=await this.page.locator(v).first().boundingBox({timeout:3000});if(!bb)throw new Error('no box '+sel);const x=bb.x+bb.width/2,y=bb.y+bb.height/2;await this.glide(x,y,sec);await this.tap(()=>this.page.click(v,{timeout:3000}).catch(()=>{}));}
   // Drag the map from x1,y1 to x2,y2 over `sec` seconds, as a person panning
   async dragMap(x1,y1,x2,y2,sec=1.0){await this.glide(x1,y1,0.5);await this.page.mouse.down();await this.cursor(x1,y1,true);
     await this.rec(sec,async t=>{const k=Math.min(1,t/sec),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;const x=x1+(x2-x1)*e,y=y1+(y2-y1)*e;
