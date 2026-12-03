@@ -31,7 +31,7 @@ async function lensClip(b,only){const s=await replay(b,'clip_lens_'+(only||'all'
   await s.close();}
 // Lens loops: the same 20 s of the same recorded run, at the same zoom, once per lens setting (none, or one lens on),
 // so a page can switch between them and only the lens changes. Written as lensloop_<setting>_raw.mp4.
-const LOOP={seek:6,secs:20,speed:1};
+const LOOP={seek:14,secs:20,speed:1};
 async function lensLoop(b,only){const s=await replay(b,'lensloop_'+only,'lenses',{speed:LOOP.speed,seek:LOOP.seek});
   await s.fit({top:20,left:300,bottom:120,right:20},0,[0,.18],['agents']);
   // In a replay the recorded state decides which overlays are drawn (its uiOptions, [on, operator may toggle]), so set
