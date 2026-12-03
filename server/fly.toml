@@ -43,6 +43,8 @@ primary_region = "lhr"
     method = "GET"
     path = "/gateway/status"
 
+# A dedicated CPU: on a shared CPU, PRISM's runs in the PFM scenarios used up the burst allowance within about
+# 90 s, and the machine was then throttled (the interface lagged and the estimates stopped updating)
 [[vm]]
-  size = "shared-cpu-2x"
+  size = "performance-1x"
   memory = "2gb"
