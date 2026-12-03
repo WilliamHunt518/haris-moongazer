@@ -1,5 +1,5 @@
 name: Diagnose live demo (temporary)
-# Plays the PFM scenario on the live demo from a runner (Google Maps blocked) and logs estimates and latency.
+# Plays the PFM scenario on the live demo from a runner (one map load) and logs estimates and latency.
 on:
   push:
     branches: [claude/project-thread-ffkrnv]
@@ -14,3 +14,6 @@ jobs:
       - run: npm i playwright@1.49.1 && npx playwright install --with-deps chromium
       - run: curl -s https://haris-moongazer.fly.dev/gateway/status; echo
       - run: node tools/diag/live_pfm.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: live, path: live.png }
