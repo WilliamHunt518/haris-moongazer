@@ -264,18 +264,21 @@ async function mapPx(s,lat,lng){return s.page.evaluate(([lat,lng,GM])=>{const m=
   const k=Math.pow(2,m.getZoom());const nw=p.fromLatLngToPoint(new google.maps.LatLng(b.getNorthEast().lat(),b.getSouthWest().lng()));
   const w=p.fromLatLngToPoint(new google.maps.LatLng(lat,lng));const r=m.getDiv().getBoundingClientRect();
   return {x:r.left+(w.x-nw.x)*k,y:r.top+(w.y-nw.y)*k,box:{l:r.left,t:r.top,r:r.right,b:r.bottom}};},[lat,lng,GM]);}
-const feature=(b,name)=>scene(b,name,VP,{look:'modern',cursor:true});
+const feature=(b,name,o={})=>scene(b,name,VP,Object.assign({look:'modern',cursor:true},o));
 // Scouting: the operator pans to a possible casualty, opens its image while it is still blurry, and decides early
-async function featureScoutUser(b){const s=await feature(b,'feature_scout_user');await scoutStart(s,1);await zoomBy(s,1);
+async function featureScoutUser(b){const s=await feature(b,'feature_scout_user',{satellite:true});await scoutStart(s,1);await zoomBy(s,1);
   await s.rec(2);await scoutUser(s,{secs:50});return s;}
 // Drone programmer: zoomed in on the swarm; the operator drops new waypoints as it runs and allocates them
-async function featureProgrammerTasks(b){const s=await feature(b,'feature_programmer');await s.start('ProggedNoCom.json',{simSpeed:1});
-  let st=await state();const pts=st.agents.map(ll);await fitTo(s,pts);await s.rec(2.5);
+// The swarm close-up is zoom 18 and the older programmer clips' whole-area view is 15; this clip sits between them
+const PROG_ZOOM=-2;
+// Allocation is automatic in this scenario: new waypoints are picked up without the operator confirming anything.
+// The view sits between the whole-area view of the older programmer clips and a close-up on the swarm.
+async function featureProgrammerTasks(b){const s=await feature(b,'feature_programmer',{satellite:true});await s.start('ProggedNoCom.json',{simSpeed:1});
+  let st=await state();const pts=st.agents.map(ll);await fitTo(s,pts);await zoomBy(s,PROG_ZOOM);await s.rec(2.5);
   const addWaypoints=async offs=>{await s.clickOn('text=Task Edit',0.6);await s.clickOn('#add_waypoint_task_mode',0.6);
     for(const [ox,oy] of offs){const m=await mapPx(s,...pts[0]);const B=m.box,x=(B.l+B.r)/2+ox,y=(B.t+B.b)/2+oy;
       await s.glide(x,y,0.6);await s.tap();await s.rec(0.3);}
-    await s.clickOn('#pan_mode',0.5).catch(()=>{});
-    await s.clickOn('text=Run Auto Allocation',0.7);await s.rec(0.8);await s.clickOn('text=Confirm Allocation',0.6);};
+    await s.clickOn('#pan_mode',0.5).catch(()=>{});await s.rec(0.8);};
   await addWaypoints([[-220,-120],[180,-150],[-60,140]]);s.mark('first');await s.rec(7);
   await addWaypoints([[260,90],[-280,60]]);s.mark('second');await s.rec(8);return s;}
 

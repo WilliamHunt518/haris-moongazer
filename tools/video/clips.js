@@ -29,11 +29,13 @@ async function lensClip(b,only){const s=await replay(b,'clip_lens_'+(only||'all'
   else{for(const n of ['uncertainty','hazard']){await setLens(s,n,true);await s.hold(3.2);await setLens(s,n,false);}
     await s.hold(2.5);s.encode(OUT+'/lenses_raw.mp4');}
   await s.close();}
-// Lens loops: the same 20 s of the same recorded run, at the same zoom, once per lens setting (none, or one lens on),
-// so a page can switch between them and only the lens changes. Written as lensloop_<setting>_raw.mp4.
-const LOOP={seek:14,secs:20,speed:1};
-async function lensLoop(b,only){const s=await replay(b,'lensloop_'+only,'lenses',{speed:LOOP.speed,seek:LOOP.seek});
-  await s.fit({top:20,left:300,bottom:120,right:20},0,[0,.18],['agents']);
+// Lens loops: the same 24 s of the same recorded run, at the same zoom, once per lens setting (none, or one lens on),
+// so a page can switch between them and only the lens changes. Written as lensloop_<setting>_raw.mp4. The run
+// (replay lenses-tasks, recorded with record_replay.py --operator spread) gets a new task every 4 s, so the drones
+// fly with purpose and the lenses have something to show; it plays slower than real time.
+const LOOP={id:'lenses-tasks',seek:12,secs:24,speed:0.6};
+async function lensLoop(b,only){const s=await replay(b,'lensloop_'+only,LOOP.id,{speed:LOOP.speed,seek:LOOP.seek});
+  await s.fit({top:30,left:300,bottom:130,right:30},0,[0,.6],['agents','tasks']);
   // In a replay the recorded state decides which overlays are drawn (its uiOptions, [on, operator may toggle]), so set
   // them there: every frame shares that object
   await s.page.evaluate(only=>{const u=MGReplay.full[0].uiOptions;const on=k=>[only===k,true];

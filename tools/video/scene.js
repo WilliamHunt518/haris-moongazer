@@ -79,6 +79,9 @@ class Scene{
 // replay helpers
 async function replay(b,name,id,{speed=1,seek=null,opts={}}={}){
   const s=await new Scene(b,name,opts).init();
+  // Play this branch's copy of the recording, so a new or changed one can be filmed before it is published
+  const local=path.join(__dirname,'..','..','server','web','replays',id+'.json.gz');
+  if(fs.existsSync(local))await s.page.route('**/replays/'+id+'.json.gz',r=>r.fulfill({body:fs.readFileSync(local),contentType:'application/gzip'}));
   await s.goto('sandbox.html?replay='+id);
   await s.page.click('text=Start Scenario',{timeout:5000}).catch(()=>{});
   await s.settle(600);
