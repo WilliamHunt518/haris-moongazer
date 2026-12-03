@@ -11,15 +11,21 @@ name: Record videos
 #                          demo in the Moongazer look
 #   make_tour_from_clips.sh  the site tour cut from the feature clips (no recording)
 #   make_studies.sh        the per-study clips for the demo pages and paper pages (site/demos), recorded live on
-#                          the hosted demo in the classic look at no more than 2x; one player seat for about an hour
+#                          the hosted demo in the classic look, at real time with labelled speed-ups; one player seat
+#                          for about two hours
+#   make_live_all.sh       make_studies.sh then make_feature_clips.sh, in one run so they share one seat
 on:
   workflow_dispatch:
     inputs:
       script:
         description: Script in tools/video to run
         type: choice
-        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_tour_from_clips.sh]
+        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh]
         default: make.sh
+      args:
+        description: Arguments for the script (for make_studies.sh, a folder and then clip names)
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -41,7 +47,8 @@ jobs:
         env:
           HARIS_URL: https://williamhunt518.github.io/haris-moongazer/app
           HARIS_LIVE_URL: https://haris-moongazer.fly.dev
-        run: tools/video/${{ inputs.script }}
+          ARGS: ${{ inputs.args }}
+        run: tools/video/${{ inputs.script }} $ARGS
       - uses: actions/upload-artifact@v4
         with:
           name: videos

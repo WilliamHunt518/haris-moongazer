@@ -10,7 +10,11 @@ const VP={width:1280,height:720};
 // Every study ran on the interface before Moongazer, so its clips use the classic look (original plane icons and
 // styling). HARIS_STUDY_LOOK=modern records them in the Moongazer look instead.
 const LOOK=process.env.HARIS_STUDY_LOOK||'classic';
-async function scene(b,name,vp=VP,opts={}){return new LiveScene(b,name,Object.assign({viewport:vp,look:LOOK},opts)).init();}
+// Every clip shows the operator's pointer, so viewers can see each click
+async function scene(b,name,vp=VP,opts={}){return new LiveScene(b,name,Object.assign({viewport:vp,look:LOOK,cursor:true},opts)).init();}
+// Move the pointer to an element and click it
+async function clickEl(s,loc,sec=1.0){const bb=await loc.boundingBox({timeout:5000});if(!bb)throw new Error('no box');
+  await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,sec);await s.tap(()=>loc.click({timeout:3000}).catch(()=>{}));}
 const ep=async()=>(await state()).episode||{};
 const val=(s,js,arg)=>s.page.evaluate(js,arg);
 // The main map, with or without a Maps key
@@ -83,7 +87,8 @@ async function pfmRun(b,name,file,plan,{until=356}={}){
   await scroll();
   await s.recUntil(async()=>{const st=await state();if(!st.inProgress||st.time>=until)return true;
     const act=plan(st);
-    if(act){s.counts=s.counts||{};s.counts[act]=(s.counts[act]||0)+1;s.mark(act+s.counts[act]);await scroll();await s.page.click('#'+act+'_agent').catch(()=>{});}
+    if(act){s.counts=s.counts||{};s.counts[act]=(s.counts[act]||0)+1;await scroll();s.setSpeed(1);   // each click plays at real time
+      s.mark(act+s.counts[act]);await s.clickOn('#'+act+'_agent',0.9).catch(()=>{});await s.rec(0.8);s.setSpeed(4);}
     return false;},until+30);
   return s;
 }
@@ -103,24 +108,6 @@ const pfmWithout=b=>pfmRun(b,'pfm_without','PFM_SNV.json',withoutPrediction());
 
 
 // ---- AAMAS 2023 demo: progressive-resolution scouting ---------------------------------------------------------------
-// A scripted operator: when a drone has brought an unclassified target's image down to `level`, open its popup, watch
-// it sharpen for `watch` seconds, then classify it (correctly). Marks open<n> and decide<n>; the first are open/sharp.
-function scoutOperator(s,{level=5,watch=2.5,max=99}={}){let busy=null,n=0;
-  return async()=>{const st=await state();const res=(st.scouting&&st.scouting.results)||{};
-    if(busy){if(res[busy.id]){busy=null;return;}            // a drone got there first and closed it
-      if(Date.now()-busy.t>watch*1000){const real=(st.targets.find(t=>t.id===busy.id)||{}).real;
-        s.mark('decide'+n);await s.page.click(real?'#decide_casualty':'#decide_no_casualty',{timeout:800}).catch(()=>{});busy=null;
-        await val(s,GM=>{if(window.__home)eval(GM).panTo(window.__home);},GM);}
-      return;}
-    if(n>=max)return;
-    if(st.time<3)return;
-    const c=(st.targets||[]).filter(t=>t.visible&&!res[t.id]&&t.resolutionLevel<=level&&t.resolutionLevel>=2)
-      .sort((a,b)=>a.resolutionLevel-b.resolutionLevel)[0];
-    if(!c)return;
-    await s.page.evaluate(id=>{const mk=$('#map_canvas').gmap('get','markers')[id];if(mk)google.maps.event.trigger(mk,'click');},c.id);
-    await sleep(250);if(!(await s.page.$('#scout_popup_canvas')))return;
-    n++;busy={id:c.id,t:Date.now()};if(n===1){s.mark('open');setTimeout(()=>s.mark('sharp'),watch*600);}s.mark('open'+n);
-  };}
 async function scoutStart(s,simSpeed=1){
   await s.start('ScoutingDemo.json',{simSpeed});
   const st=await state();await fitTo(s,st.targets.map(ll),'center');await zoomBy(s,0,0,90);
@@ -129,10 +116,35 @@ async function scoutStart(s,simSpeed=1){
 async function scoutRun(s,op,until){await s.recUntil(async()=>{const st=await state();if(op)await op();
   return !st.inProgress||st.time>=until;},until+20);}
 async function aamasOverview(b){const s=await scene(b,'aamas_overview');await scoutStart(s,1);await scoutRun(s,null,45);return s;}
-async function aamasClassifyEarly(b){const s=await scene(b,'aamas_early');await scoutStart(s,1);
-  await scoutRun(s,scoutOperator(s,{level:5,watch:3.5,max:4}),40);return s;}
-async function aamasHumanVsAuto(b){const s=await scene(b,'aamas_hva');s.setSpeed(2);
-  await scoutStart(s,1);s.mark('human');await scoutRun(s,scoutOperator(s,{level:6,watch:1.5}),89.5);
+// A person scouting, with the pointer on screen: quiet stretches play at 2x; when a possible casualty is in view with
+// an image still coming in, it plays at 1x while the operator pans to it if needed, opens its blurry image, looks for
+// `look` seconds and decides early. Marks open/sharp (the first image) and open<n>/decide<n>.
+async function scoutUser(s,{secs=42,until=1e9,maxLevel=7,look=2.5,max=99}={}){const done=new Set();const t0=Date.now();
+  while(Date.now()-t0<secs*1000&&done.size<max){const st=await state();if(!st.inProgress||st.time>=until)break;
+    const res=(st.scouting&&st.scouting.results)||{};
+    const c=(st.targets||[]).filter(t=>t.visible&&!res[t.id]&&!done.has(t.id)&&t.resolutionLevel<=maxLevel&&t.resolutionLevel>=2)
+      .sort((a,b)=>a.resolutionLevel-b.resolutionLevel)[0];
+    if(!c){s.setSpeed(2);await s.rec(0.5);continue;}
+    s.setSpeed(1);
+    let p=await mapPx(s,...ll(c));if(!p){await s.rec(0.5);continue;}
+    const B=p.box,cx=(B.l+B.r)/2,cy=(B.t+B.b)/2;
+    if(p.x<B.l+70||p.x>B.r-70||p.y<B.t+70||p.y>B.b-70){ // off screen: pan towards it
+      const dx=Math.max(-380,Math.min(380,cx-p.x)),dy=Math.max(-250,Math.min(250,cy-p.y));
+      await s.dragMap(cx-dx/2,cy-dy/2,cx+dx/2,cy+dy/2,1.2);await s.rec(0.3);p=await mapPx(s,...ll(c));if(!p)continue;}
+    await s.glide(p.x,p.y-12,1.1);
+    await s.tap(()=>s.page.evaluate(id=>{const mk=$('#map_canvas').gmap('get','markers')[id];if(mk)google.maps.event.trigger(mk,'click');},c.id));
+    done.add(c.id);await s.rec(0.4);
+    if(!(await s.page.$('#scout_popup_canvas'))){continue;}
+    if(!s.marks.open){s.mark('open');}s.mark('open'+done.size);await s.rec(look*0.6);if(!s.marks.sharp)s.mark('sharp');await s.rec(look*0.4);
+    const real=(st.targets.find(t=>t.id===c.id)||{}).real;
+    // a drone may reach the target and close the popup first
+    await s.clickOn(real?'#decide_casualty':'#decide_no_casualty',0.9).catch(()=>{});s.mark('decide'+done.size);await s.rec(1.2);}
+  s.setSpeed(1);}
+async function aamasClassifyEarly(b){const s=await scene(b,'aamas_early');await scoutStart(s,1);await s.rec(1.5);
+  await scoutUser(s,{secs:50,maxLevel:5,look:3.5,max:4});await s.rec(1.5);return s;}
+async function aamasHumanVsAuto(b){const s=await scene(b,'aamas_hva');
+  await scoutStart(s,1);s.mark('human');await scoutUser(s,{secs:120,until:89.5,maxLevel:6,look:2});
+  s.setSpeed(2);await scoutRun(s,null,89.5);
   s.setSpeed(1);await s.rec(2.5);s.setSpeed(2);
   await scoutStart(s,1);s.mark('auto');await scoutRun(s,null,89.5);s.setSpeed(1);await s.rec(2.5);return s;}
 
@@ -143,33 +155,41 @@ async function aamasHumanVsAuto(b){const s=await scene(b,'aamas_hva');s.setSpeed
 const RES_AREAS=[[50.9246,-1.4075],[50.9322,-1.4128],[50.9334,-1.4044],[50.9245,-1.4122]];
 const box=(lat,lng,h=0.0016,w=0.0024)=>[lat+h,lng-w,lat+h,lng+w,lat-h,lng+w,lat-h,lng-w].join(',');
 async function resStart(s){
-  await s.start('ResolutionStudy_SimpleHigh.json',{simSpeed:4});
+  await s.start('ResolutionStudy_SimpleHigh.json',{simSpeed:1});
   const st=await state();await fitTo(s,st.targets.map(ll),'center');await zoomBy(s,0,0,40);
   await s.rec(1.0);
-  for(const [a,c] of RES_AREAS){await post('/tasks/region',{corners:box(a,c)});await s.rec(0.8);}
+  for(const [a,c] of RES_AREAS){await post('/tasks/region',{corners:box(a,c)});await s.rec(0.6);}
   s.mark('areas');
-  await s.page.click('text=Run Auto Allocation');await s.rec(1.2);
-  await s.page.click('text=Confirm Allocation');s.mark('allocated');await s.rec(1.0);
+  await s.clickOn('text=Run Auto Allocation');await s.rec(1.0);
+  await s.clickOn('text=Confirm Allocation');s.mark('allocated');await s.rec(1.0);
 }
+// Back on the map, pan to a target and point at it, so the drone sent to revisit it can be seen flying there
+async function showTarget(s,id){const st=await state();const t=(st.targets||[]).find(x=>x.id===id);if(!t)return;
+  await val(s,([GM,lat,lng])=>{eval(GM).panTo(new google.maps.LatLng(lat,lng));},[GM,...ll(t)]);await s.rec(1.2);
+  const p=await mapPx(s,...ll(t));if(p)await s.glide(p.x+28,p.y+28,0.9);}
 const scanBtn=(s,re)=>s.page.locator('#scans_list button, #scans_list div').filter({hasText:re});
-async function openScan(s,re){const b=scanBtn(s,re).last();const id=((await b.textContent())||'').replace(/\(.*$/,'').trim();await b.click();return id;}
+async function openScan(s,re){const b=scanBtn(s,re).last();const id=((await b.textContent())||'').replace(/\(.*$/,'').trim();await clickEl(s,b);return id;}
 async function classify(s,id){const st=await state();const t=(st.targets||[]).find(x=>x.id===id);
-  await s.page.click(t&&t.real?'#rev_real':'#rev_false');}
+  await s.clickOn(t&&t.real?'#rev_real':'#rev_false');}
+// Real time throughout, except the waits for scans, which play at 2x
+const nScans=async()=>Object.keys((await state()).storedImages||{}).length;
 async function resSearchClassify(b){const s=await scene(b,'res_search');await resStart(s);
-  await s.recUntil(async()=>Object.keys((await state()).storedImages||{}).length>=3,60);await s.rec(4);
-  await s.page.click('text=View Scans');await s.rec(1.2);
+  s.setSpeed(2);await s.recUntil(async()=>(await nScans())>=2,240);s.setSpeed(1);await s.rec(1.0);
+  await s.clickOn('text=View Scans');await s.rec(1.0);
   let id=await openScan(s,/\(low\)$/);await s.rec(2.8);s.mark('classify');await classify(s,id);await s.rec(1.5);
   id=await openScan(s,/\(low\)$/);await s.rec(2.5);await classify(s,id);await s.rec(1.5);
-  await s.page.click('text=Monitor');await s.rec(6);return s;}
-async function resHighRes(b){const s=await scene(b,'res_high');s.setSpeed(2);await resStart(s);
-  await s.recUntil(async()=>Object.keys((await state()).storedImages||{}).length>=2,60);
-  s.setSpeed(1);await s.page.click('text=View Scans');await s.rec(1.0);
+  await s.clickOn('text=Monitor');await s.rec(5);return s;}
+// The operator acts on the first scan that comes in: opens it, asks for a high-resolution revisit, then goes back to
+// the map to watch a drone fly there; when the sharper image arrives, opens it and classifies
+async function resHighRes(b){const s=await scene(b,'res_high');await resStart(s);
+  s.setSpeed(2);await s.recUntil(async()=>(await nScans())>=1,240);s.setSpeed(1);await s.rec(1.0);
+  await s.clickOn('text=View Scans');await s.rec(1.0);
   const id=await openScan(s,/\(low\)$/);s.mark('low');await s.rec(3.0);
-  s.mark('request');await s.page.click('#rev_deep');await s.rec(1.5);
-  await s.page.click('text=Monitor');s.setSpeed(2);
-  await s.recUntil(async()=>((await state()).deepScannedIds||[]).includes(id),60);
-  s.setSpeed(1);await s.rec(0.8);await s.page.click('text=View Scans');await s.rec(1.0);
-  await scanBtn(s,new RegExp('^\\s*'+id+'\\(high\\)')).first().click({timeout:8000});s.mark('highres');await s.rec(4.5);
+  s.mark('request');await s.clickOn('#rev_deep');await s.rec(1.2);
+  await s.clickOn('text=Monitor');await s.rec(0.5);await showTarget(s,id);s.mark('dispatch');await s.rec(6);
+  s.setSpeed(2);await s.recUntil(async()=>((await state()).deepScannedIds||[]).includes(id),240);
+  s.setSpeed(1);await s.rec(1.0);await s.clickOn('text=View Scans');await s.rec(1.0);
+  await clickEl(s,scanBtn(s,new RegExp('^\\s*'+id+'\\(high\\)')).first());s.mark('highres');await s.rec(4.5);
   await classify(s,id);await s.rec(2.0);return s;}
 
 
@@ -208,7 +228,7 @@ async function dtAnalyst(b){const s=await scene(b,'dt_analyst');s.setSpeed(3);aw
     await s.page.click(t&&t.real===false?'#rev_low':PRIO[i%3]).catch(()=>{});await s.rec(1.4);}
   await s.page.click('text=Monitor');await s.rec(4);return s;}
 async function dtGround(b){const s=await scene(b,'dt_ground');s.setSpeed(3);await dtStart(s,{fast:true});
-  const seen={};let n=0;s.setSpeed(2);
+  const seen={};let n=0;s.setSpeed(4);   // a long, quiet stretch: shown at 4x
   await s.recUntil(async()=>{const st=await state();if(!st.inProgress||st.time>=290)return true;
     for(const [tid,ref] of Object.entries(st.storedImages||{})){if(seen[tid])continue;seen[tid]=1;
       await post('/review/classify',{ref,priority:[3,2,1][n++%3]});if(n===1)s.mark('firstTriage');}
@@ -223,7 +243,7 @@ async function dtGround(b){const s=await scene(b,'dt_ground');s.setSpeed(3);awai
 async function setWorkload(s,v,crosses=false){
   const loaded=crosses?s.page.waitForEvent('load',{timeout:15000}).catch(()=>{}):null;
   await Promise.race([s.page.evaluate(v=>{const e=document.getElementById('workload_slider');e.value=v;$(e).trigger('change');},v),sleep(3000)]).catch(()=>{});
-  if(crosses){await loaded;console.log('reloaded');await sleep(2500);await s.overlay().catch(()=>{});await zoomBy(s,-1);}}
+  if(crosses){await loaded;console.log('reloaded');await sleep(2500);await s.overlay().catch(()=>{});s.shown=null;s.setSpeed(s.speed);await zoomBy(s,-1);}}
 async function adaptiveHeatmap(b){const s=await scene(b,'adaptive');
   await s.start('Demos/AdaptiveWorkload.json',{simSpeed:1});s.setSpeed(2);   // the heatmap is slow to capture
   await zoomBy(s,-1);
@@ -247,27 +267,9 @@ async function mapPx(s,lat,lng){return s.page.evaluate(([lat,lng,GM])=>{const m=
 const feature=(b,name)=>scene(b,name,VP,{look:'modern',cursor:true});
 // Scouting: the operator pans to a possible casualty, opens its image while it is still blurry, and decides early
 async function featureScoutUser(b){const s=await feature(b,'feature_scout_user');await scoutStart(s,1);await zoomBy(s,1);
-  await s.rec(2);const done=new Set();const t0=Date.now();
-  while(Date.now()-t0<42000){const st=await state();if(!st.inProgress)break;const res=(st.scouting&&st.scouting.results)||{};
-    const c=(st.targets||[]).filter(t=>t.visible&&!res[t.id]&&!done.has(t.id)&&t.resolutionLevel<=7&&t.resolutionLevel>=2)
-      .sort((a,b)=>a.resolutionLevel-b.resolutionLevel)[0];
-    if(!c){await s.rec(0.5);continue;}
-    let p=await mapPx(s,...ll(c));if(!p){await s.rec(0.5);continue;}
-    const B=p.box,cx=(B.l+B.r)/2,cy=(B.t+B.b)/2;
-    if(p.x<B.l+60||p.x>B.r-60||p.y<B.t+60||p.y>B.b-60){ // off screen: pan towards it
-      const dx=Math.max(-380,Math.min(380,cx-p.x)),dy=Math.max(-250,Math.min(250,cy-p.y));
-      await s.dragMap(cx-dx/2,cy-dy/2,cx+dx/2,cy+dy/2,0.9);p=await mapPx(s,...ll(c));if(!p)continue;}
-    await s.glide(p.x,p.y-12,0.6);
-    await s.tap(()=>s.page.evaluate(id=>{const mk=$('#map_canvas').gmap('get','markers')[id];if(mk)google.maps.event.trigger(mk,'click');},c.id));
-    done.add(c.id);await s.rec(0.4);
-    if(!(await s.page.$('#scout_popup_canvas'))){continue;}
-    s.mark('open'+done.size);await s.rec(2.2);
-    const real=(st.targets.find(t=>t.id===c.id)||{}).real;
-    // a drone may reach the target and close the popup first
-    await s.clickOn(real?'#decide_casualty':'#decide_no_casualty',0.6).catch(()=>{});s.mark('decide'+done.size);await s.rec(1.0);}
-  return s;}
+  await s.rec(2);await scoutUser(s,{secs:50});return s;}
 // Drone programmer: zoomed in on the swarm; the operator drops new waypoints as it runs and allocates them
-async function featureProgrammerTasks(b){const s=await feature(b,'feature_programmer');await s.start('ProggedNoCom.json',{simSpeed:2});
+async function featureProgrammerTasks(b){const s=await feature(b,'feature_programmer');await s.start('ProggedNoCom.json',{simSpeed:1});
   let st=await state();const pts=st.agents.map(ll);await fitTo(s,pts);await s.rec(2.5);
   const addWaypoints=async offs=>{await s.clickOn('text=Task Edit',0.6);await s.clickOn('#add_waypoint_task_mode',0.6);
     for(const [ox,oy] of offs){const m=await mapPx(s,...pts[0]);const B=m.box,x=(B.l+B.r)/2+ox,y=(B.t+B.b)/2+oy;

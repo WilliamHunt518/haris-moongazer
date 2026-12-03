@@ -9,6 +9,9 @@ const {Scene,sleep,post:directPost,BASE,FPS}=require('./scene');
 const GATEWAY=!!process.env.HARIS_GATEWAY;let REQ=null;
 // HARIS_MAX_SPEED caps how fast the finished video runs: simulation speed times any speed-up of the recording.
 const MAX_SPEED=Number(process.env.HARIS_MAX_SPEED)||Infinity;
+// HARIS_REAL_TIME=1 runs every simulation at 1x; a clip that asked for a faster simulation is sped up in the edit
+// instead, with an on-screen speed label, and its waits are lengthened to match.
+const REAL_TIME=process.env.HARIS_REAL_TIME==='1';
 async function post(p,data={}){if(GATEWAY&&REQ){const r=await REQ.post(BASE+p,{form:data});return {ok:r.ok(),status:r.status()};}return directPost(p,data);}
 const fs=require('fs');const path=require('path');const {execFileSync}=require('child_process');
 
@@ -24,6 +27,7 @@ class LiveScene extends Scene{
     return this;}
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
   async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){
+    this.slow=1;if(REAL_TIME&&simSpeed>1){this.slow=simSpeed;simSpeed=1;}
     if(simSpeed)simSpeed=Math.min(simSpeed,MAX_SPEED);this.sim=simSpeed||1;
     // On the hosted demo, reuse the seat from an earlier clip; if that session has ended, take a new seat with /play
     let reuse=GATEWAY&&!!this.opts.storageState;
@@ -45,27 +49,28 @@ class LiveScene extends Scene{
     if(!page){const j=GATEWAY&&REQ?await (await REQ.get(BASE+'/mode/page')).json():await (await fetch(BASE+'/mode/page')).json();page=j.page||'sandbox.html';}
     await this.page.goto(BASE+'/'+page);await sleep(2500);}
     if(before)await before(this);
-    await this.overlay();
+    await this.overlay();this.shown=null;if(this.slow>1)this.setSpeed(Math.max(this.speed,Math.min(this.slow,2)));else this.setSpeed(this.speed);
     if(startButton){await this.page.click('text=Start Scenario',{timeout:8000}).catch(()=>post('/mode/scenario/start'));}
     await sleep(800);this.started=true;
   }
   // Move the drawn cursor (and the mouse) to x,y over `sec` seconds of recording
-  async glide(x,y,sec=0.7){const x0=this.cx<0?x+160:this.cx,y0=this.cy<0?y+120:this.cy;
+  async glide(x,y,sec=1.0){const x0=this.cx<0?x+160:this.cx,y0=this.cy<0?y+120:this.cy;
     await this.rec(sec,async t=>{const k=Math.min(1,t/sec),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;await this.cursor(x0+(x-x0)*e,y0+(y-y0)*e);});
     await this.cursor(x,y);}
   // Show a press at the cursor; fn performs the click itself (a real click, or a scripted one)
-  async tap(fn){await this.cursor(this.cx,this.cy,true);await this.rec(0.12);if(fn)await fn();else await this.page.mouse.click(this.cx,this.cy);
-    await this.rec(0.15);await this.cursor(this.cx,this.cy,false);}
+  async tap(fn){await this.rec(0.25);await this.cursor(this.cx,this.cy,true);await this.rec(0.25);if(fn)await fn();else await this.page.mouse.click(this.cx,this.cy);
+    await this.rec(0.35);await this.cursor(this.cx,this.cy,false);}
   // The visible match only: some controls (the scout popup's buttons) also exist as hidden templates
-  async clickOn(sel,sec=0.7){const v=sel+' >> visible=true';const bb=await this.page.locator(v).first().boundingBox({timeout:3000});if(!bb)throw new Error('no box '+sel);const x=bb.x+bb.width/2,y=bb.y+bb.height/2;await this.glide(x,y,sec);await this.tap(()=>this.page.click(v,{timeout:3000}).catch(()=>{}));}
+  async clickOn(sel,sec=1.0){const v=sel+' >> visible=true';const bb=await this.page.locator(v).first().boundingBox({timeout:3000});if(!bb)throw new Error('no box '+sel);const x=bb.x+bb.width/2,y=bb.y+bb.height/2;await this.glide(x,y,sec);await this.tap(()=>this.page.click(v,{timeout:3000}).catch(()=>{}));}
   // Drag the map from x1,y1 to x2,y2 over `sec` seconds, as a person panning
   async dragMap(x1,y1,x2,y2,sec=1.0){await this.glide(x1,y1,0.5);await this.page.mouse.down();await this.cursor(x1,y1,true);
     await this.rec(sec,async t=>{const k=Math.min(1,t/sec),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;const x=x1+(x2-x1)*e,y=y1+(y2-y1)*e;
       await this.page.mouse.move(x,y);await this.cursor(x,y,true);});
     await this.page.mouse.up();await this.cursor(x2,y2,false);await this.rec(0.2);}
   async close(){if(GATEWAY)await this.ctx.storageState({path:SEAT_FILE}).catch(()=>{});await super.close();}
-  async timing(speed){speed=Math.min(speed,MAX_SPEED);this.sim=speed;await post('/mode/timing',{speed});}
-  setSpeed(x){this.speed=Math.max(1,Math.min(x,MAX_SPEED/(this.sim||1)));}
+  async timing(speed){if(REAL_TIME){this.setSpeed(speed);return;}speed=Math.min(speed,MAX_SPEED);this.sim=speed;await post('/mode/timing',{speed});}
+  setSpeed(x){this.speed=Math.max(1,Math.min(x,MAX_SPEED/(this.sim||1)));const v=this.speed*(this.sim||1);
+    if(this.page&&v!==this.shown){this.shown=v;this.page.evaluate(v=>window.__mgSpeed&&window.__mgSpeed(v),v).catch(()=>{});}}
   mark(name){this.marks[name]=this.outTime();}
   outTime(){let t=0;for(let i=1;i<this.times.length;i++)t+=(this.times[i]-this.times[i-1])/1000/this.speeds[i];return t;}
   async frame(){
@@ -83,7 +88,7 @@ class LiveScene extends Scene{
     while(Date.now()-t0<sec*1000){if(fn)await fn((Date.now()-t0)/1000);await this.frame();
       next+=1000/FPS;const w=next-Date.now();if(w>0)await sleep(w);else next=Date.now();}}
   // Record until cond() is true (checked about every frame) or `max` seconds pass.
-  async recUntil(cond,max=60){const t0=Date.now();while(Date.now()-t0<max*1000){if(await cond())return true;await this.rec(0.25);}return false;}
+  async recUntil(cond,max=60){max*=this.slow||1;const t0=Date.now();while(Date.now()-t0<max*1000){if(await cond())return true;await this.rec(0.25);}return false;}
   // Encode to H.264 1080p30, each frame shown for its real duration divided by its segment's speed-up.
   encode(out){
     const list=path.join(this.dir,'list.txt');let s='';

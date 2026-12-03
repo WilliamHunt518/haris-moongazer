@@ -8,8 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export HARIS_STUDY_OUT=${HARIS_STUDY_OUT:-$PWD/out/studies}
-# Viewers need time to take things in: the finished clips run at most 2x real time unless HARIS_MAX_SPEED says otherwise
-export HARIS_MAX_SPEED=${HARIS_MAX_SPEED:-2}
+# Every simulation runs at 1x and the operator's actions play at real time; quiet stretches are sped up (at most 4x,
+# unless HARIS_MAX_SPEED says otherwise) with the speed shown on screen
+export HARIS_MAX_SPEED=${HARIS_MAX_SPEED:-4} HARIS_REAL_TIME=1
 # HARIS_LIVE_URL records on the hosted demo through its gateway (its map has a key), one player seat at a time
 if [[ -n "${HARIS_LIVE_URL:-}" ]]; then export HARIS_URL=$HARIS_LIVE_URL HARIS_GATEWAY=1; fi
 DST=${1:-$PWD/out/study-videos}; shift || true
