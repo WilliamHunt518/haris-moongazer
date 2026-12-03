@@ -529,9 +529,14 @@ public class Simulator {
             scoreLogCounter = 0;
         }
         if (modelCaller.getAutoRunFrequency() != 0 && state.getTime() > modelCaller.getNextAutoRun()) {
-            LOGGER.info(String.format("%s; AUTRN; Autorun of model;", state.getTime()));
-            updateMissionModel();
-            modelCaller.setNextAutoRun(state.getTime() + modelCaller.getAutoRunFrequency());
+            if (modelCaller.isRunning()) {
+                // Let the runs in progress finish rather than cancelling them; try again in a second
+                LOGGER.info(String.format("%s; AUTWT; Autorun waiting for the previous model run;", state.getTime()));
+            } else {
+                LOGGER.info(String.format("%s; AUTRN; Autorun of model;", state.getTime()));
+                updateMissionModel();
+                modelCaller.setNextAutoRun(state.getTime() + modelCaller.getAutoRunFrequency());
+            }
         }
     }
 

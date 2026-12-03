@@ -347,6 +347,19 @@ public class ModelCaller {
         return startTime + (timeToComplete / 10.0) / LEGACY_SIM_SECONDS_PER_SECOND;
     }
 
+    /**
+     * True while any of the current, one-over or one-under models is still running. The autorun waits for these to
+     * finish instead of cancelling them: on a slow machine (the shared-CPU online demo) a run can take longer than the
+     * autorun interval, and restarting it every interval meant no estimate ever arrived.
+     */
+    public boolean isRunning() {
+        return isAlive(currentThread) || isAlive(underThread) || isAlive(overThread);
+    }
+
+    private static boolean isAlive(Thread t) {
+        return t != null && t.isAlive();
+    }
+
     public void setStyle(String modelStyle) {
         style = modelStyle;
     }
