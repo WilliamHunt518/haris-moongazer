@@ -12,7 +12,7 @@ Every field except `gameId`, `gameDescription` and `gameCentre` is optional. The
 - [Allocation and autonomy](#allocation-and-autonomy)
 - [Interface options](#interface-options)
 - [Uncertainty, noise and communication](#uncertainty-noise-and-communication)
-- [Predictive fleet management](#predictive-fleet-management)
+- [Predictive formal modelling](#predictive-formal-modelling)
 - [Dynamic tasks and abstraction](#dynamic-tasks-and-abstraction)
 - [Session flow and logging](#session-flow-and-logging)
 - [Fields that are no longer read](#fields-that-are-no-longer-read)
@@ -44,7 +44,7 @@ Every field except `gameId`, `gameDescription` and `gameCentre` is optional. The
 }
 ```
 
-The scenarios in `server/web/scenarios/` are working examples. `AllUITest.json` turns on every lens, `usecase.json` uses scan review and ground vehicles, `ProggedNoCom.json` uses programmed agents and a hub, and the `PFM_*.json` files are the predictive fleet management conditions.
+The scenarios in `server/web/scenarios/` are working examples. `AllUITest.json` turns on every lens, `usecase.json` uses scan review and ground vehicles, `ProggedNoCom.json` uses programmed agents and a hub, and the `PFM_*.json` files are the predictive formal modelling conditions.
 
 ## Mission
 
@@ -182,7 +182,7 @@ PFM missions also always get the mission cost panel and the add and remove drone
 | `varianceParameters` | object | none | Fixed differences between agents, drawn once per agent from [−value, value]: `speedPerAgent`, `batteryPerAgent`. |
 | `noiseParameters` | object | none | Random noise drawn every step from [−value, value]: `speedPerSecond`, `batteryPerStep`, `locationNoise`. |
 
-## Predictive fleet management
+## Predictive formal modelling
 
 A `verificationParameters` block turns a scenario into a PFM delivery mission. PFM missions run in monitor mode only, and use the study's original movement and battery model unless `legacyStudyPhysics` is set to `false`.
 
@@ -208,7 +208,7 @@ A `verificationParameters` block turns a scenario into a PFM delivery mission. P
 | `modelStyle` (top level) | string | `parallel` runs three models together: the current swarm, one drone fewer and one drone more, which is what the add and remove buttons show. `series` runs them one after another. |
 | `legacyStudyPhysics` (top level) | boolean | Default `true` for PFM missions: use the movement speed and battery drain of the original study, so results stay comparable. |
 
-Live estimates need PRISM. See [Getting started](getting-started.md#prism-for-predictive-fleet-management).
+Live estimates need PRISM. See [Getting started](getting-started.md#prism-for-predictive-formal-modelling).
 
 ## Progressive-resolution scouting
 

@@ -1,7 +1,7 @@
 {
   "gameId": "SFV",
   "simSpeed": 1.0,
-  "gameDescription": "Predictive fleet management, full verification: completion-time estimates come from PRISM, re-run automatically every 30 s.",
+  "gameDescription": "Predictive formal modelling, full verification: completion-time estimates come from PRISM, re-run automatically every 30 s.",
   "uIOptions": [
     {
       "name": "verification",

@@ -13,7 +13,7 @@ const SCENES={
   pfm:async b=>{const s=await replay(b,'long_pfm','pfm-live-prism',{speed:4,seek:20});
     await s.fit({top:20,left:20,bottom:150,right:20});
     if(PREVIEW)return s;
-    await C(s,'Predictive fleet management','While the mission runs, the PRISM model checker estimates when it will finish');
+    await C(s,'Predictive formal modelling','While the mission runs, the PRISM model checker estimates when it will finish');
     await s.hold(1);await s.moveTo(1075,200,1.2);await s.hold(3.5);
     await s.uncaption();
         await C(s,'What if you add or remove a drone?','The buttons show the predicted change in finish time and cost before you press them');

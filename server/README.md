@@ -10,7 +10,7 @@ export HARIS_MAPS_KEY=<your-key>     # or set maps.key in config.properties (cop
 docker compose up --build            # in a container
 ```
 
-For PRISM (live predictions in predictive fleet management), set `PRISM_HOME` to a PRISM 4.8 folder before `./gradlew run`.
+For PRISM (live predictions in predictive formal modelling), set `PRISM_HOME` to a PRISM 4.8 folder before `./gradlew run`.
 
 | Path | Contents |
 |---|---|

@@ -9,7 +9,7 @@ HARIS has two front doors: the **launch page** of a running server, with a tile 
 
 ## The showcase tiles
 
-### Predictive fleet management
+### Predictive formal modelling
 
 *Runtime formal modelling with PRISM.* A delivery mission with live estimates of when it will finish. While the mission runs, HARIS builds models of the current state and checks them with the PRISM probabilistic model checker, in parallel for the swarm as it is, one drone fewer and one drone more. The estimate is coloured against the deadline, and the Add and Remove buttons show how finish time and mission cost would change before you press them.
 
@@ -20,7 +20,7 @@ HARIS has two front doors: the **launch page** of a running server, with a tile 
 | No prediction | `PFM_SNV.json` | No estimate panel |
 | Tutorial | `PFM_Tutorial.json` | Practice mission |
 
-The three study conditions differ only in their prediction settings. Live estimates need PRISM 4.8 ([setup](getting-started.md#prism-for-predictive-fleet-management)). From: Abioye, Hunt, Gu et al., ACM THRI 2025; Abioye et al., HRI Companion 2024; building on Gu, Hunt et al., RO-MAN 2023.
+The three study conditions differ only in their prediction settings. Live estimates need PRISM 4.8 ([setup](getting-started.md#prism-for-predictive-formal-modelling)). From: Abioye, Hunt, Gu et al., ACM THRI 2025; Abioye et al., HRI Companion 2024; building on Gu, Hunt et al., RO-MAN 2023.
 
 ### Operator lenses
 

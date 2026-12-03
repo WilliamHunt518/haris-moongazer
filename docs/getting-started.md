@@ -5,7 +5,7 @@ This guide takes you from a fresh clone to a running simulator, then covers the 
 - [Requirements](#requirements)
 - [Run it](#run-it)
 - [The Google Maps key](#the-google-maps-key)
-- [PRISM, for predictive fleet management](#prism-for-predictive-fleet-management)
+- [PRISM, for predictive formal modelling](#prism-for-predictive-formal-modelling)
 - [Docker](#docker)
 - [Using the interface](#using-the-interface)
 - [Running a user study](#running-a-user-study)
@@ -18,7 +18,7 @@ This guide takes you from a fresh clone to a running simulator, then covers the 
 | **Java** | A JDK, 17 or newer, to start Gradle. The build itself uses Java 21, which Gradle downloads automatically if you don't have it. |
 | **Google Maps key** | A Maps JavaScript API key of your own. See [The Google Maps key](#the-google-maps-key). |
 | **Browser** | A current Chrome, Firefox or Edge. |
-| **PRISM 4.8** | Optional. Only needed for live predictions in predictive fleet management. |
+| **PRISM 4.8** | Optional. Only needed for live predictions in predictive formal modelling. |
 | **Docker** | Optional, as an alternative to installing Java. |
 
 HARIS runs on Windows, macOS and Linux.
@@ -70,9 +70,9 @@ To use the file, copy `server/config.example.properties` to `server/config.prope
 
 HTML pages contain the placeholder `%HARIS_MAPS_KEY%`, which the server replaces as it serves each page. The key is never logged, never written to disk by HARIS, and must never be committed: CI fails the build if anything that looks like a Google API key appears in a tracked file.
 
-## PRISM, for predictive fleet management
+## PRISM, for predictive formal modelling
 
-The live condition of predictive fleet management (`PFM_SFV.json`) builds probabilistic models of the mission while it runs and checks them with the [PRISM model checker](https://www.prismmodelchecker.org/). Everything else, including the placebo and no-prediction PFM conditions, runs without PRISM.
+The live condition of predictive formal modelling (`PFM_SFV.json`) builds probabilistic models of the mission while it runs and checks them with the [PRISM model checker](https://www.prismmodelchecker.org/). Everything else, including the placebo and no-prediction PFM conditions, runs without PRISM.
 
 1. Download and install **PRISM 4.8** for your platform from the PRISM website. On Linux and macOS, run PRISM's own `install.sh` in its folder.
 2. Tell HARIS where it is. Either set `PRISM_HOME` before `./gradlew run` (Gradle passes it on as `-Dprism.home`):
