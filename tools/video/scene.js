@@ -18,7 +18,7 @@ class Scene{
     fs.rmSync(this.dir,{recursive:true,force:true});fs.mkdirSync(this.dir,{recursive:true});this.cx=-50;this.cy=-50;}
   async init(){
     const vp=this.vp=this.opts.viewport||{width:1280,height:720};
-    this.ctx=await this.b.newContext({viewport:vp,deviceScaleFactor:1920/vp.width});
+    this.ctx=await this.b.newContext(Object.assign({viewport:vp,deviceScaleFactor:1920/vp.width},this.opts.storageState?{storageState:this.opts.storageState}:{}));
     // The app draws a plain grid itself when the server has no Maps key (web/theme/basemap.js); FORCE_GRID=1 forces the
     // grid even with a key.
     if(this.opts.forceGrid||process.env.FORCE_GRID) await this.ctx.addInitScript({content:BASEMAP});

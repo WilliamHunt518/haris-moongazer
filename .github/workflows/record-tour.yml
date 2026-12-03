@@ -4,7 +4,7 @@ name: Record videos
 # what lands in site/media/ and site/img/ back to the branch it ran on. Run it from the Actions tab on a branch:
 #   make.sh                the Moongazer look: the site's overview, feature tour, feature clips and launch screenshot
 #   make_tour_classic.sh   the feature tour in the classic look (site/media/tour_classic.mp4)
-#   make_lens_clips.sh     only the operator-lens clips (site/media/lenses.mp4, lens_*.mp4)
+#   make_lens_clips.sh     20 s operator-lens loops, one per setting (site/media/lensloop_*.mp4)
 #   make_resolution_clip.sh  the Variable Information Quality clip (site/media/resolution.mp4), recorded live on the
 #                          hosted demo, so it takes one player seat for about a minute
 #   make_feature_clips.sh  operator-at-work clips for the site (scout_live, prog_live, resolution), live on the hosted

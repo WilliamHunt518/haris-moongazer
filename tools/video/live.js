@@ -12,8 +12,11 @@ const MAX_SPEED=Number(process.env.HARIS_MAX_SPEED)||Infinity;
 async function post(p,data={}){if(GATEWAY&&REQ){const r=await REQ.post(BASE+p,{form:data});return {ok:r.ok(),status:r.status()};}return directPost(p,data);}
 const fs=require('fs');const path=require('path');const {execFileSync}=require('child_process');
 
+// On the hosted demo each new browser would take another player seat (held until it times out), so every clip
+// reuses the first one's cookie: one seat for the whole run.
+const SEAT_FILE=path.join(require('os').tmpdir(),'haris-gateway-seat.json');
 class LiveScene extends Scene{
-  constructor(b,name,opts={}){super(b,name,Object.assign({clock:false},opts));this.times=[];this.speeds=[];this.marks={};this.speed=1;this.t0=null;}
+  constructor(b,name,opts={}){super(b,name,Object.assign({clock:false},GATEWAY&&fs.existsSync(SEAT_FILE)?{storageState:SEAT_FILE}:{},opts));this.times=[];this.speeds=[];this.marks={};this.speed=1;this.t0=null;}
   async init(){await super.init();this.page.on('dialog',d=>d.dismiss().catch(()=>{}));
     if(GATEWAY){REQ=this.ctx.request;await this.ctx.addInitScript({content:'window.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#mg-demo-banner{display:none!important}";document.head.appendChild(s);});'});}
     // The drawn cursor is hidden unless opts.cursor (then the clip shows where the operator points)
@@ -22,7 +25,11 @@ class LiveScene extends Scene{
   // Load a scenario on the server, open its page and start it. simSpeed: server speed (0.25 to 8).
   async start(file,{simSpeed=null,page=null,startButton=true,before=null}={}){
     if(simSpeed)simSpeed=Math.min(simSpeed,MAX_SPEED);this.sim=simSpeed||1;
-    if(GATEWAY){ // the hosted machine may be asleep: allow it time to wake
+    // On the hosted demo, reuse the seat from an earlier clip; if that session has ended, take a new seat with /play
+    let reuse=GATEWAY&&!!this.opts.storageState;
+    if(reuse){await post('/reset').catch(()=>{});await sleep(300);
+      const r=await post('/mode/scenario',{'file-name':file}).catch(()=>({ok:false}));if(!r.ok)reuse=false;}
+    if(GATEWAY&&!reuse){ // a new seat; the hosted machine may be asleep: allow it time to wake
       const u=BASE+'/play?scenario='+encodeURIComponent(file);
       await this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}).catch(()=>this.page.goto(u,{waitUntil:'domcontentloaded',timeout:120000}));
       // /play may pass through a waking or loading page before the interface: wait for the map itself
@@ -31,10 +38,10 @@ class LiveScene extends Scene{
       await this.page.waitForLoadState('load',{timeout:60000}).catch(()=>{});await sleep(3000);
       if(simSpeed)await post('/mode/timing',{speed:simSpeed});}
     else{
-    await post('/reset');await sleep(300);
-    const r=await post('/mode/scenario',{'file-name':file});if(!r.ok)throw new Error('cannot load '+file);
+    if(!reuse){await post('/reset');await sleep(300);
+      const r=await post('/mode/scenario',{'file-name':file});if(!r.ok)throw new Error('cannot load '+file);}
     if(simSpeed)await post('/mode/timing',{speed:simSpeed});
-    if(!page){const j=await (await fetch(BASE+'/mode/page')).json();page=j.page||'sandbox.html';}
+    if(!page){const j=GATEWAY&&REQ?await (await REQ.get(BASE+'/mode/page')).json():await (await fetch(BASE+'/mode/page')).json();page=j.page||'sandbox.html';}
     await this.page.goto(BASE+'/'+page);await sleep(2500);}
     if(before)await before(this);
     await this.overlay();
@@ -55,6 +62,7 @@ class LiveScene extends Scene{
     await this.rec(sec,async t=>{const k=Math.min(1,t/sec),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;const x=x1+(x2-x1)*e,y=y1+(y2-y1)*e;
       await this.page.mouse.move(x,y);await this.cursor(x,y,true);});
     await this.page.mouse.up();await this.cursor(x2,y2,false);await this.rec(0.2);}
+  async close(){if(GATEWAY)await this.ctx.storageState({path:SEAT_FILE}).catch(()=>{});await super.close();}
   async timing(speed){speed=Math.min(speed,MAX_SPEED);this.sim=speed;await post('/mode/timing',{speed});}
   setSpeed(x){this.speed=Math.max(1,Math.min(x,MAX_SPEED/(this.sim||1)));}
   mark(name){this.marks[name]=this.outTime();}
