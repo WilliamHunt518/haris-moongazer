@@ -244,15 +244,15 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
       <div class="media">
-        <div class="seg" role="group" aria-label="Lens" data-switch="lens">
-          <button aria-pressed="false" data-src="img/lens_base.webp">None</button>
-          <button aria-pressed="true" data-src="img/lens_uncertainty.webp">Uncertainty</button>
-          <button aria-pressed="false" data-src="img/lens_commsrange.webp">Comms range</button>
+        <div class="seg" role="group" aria-label="Lens" data-switch="lens" data-sync>
+          <button aria-pressed="false" data-src="media/lensloop_none.mp4">None</button>
+          <button aria-pressed="true" data-src="media/lensloop_uncertainty.mp4">Uncertainty</button>
+          <button aria-pressed="false" data-src="media/lensloop_commsrange.mp4">Comms range</button>
           <button aria-pressed="false" data-src="img/lens_prediction.webp">Path prediction</button>
-          <button aria-pressed="false" data-src="img/lens_explored.webp">Explored</button>
-          <button aria-pressed="false" data-src="img/lens_hazard.webp">Hazards</button>
+          <button aria-pressed="false" data-src="media/lensloop_explored.mp4">Explored</button>
+          <button aria-pressed="false" data-src="media/lensloop_hazard.mp4">Hazards</button>
         </div>
-        <figure class="stage"><img id="lens" src="img/lens_uncertainty.webp" width="1100" height="935" alt="Map of the swarm with the selected lens applied"></figure>
+        <figure class="stage"><video id="lens" src="media/lensloop_uncertainty.mp4" poster="media/lensloop_uncertainty.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="The same recorded run with the selected lens on the map"></video><img id="lens-img" hidden width="1100" height="935" alt="Map of the swarm with predicted paths drawn"></figure>
       </div>
     </article>
 
@@ -277,13 +277,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-aamas-demo/">Read the paper</a>
       </div>
       <div class="media">
-        <div class="seg" role="group" aria-label="View" data-switch="scout">
-          <button aria-pressed="true" data-src="media/scout.mp4">Recorded run</button>
-          <button aria-pressed="false" data-src="img/lv9.webp">Image at 450 m</button>
-          <button aria-pressed="false" data-src="img/lv5.webp">At 250 m</button>
-          <button aria-pressed="false" data-src="img/lv0.webp">Under 50 m</button>
-        </div>
-        <figure class="stage"><video id="scout" src="media/scout.mp4" poster="media/scout.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Drones fly to reported casualties while the operator classifies sharpening images"></video><img id="scout-img" hidden width="900" height="675" alt="Aerial image of a possible casualty at the selected distance"></figure>
+        <figure class="stage"><video id="scout" src="media/scout_live.mp4" poster="media/scout_live.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="The operator opens blurry casualty images and classifies them early as the drones close in"></video></figure>
       </div>
     </article>
 
@@ -295,7 +289,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-visualisation-quality/">Read the paper</a>
       </div>
       <div class="media">
-        <figure class="stage"><img src="img/resolution.webp" width="960" height="600" loading="lazy" alt="Resolution study: drones searching Southampton Common, with the scans window listing compressed images"></figure>
+        <figure class="stage"><video id="res" src="media/resolution.mp4" poster="media/resolution.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="A drone finds a target, the operator opens its compressed image, requests a high-resolution one, then classifies it"></video></figure>
       </div>
     </article>
 
@@ -308,10 +302,11 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
       <div class="media">
         <div class="seg" role="group" aria-label="Communication" data-switch="prog">
-          <button aria-pressed="true" data-src="media/prog_c.mp4">Limited range</button>
+          <button aria-pressed="true" data-src="media/prog_live.mp4">Close up</button>
+          <button aria-pressed="false" data-src="media/prog_c.mp4">Limited range</button>
           <button aria-pressed="false" data-src="media/prog_u.mp4">Unlimited range</button>
         </div>
-        <figure class="stage"><video id="prog" src="media/prog_c.mp4" poster="media/prog_c.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Programmed agents spreading from a hub under communication limits"></video></figure>
+        <figure class="stage"><video id="prog" src="media/prog_live.mp4" poster="media/prog_live.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Programmed drones, close up, as the operator adds waypoints"></video></figure>
       </div>
     </article>
 
@@ -434,7 +429,7 @@ document.querySelectorAll('[data-switch]').forEach(group=>{
     group.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));
     const src=b.dataset.src;
     if(vid.tagName==='IMG'){vid.src=src;return;}
-    if(/\.mp4$/.test(src)){if(still)still.hidden=true;vid.hidden=false;vid.poster=src.replace(/\.mp4$/,'.webp');vid.src=src;vid.play().catch(()=>{});}
+    if(/\.mp4$/.test(src)){const t=group.hasAttribute('data-sync')?vid.currentTime:0;if(still)still.hidden=true;vid.hidden=false;vid.poster=src.replace(/\.mp4$/,'.webp');vid.src=src;if(t)vid.addEventListener('loadedmetadata',()=>{vid.currentTime=t;},{once:true});vid.play().catch(()=>{});}
     else if(still){vid.pause();vid.hidden=true;still.src=src;still.hidden=false;}
   }));
 });
