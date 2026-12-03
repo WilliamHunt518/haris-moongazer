@@ -29,7 +29,19 @@ async function lensClip(b,only){const s=await replay(b,'clip_lens_'+(only||'all'
   else{for(const n of ['uncertainty','hazard']){await setLens(s,n,true);await s.hold(3.2);await setLens(s,n,false);}
     await s.hold(2.5);s.encode(OUT+'/lenses_raw.mp4');}
   await s.close();}
+// Lens loops: the same 20 s of the same recorded run, at the same zoom, once per lens setting (none, or one lens on),
+// so a page can switch between them and only the lens changes. Written as lensloop_<setting>_raw.mp4.
+const LOOP={seek:14,secs:20,speed:1};
+async function lensLoop(b,only){const s=await replay(b,'lensloop_'+only,'lenses',{speed:LOOP.speed,seek:LOOP.seek});
+  await s.fit({top:20,left:300,bottom:120,right:20},0,[0,.18],['agents']);
+  // In a replay the recorded state decides which overlays are drawn (its uiOptions, [on, operator may toggle]), so set
+  // them there: every frame shares that object
+  await s.page.evaluate(only=>{const u=MGReplay.full[0].uiOptions;const on=k=>[only===k,true];
+    u.uncertainties=on('uncertainty');u.ranges=on('commsrange');u.explored=on('explored');u.hazard=on('hazard');},only);
+  await setLens(s,'prediction',only==='prediction');
+  await s.page.evaluate(([t,sp])=>{MGReplay.playT=t;MGReplay.speed=sp;},[LOOP.seek,LOOP.speed]);await s.settle(400);
+  await s.hold(LOOP.secs);s.encode(OUT+'/lensloop_'+only+'_raw.mp4');await s.close();}
 async function launch(b){const s=await new Scene(b,'launchstill',{viewport:{width:1200,height:800}}).init();await s.goto('');await s.page.screenshot({path:OUT+'/launch.png'});await s.close();}
 (async()=>{const b=await browser();for(const n of process.argv.slice(2)){
-  if(n==='launch')await launch(b);else if(n==='lenses')await lensClip(b);else if(n.startsWith('lens_'))await lensClip(b,n.slice(5));else await clip(b,n);console.log('done',n);}
+  if(n==='launch')await launch(b);else if(n.startsWith('lensloop_'))await lensLoop(b,n.slice(9));else if(n==='lenses')await lensClip(b);else if(n.startsWith('lens_'))await lensClip(b,n.slice(5));else await clip(b,n);console.log('done',n);}
  await b.close();})().catch(e=>{console.error(e);process.exit(1)});
