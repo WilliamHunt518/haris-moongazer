@@ -1,6 +1,6 @@
 {
   "gameId": "Operator lenses",
-  "gameDescription": "All UI features, without flocking, for the operator-lens recordings: the drones spread out to the tasks they are given",
+  "gameDescription": "All UI features, for the operator-lens recordings: large search areas over fires, a patrol and a waypoint, with idle drones flocking",
   "uIOptions": [
     {
       "name": "monitor",
@@ -53,7 +53,7 @@
       "toggleable": true
     }
   ],
-  "flockingEnabled": false,
+  "flockingEnabled": true,
   "loggingById": true,
   "gameCentre": {
     "lat": 50.929378522204615,
@@ -121,9 +121,28 @@
   ],
   "hazards": [
     {
-      "lat": 50.93229829426595,
-      "lng": -1.4090726010153958,
-      "type": 0
+      "lat": 50.93059124229085,
+      "lng": -1.4107940316843814,
+      "type": 0,
+      "size": 70
+    },
+    {
+      "lat": 50.93086073564335,
+      "lng": -1.4052355088340756,
+      "type": 0,
+      "size": 60
+    },
+    {
+      "lat": 50.92785139320713,
+      "lng": -1.4060906661956611,
+      "type": 0,
+      "size": 75
+    },
+    {
+      "lat": 50.928031055442126,
+      "lng": -1.4107227685709158,
+      "type": 1,
+      "size": 55
     }
   ],
   "targets": [

@@ -15,7 +15,9 @@ web(){ [[ -f "$HARIS_STUDY_OUT/$1.mp4" ]] || { echo "no $1"; return 0; }
   ffmpeg -loglevel error -y -i "$HARIS_STUDY_OUT/$1.mp4" -vf scale=1280:-2 -an -c:v libx264 -preset slow -crf 28 -pix_fmt yuv420p -movflags +faststart $M/$2.mp4
   ffmpeg -loglevel error -y -ss "$3" -i $M/$2.mp4 -frames:v 1 -c:v libwebp -quality 78 $M/$2.webp; }
 mark(){ [[ -f "$HARIS_STUDY_OUT/$1.marks.json" ]] || { echo 1; return; }; python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['marks'].get(sys.argv[2],1))" "$HARIS_STUDY_OUT/$1.marks.json" "$2"; }
-for c in feature-scout-user feature-programmer-tasks; do
+# Arguments name the clips to record (default: both); the others keep their current files
+CLIPS=("$@"); [ ${#CLIPS[@]} -eq 0 ] && CLIPS=(feature-scout-user feature-programmer-tasks)
+for c in "${CLIPS[@]}"; do
   for try in 1 2; do node studies.js $c && break; echo "retry $c"; sleep 20; done || true
 done
 web feature-scout-user scout_live "$(mark feature-scout-user open1)"

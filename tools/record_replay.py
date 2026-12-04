@@ -16,8 +16,8 @@ Usage: python3 tools/record_replay.py --file PFM_SFV.json --id pfm-live --second
 centre when the scenario has no targets) two seconds in, then runs auto-allocation and confirms it, and repeats the
 allocation every --allocate-every seconds. PFM missions allocate themselves and need no operator.
 
---operator spread: search areas and waypoints around the centre (SPREAD), three at three seconds in and then one every
---task-every seconds, each batch allocated as it goes in, so the drones keep getting new work through the run (the operator-lens loops use this).
+--operator spread: large search areas, patrols and waypoints placed through the run at the times in SPREAD, each batch
+allocated as it goes in, so the drones keep getting new work through the run (the operator-lens loops use this).
 
 --operator teams: for the team heatmaps (heatmapUI "teams" or "lens"), every --allocate-every seconds each team with
 nothing to do is sent to the nearest mission (spawn batch) that no team is on, the way an operator drags it there.
@@ -62,9 +62,11 @@ def operator_tasks(s):
     return pts
 
 
-# --operator spread: (kind, metres east, metres north) from the scenario centre, in the order they are placed
-SPREAD = [("region", -350, 250), ("wp", 420, -300), ("region", 320, 380), ("wp", -460, -260), ("region", -120, -460),
-          ("wp", 520, 160), ("region", 470, -80), ("wp", -520, 90), ("wp", 120, 560), ("region", -300, -150)]
+# --operator spread: (sim second, kind, centre metres east, metres north, size) from the scenario centre. Large search
+# areas over the fires in Demos/OperatorLenses.json, a patrol and the odd waypoint; drones left without a task flock.
+SPREAD = [(2, "region", -195, 135, 225), (2, "region", 195, 165, 210), (2, "region", 135, -170, 225),
+          (2, "patrol", -190, -150, 195), (8, "wp", 285, 0, 0), (16, "region", -45, 250, 180), (24, "wp", -300, 15, 0),
+          (32, "patrol", 30, -30, 225)]
 
 
 def spread_tasks(s):
@@ -72,13 +74,16 @@ def spread_tasks(s):
     lat, lng = c.get("latitude"), c.get("longitude")
     k = 111320.0 * math.cos(math.radians(lat))
     out = []
-    for kind, e, n in SPREAD:
+    for at, kind, e, n, size in SPREAD:
         la, ln = lat + n / 111320.0, lng + e / k
+        h, w = size / 2 / 111320.0, size / 2 / k
+        corners = (la + h, ln - w, la + h, ln + w, la - h, ln + w, la - h, ln - w)
         if kind == "wp":
-            out.append(("/tasks", {"type": 0, "lat": la, "lng": ln}))
+            out.append((at, "/tasks", {"type": 0, "lat": la, "lng": ln}))
+        elif kind == "patrol":
+            out.append((at, "/tasks/patrol", {"path": ",".join(str(v) for v in corners)}))
         else:
-            h, w = 90 / 111320.0, 130 / k
-            out.append(("/tasks/region", {"corners": ",".join(str(v) for v in (la + h, ln - w, la + h, ln + w, la - h, ln + w, la - h, ln - w))}))
+            out.append((at, "/tasks/region", {"corners": ",".join(str(v) for v in corners)}))
     return out
 
 
@@ -161,7 +166,7 @@ def main():
     ap.add_argument("--hz", type=float, default=4, help="frames per simulated second")
     ap.add_argument("--speed", type=float, default=1, help="simulation speed while recording")
     ap.add_argument("--operator", choices=["none", "targets", "spread", "teams", "triage"], default="none")
-    ap.add_argument("--task-every", type=float, default=4, help="--operator spread: sim seconds between new tasks")
+    ap.add_argument("--hazard-every", type=float, default=15, help="sim seconds between hazard heatmap updates")
     ap.add_argument("--allocate-every", type=float, default=15)
     ap.add_argument("--triage-delay", type=float, default=4, help="seconds a scan waits before the operator triages it")
     ap.add_argument("--out", default="server/web/replays")
@@ -176,7 +181,8 @@ def main():
     post("/mode/scenario/start")
 
     next_alloc = 2.0 if a.operator in ("targets", "teams", "triage") else float("inf")
-    spread, next_task = [], 3.0  # --operator spread: tasks still to place, and when the next one goes in
+    spread = []  # --operator spread: tasks still to place
+    THROTTLE["hazardHits"] = a.hazard_every
     triage = Triage(a.triage_delay) if a.operator == "triage" else None
     placed = False
     last_sent = {}
@@ -196,15 +202,13 @@ def main():
         elif a.operator == "spread":
             if not placed:
                 spread, placed = spread_tasks(s), True
-            if spread and t >= next_task:
+            if spread and t >= spread[0][0]:
                 try:
-                    for _ in range(3 if next_task == 3.0 else 1):  # a few to start with, then one at a time
-                        if spread:
-                            post(*spread.pop(0))
+                    while spread and t >= spread[0][0]:
+                        post(*spread.pop(0)[1:])
                     allocate()
                 except Exception as e:
                     print("task not added:", e)
-                next_task = t + a.task_every
         elif t >= next_alloc:
             if not placed:
                 for lat, lng in operator_tasks(s):
