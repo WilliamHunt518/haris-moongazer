@@ -16,6 +16,9 @@ Usage: python3 tools/record_replay.py --file PFM_SFV.json --id pfm-live --second
 centre when the scenario has no targets) two seconds in, then runs auto-allocation and confirms it, and repeats the
 allocation every --allocate-every seconds. PFM missions allocate themselves and need no operator.
 
+--operator spread: search areas and waypoints around the centre (SPREAD), three at three seconds in and then one every
+--task-every seconds, each batch allocated as it goes in, so the drones keep getting new work through the run (the operator-lens loops use this).
+
 --operator teams: for the team heatmaps (heatmapUI "teams" or "lens"), every --allocate-every seconds each team with
 nothing to do is sent to the nearest mission (spawn batch) that no team is on, the way an operator drags it there.
 
@@ -57,6 +60,26 @@ def operator_tasks(s):
             a = 2 * math.pi * i / 8
             pts.append((lat + r * math.cos(a) / 111320.0, lng + r * math.sin(a) / (111320.0 * math.cos(math.radians(lat)))))
     return pts
+
+
+# --operator spread: (kind, metres east, metres north) from the scenario centre, in the order they are placed
+SPREAD = [("region", -350, 250), ("wp", 420, -300), ("region", 320, 380), ("wp", -460, -260), ("region", -120, -460),
+          ("wp", 520, 160), ("region", 470, -80), ("wp", -520, 90), ("wp", 120, 560), ("region", -300, -150)]
+
+
+def spread_tasks(s):
+    c = s.get("gameCentre") or (s.get("hub") or {}).get("coordinate") or {}
+    lat, lng = c.get("latitude"), c.get("longitude")
+    k = 111320.0 * math.cos(math.radians(lat))
+    out = []
+    for kind, e, n in SPREAD:
+        la, ln = lat + n / 111320.0, lng + e / k
+        if kind == "wp":
+            out.append(("/tasks", {"type": 0, "lat": la, "lng": ln}))
+        else:
+            h, w = 90 / 111320.0, 130 / k
+            out.append(("/tasks/region", {"corners": ",".join(str(v) for v in (la + h, ln - w, la + h, ln + w, la - h, ln + w, la - h, ln - w))}))
+    return out
 
 
 def allocate():
@@ -137,7 +160,8 @@ def main():
     ap.add_argument("--seconds", type=float, default=120, help="simulated seconds to record")
     ap.add_argument("--hz", type=float, default=4, help="frames per simulated second")
     ap.add_argument("--speed", type=float, default=1, help="simulation speed while recording")
-    ap.add_argument("--operator", choices=["none", "targets", "teams", "triage"], default="none")
+    ap.add_argument("--operator", choices=["none", "targets", "spread", "teams", "triage"], default="none")
+    ap.add_argument("--task-every", type=float, default=4, help="--operator spread: sim seconds between new tasks")
     ap.add_argument("--allocate-every", type=float, default=15)
     ap.add_argument("--triage-delay", type=float, default=4, help="seconds a scan waits before the operator triages it")
     ap.add_argument("--out", default="server/web/replays")
@@ -152,6 +176,7 @@ def main():
     post("/mode/scenario/start")
 
     next_alloc = 2.0 if a.operator in ("targets", "teams", "triage") else float("inf")
+    spread, next_task = [], 3.0  # --operator spread: tasks still to place, and when the next one goes in
     triage = Triage(a.triage_delay) if a.operator == "triage" else None
     placed = False
     last_sent = {}
@@ -168,6 +193,18 @@ def main():
         if t >= next_alloc and a.operator == "teams":
             send_idle_teams(s)
             next_alloc = t + min(a.allocate_every, 5)
+        elif a.operator == "spread":
+            if not placed:
+                spread, placed = spread_tasks(s), True
+            if spread and t >= next_task:
+                try:
+                    for _ in range(3 if next_task == 3.0 else 1):  # a few to start with, then one at a time
+                        if spread:
+                            post(*spread.pop(0))
+                    allocate()
+                except Exception as e:
+                    print("task not added:", e)
+                next_task = t + a.task_every
         elif t >= next_alloc:
             if not placed:
                 for lat, lng in operator_tasks(s):

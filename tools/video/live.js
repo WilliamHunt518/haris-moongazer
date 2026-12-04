@@ -49,7 +49,9 @@ class LiveScene extends Scene{
     if(!page){const j=GATEWAY&&REQ?await (await REQ.get(BASE+'/mode/page')).json():await (await fetch(BASE+'/mode/page')).json();page=j.page||'sandbox.html';}
     await this.page.goto(BASE+'/'+page);await sleep(2500);}
     if(before)await before(this);
-    await this.overlay();this.shown=null;if(this.slow>1)this.setSpeed(Math.max(this.speed,Math.min(this.slow,2)));else this.setSpeed(this.speed);
+    await this.overlay();this.shown=null;
+    // opts.satellite: Google's satellite imagery instead of the road map
+    if(this.opts.satellite)await this.page.evaluate(()=>{const m=(window.$&&$('#map_canvas').gmap?$('#map_canvas').gmap('get','map'):null)||(window.__mgMaps||[])[0];if(m)m.setMapTypeId('satellite');}).catch(()=>{});if(this.slow>1)this.setSpeed(Math.max(this.speed,Math.min(this.slow,2)));else this.setSpeed(this.speed);
     if(startButton){await this.page.click('text=Start Scenario',{timeout:8000}).catch(()=>post('/mode/scenario/start'));}
     await sleep(800);this.started=true;
   }

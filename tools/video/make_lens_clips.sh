@@ -1,6 +1,6 @@
 #!/bin/bash
 # Record the operator-lens loops for the site: site/media/lensloop_<setting>.mp4 and .webp for none, uncertainty,
-# commsrange, prediction, explored and hazard. Each is the same 20 s of the same recorded run at the same zoom with
+# commsrange, prediction, explored and hazard. Each is the same 24 s of the same recorded run at the same zoom with
 # only that lens on, so a page can switch between them seamlessly. HARIS_URL can point at the Pages demo so the map
 # has a key; each loop loads the map once.
 set -euo pipefail
