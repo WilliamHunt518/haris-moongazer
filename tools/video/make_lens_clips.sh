@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT=${HARIS_VIDEO_OUT:-$PWD/out}; export HARIS_VIDEO_OUT=$OUT; mkdir -p "$OUT"
-SET=(none uncertainty commsrange prediction explored hazard)
+SET=("$@"); [ ${#SET[@]} -eq 0 ] && SET=(none uncertainty commsrange prediction explored hazard)  # or just the settings named
 # One at a time: parallel page loads have made Google Maps fail to load
 node clips.js "${SET[@]/#/lensloop_}"
 M=../../site/media; mkdir -p $M

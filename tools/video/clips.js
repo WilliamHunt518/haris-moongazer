@@ -35,13 +35,13 @@ async function lensClip(b,only){const s=await replay(b,'clip_lens_'+(only||'all'
 // --hazard-every 2) has large search areas over fires, patrols and the odd waypoint, with idle drones flocking, so
 // the paths, hazard heatmap and explored areas build up; it plays slower than real time. Path prediction shows 4 steps
 // of each route, and the uncertainty circles are drawn at 50 m so they can be seen at this zoom.
-const LOOP={id:'lenses-tasks',seek:18,secs:24,speed:0.6,predict:4,uncertainty:50,zoom:16};
+const LOOP={id:'lenses-tasks',seek:18,secs:24,speed:0.6,predict:4,uncertainty:90,zoom:16};
 async function lensLoop(b,only){const s=await replay(b,'lensloop_'+only,LOOP.id,{speed:LOOP.speed,seek:LOOP.seek});
   // Zoom 16 on the scenario centre, nudged right of the lens panel: the search areas fill the view
   await s.page.evaluate(L=>{const m=(window.__mgMaps||[])[0]||$('#map_canvas').gmap('get','map');const c=MGReplay.full[0].gameCentre;
     m.setMapTypeId('satellite');m.setZoom(L.zoom);m.setCenter({lat:c.latitude,lng:c.longitude});m.panBy(-50,10);
     window.__mgPredict=L.predict;MapController.uncertaintyRadius=L.uncertainty;
-    const o=$('#map_canvas').gmap('get','overlays > Circle',[]);for(const k in o)if(k.endsWith('_unc'))o[k].setRadius(L.uncertainty);},LOOP);
+    const o=$('#map_canvas').gmap('get','overlays > Circle',[]);for(const k in o)if(k.endsWith('_unc'))o[k].setOptions({radius:L.uncertainty,fillOpacity:0.45});},LOOP);
   await s.settle(1200);
   // In a replay the recorded state decides which overlays are drawn (its uiOptions, [on, operator may toggle]), so set
   // them there: every frame shares that object
