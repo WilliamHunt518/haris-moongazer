@@ -269,8 +269,9 @@ const feature=(b,name,o={})=>scene(b,name,VP,Object.assign({look:'modern',cursor
 async function featureScoutUser(b){const s=await feature(b,'feature_scout_user',{satellite:true});await scoutStart(s,1);await zoomBy(s,1);
   await s.rec(2);await scoutUser(s,{secs:50});return s;}
 // Drone programmer: zoomed in on the swarm; the operator drops new waypoints as it runs and allocates them
-// The swarm close-up is zoom 18 and the older programmer clips' whole-area view is 15; this clip sits between them
-const PROG_ZOOM=-2;
+// The swarm close-up is zoom 18 and the older programmer clips' whole-area view is 15; this clip is one level out
+// from the close-up, so the labels have room
+const PROG_ZOOM=-1;
 // Allocation is automatic in this scenario: new waypoints are picked up without the operator confirming anything.
 // The view sits between the whole-area view of the older programmer clips and a close-up on the swarm.
 async function featureProgrammerTasks(b){const s=await feature(b,'feature_programmer',{satellite:true});await s.start('ProggedNoCom.json',{simSpeed:1});
