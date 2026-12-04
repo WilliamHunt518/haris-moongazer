@@ -37,7 +37,7 @@ flowchart LR
 - [Allocation](#allocation)
 - [Agents](#agents)
 - [The drone programmer](#the-drone-programmer)
-- [Predictive fleet management](#predictive-fleet-management)
+- [Predictive formal modelling](#predictive-formal-modelling)
 - [Browser client](#browser-client)
 - [Looks, timing and replay](#looks-timing-and-replay)
 - [Legacy parts](#legacy-parts)
@@ -153,7 +153,7 @@ To add a policy:
 
 `GenericAgentPolicy` (leader election, exploration and flocking) and `UseCasePolicy` (the triage ground vehicles) are working examples.
 
-## Predictive fleet management
+## Predictive formal modelling
 
 In a PFM mission (a scenario with `verificationParameters`), `ModelCaller` periodically turns the current mission into probabilistic models and asks PRISM how long it will take to finish:
 

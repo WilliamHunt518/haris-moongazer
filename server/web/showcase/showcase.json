@@ -3,7 +3,7 @@
   "tiles": [
     {
       "id": "pfm",
-      "title": "Predictive fleet management",
+      "title": "Predictive formal modelling",
       "showcasing": "Runtime formal modelling with PRISM",
       "description": "A delivery mission with live estimates of when it will finish. Before you add or remove a drone, the panel shows how the finish time and mission cost would change.",
       "image": "showcase/img/pfm_amber.webp",

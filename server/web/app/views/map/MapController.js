@@ -535,7 +535,7 @@ var MapController = {
             $("#addRemAgentButton").show()
         }
 
-        // PFM (predictive fleet management) missions: mission cost and add/remove agent buttons, plus the estimated
+        // PFM (predictive formal modelling) missions: mission cost and add/remove agent buttons, plus the estimated
         // completion time when the scenario enables "verification". The older success-chance panels stay hidden.
         if (MapController.isEnabledUIOption("missionCost")) {
             $("#prediction_canvas").hide();

@@ -33,7 +33,7 @@ You need:
 
 - a **JDK, 17 or newer**. Gradle downloads Java 21 for the build if you don't have it.
 - a **Google Maps JavaScript API key**. Restrict it by HTTP referrer, for example to `http://localhost:44101/*`.
-- optionally, **[PRISM 4.8](https://www.prismmodelchecker.org/)** for the live predictions in predictive fleet management.
+- optionally, **[PRISM 4.8](https://www.prismmodelchecker.org/)** for the live predictions in predictive formal modelling.
 
 ```bash
 git clone -b moongazer https://github.com/WilliamHunt518/haris-moongazer
@@ -61,7 +61,7 @@ Each tile on the launch page opens a scenario that shows one research feature. T
 
 | Tile | What it shows | Scenario files | From |
 |---|---|---|---|
-| **Predictive fleet management** | A delivery mission with live completion-time estimates from the PRISM model checker. The Add and Remove drone buttons show how the finish time and cost would change before you press them. | `PFM_SFV.json` (live PRISM), `PFM_SDV.json` (placebo), `PFM_SNV.json` (no prediction), `PFM_Tutorial.json` | Abioye, Hunt, Gu et al., ACM THRI 2025; Abioye et al., HRI Companion 2024 |
+| **Predictive formal modelling** | A delivery mission with live completion-time estimates from the PRISM model checker. The Add and Remove drone buttons show how the finish time and cost would change before you press them. | `PFM_SFV.json` (live PRISM), `PFM_SDV.json` (placebo), `PFM_SNV.json` (no prediction), `PFM_Tutorial.json` | Abioye, Hunt, Gu et al., ACM THRI 2025; Abioye et al., HRI Companion 2024 |
 | **Operator lenses** | Switchable overlays: position uncertainty, communication range, path prediction, explored area and hazards. | `AllUITest.json` | Soorati, Naiseh, Hunt et al., book chapter 2024 |
 | **Scan review and triage** | Drones scan the area, the operator triages each find as high, medium or low priority, and ground vehicles respond in that order. | `usecase.json` | Soorati, Naiseh, Hunt et al., book chapter 2024 |
 | **Drone programmer** | Agents run their own programmed policies. Under limited communication the operator only sees what is relayed to the hub. | `ProggedNoCom.json`, `ProggedWithCom.json` | Soorati, Naiseh, Hunt et al., book chapter 2024 |
