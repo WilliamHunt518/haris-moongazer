@@ -23,7 +23,7 @@ done
 web feature-scout-user scout_live "$(mark feature-scout-user open1)"
 web feature-programmer-tasks prog_live "$(mark feature-programmer-tasks second)"
 # The excerpt: from just before the first image is opened to just after the decision
-if [[ -f $M/scout_live.mp4 ]]; then
+if [[ -f "$HARIS_STUDY_OUT/feature-scout-user.mp4" ]]; then  # only when the scouting clip was just recorded
   T=$(python3 -c "import sys;print(max(0,float(sys.argv[1])-1.8))" "$(mark feature-scout-user open1)")
   ffmpeg -loglevel error -y -ss "$T" -i $M/scout_live.mp4 -t 9 -an -c:v libx264 -preset slow -crf 28 -pix_fmt yuv420p -movflags +faststart $M/resolution.mp4
   ffmpeg -loglevel error -y -ss 3.5 -i $M/resolution.mp4 -frames:v 1 -c:v libwebp -quality 78 $M/resolution.webp
