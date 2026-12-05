@@ -64,9 +64,9 @@ def operator_tasks(s):
 
 # --operator spread: (sim second, kind, centre metres east, metres north, size) from the scenario centre. Large search
 # areas over the fires in Demos/OperatorLenses.json, a patrol and the odd waypoint; drones left without a task flock.
-SPREAD = [(2, "region", -195, 135, 225), (2, "region", 195, 165, 210), (2, "region", 135, -170, 225),
-          (2, "patrol", -190, -150, 195), (8, "wp", 285, 0, 0), (16, "region", -45, 250, 180), (24, "wp", -300, 15, 0),
-          (32, "patrol", 30, -30, 225)]
+SPREAD = [(2, "region", -195, 135, 170), (2, "region", 195, 165, 160), (2, "region", 135, -170, 170),
+          (2, "patrol", -190, -150, 160), (2, "patrol", 30, 20, 200), (20, "region", -45, 250, 140), (26, "wp", 285, 0, 0),
+          (32, "region", 300, -60, 130), (38, "wp", -300, 15, 0), (44, "patrol", -40, -280, 150)]
 
 
 def spread_tasks(s):
