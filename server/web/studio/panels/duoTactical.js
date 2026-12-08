@@ -319,13 +319,17 @@ registerPanel("duoMissionMap", {
         if (partner) hint.style.display = "none";
         // The team's drones, pinned down the side of the map: drag one from here onto a task, wherever the drone is
         const dock = partner ? null : div("duo-dock", el);
+        const dockList = dock ? div("duo-dock-list", dock) : null;
+        const home = dock ? div("duo-home", dock) : null;
+        if (home) home.innerHTML = '<b>⌂ Return to hub</b><small>Drop a drone here to send it home for your partner</small>';
+        let side = "left";
         if (dock) dock.addEventListener("pointerdown", (e) => {
             const c = e.target.closest("[data-drone]");
             if (!c || e.button !== 0) return;
             c.setPointerCapture(e.pointerId);
             const b = c.getBoundingClientRect();
             drag = { droneId: c.dataset.drone, x: 0, y: 0, startX: e.clientX, startY: e.clientY, moved: false, target: null,
-                from: map.clientToWorld(b.right, b.top + b.height / 2) };
+                from: map.clientToWorld(side === "right" ? b.left : b.right, b.top + b.height / 2) };
             e.preventDefault();
         });
         tasksL.addEventListener("pointerdown", (e) => {
@@ -350,15 +354,24 @@ registerPanel("duoMissionMap", {
             if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 5) drag.moved = true;
             const p = map.clientToWorld(e.clientX, e.clientY);
             drag.x = p.x; drag.y = p.y;
-            drag.target = drag.moved ? nearestUsable(last, drag.droneId, p) : null;
+            const atHome = drag.moved && overHome(e);
+            if (home) { home.classList.toggle("armed", drag.moved); home.classList.toggle("over", atHome); }
+            drag.target = drag.moved && !atHome ? nearestUsable(last, drag.droneId, p) : null;
             drawDrag(last);
         });
-        window.addEventListener("pointerup", () => {
+        const overHome = (e) => { if (!home) return false; const b = home.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; };
+        window.addEventListener("pointerup", async (e) => {
             if (!drag) return;
             const d = drag;
             drag = null;
             setSvg(dragL, "");
+            if (home) home.classList.remove("over", "armed");
             if (!d.moved) { store.set({ drone: store.drone === d.droneId ? null : d.droneId, note: "" }); return; }
+            if (overHome(e)) {
+                const r = await ctx.send({ type: "DUO_RELEASE", droneIds: [d.droneId] });
+                store.set({ drone: null, note: r.ok ? "" : (r.error || "Could not send it home") + (/busy/.test(r.error || "") ? ": send it home when its task is done." : "") });
+                return;
+            }
             const m = last && selectedMission(store, last);
             if (!m || !d.target) return;
             const { chains } = draftOf(store, last, m);
@@ -398,13 +411,15 @@ registerPanel("duoMissionMap", {
         function draw(s) {
             const m = selectedMission(store, s);
             const hub = (ctx.config.strattac.world || {}).hub || [700, 400];
-            if (!m) { setSvg(zones, ""); setSvg(tasksL, ""); setSvg(routes, ""); dronesL.innerHTML = ""; patch(hint, ""); if (dock) patch(dock, ""); return; }
+            if (!m) { setSvg(zones, ""); setSvg(tasksL, ""); setSvg(routes, ""); dronesL.innerHTML = ""; patch(hint, ""); if (dock) patch(dockList, ""); return; }
             if (fitted !== m.id) {
                 fitted = m.id;
                 const r = m.radius * 1.35;
-                // Room on the left for the drone dock
-                const extra = dock ? 170 * (2 * r) / Math.max(150, el.clientHeight - 40) : 0;
-                map.fit({ x: m.center.x - r - extra, y: m.center.y - r, w: 2 * r + extra, h: 2 * r }, 20);
+                // The drone dock goes on the side the hub is on (where the drones come from), with room left for it
+                side = hub[0] >= m.center.x ? "right" : "left";
+                if (dock) dock.className = "duo-dock duo-dock-" + side;
+                const extra = dock ? 190 * (2 * r) / Math.max(150, el.clientHeight - 40) : 0;
+                map.fit({ x: m.center.x - r - (side === "left" ? extra : 0), y: m.center.y - r, w: 2 * r + extra, h: 2 * r }, 20);
             }
             const { chains } = draftOf(store, s, m);
             const sel = s.drones.find((d) => d.id === store.drone && d.missionId === m.id) || null;
@@ -462,13 +477,13 @@ registerPanel("duoMissionMap", {
                     + `<image href="${esc(t.icon)}" x="${x.pos.x - n(10)}" y="${x.pos.y - n(10)}" width="${n(20)}" height="${n(20)}"/></g>`;
             }
             dronesL.innerHTML = d;
-            if (dock) patch(dock, teamOf(s, m.id).map((x) => {
+            if (dock) patch(dockList, teamOf(s, m.id).map((x) => {
                 const t = dtype(ctx, x.type), n2 = (chains[x.id] || []).length + (x.state === "working" ? 1 : 0);
                 const state = x.state === "flying" ? (x.purpose === "to_mission" ? "flying in" : "moving") : x.state === "working" ? "working" : x.state === "waiting" ? "waiting" : "idle";
                 return `<div class="duo-dock-d${x.id === store.drone ? " sel" : ""}" data-drone="${esc(x.id)}" style="--c:${t.colour}" title="Drag onto a task">${icon(ctx, x.type, 22)}`
                     + `<span><b>${esc(droneName(ctx, x.id))}</b><small>${state}${n2 ? ` · ${n2} task${n2 === 1 ? "" : "s"}` : ""}</small></span></div>`;
             }).join(""));
-            if (!partner) patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: drag it onto its next task, or click its tasks in order (numbers show its chain)` : "Drag a drone (on the map or from the left) onto a task to add it to the drone's chain, or click a drone, then its tasks"}</span>`);
+            if (!partner) patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: drag it onto its next task, or click its tasks in order (numbers show its chain)` : `Drag a drone (on the map or from the ${side}) onto a task to add it to its chain, or onto Return to hub to send it home`}</span>`);
         }
         return { update(s) { if (!s.missions) return; last = s; draw(s); }, destroy() { map.destroy(); } };
     },

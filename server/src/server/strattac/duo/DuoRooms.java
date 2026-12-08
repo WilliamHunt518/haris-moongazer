@@ -166,7 +166,7 @@ public class DuoRooms {
         DuoEngine engine = new DuoEngine(rules, s, e -> write(holder[0], e), tutorial);
         Room room = new Room(id, engine);
         room.tutorial = tutorial;
-        double pace = tutorial ? 1.6 : 1;
+        double pace = tutorial ? 1.3 : 1;   // times each partner's own pace (DuoAI.Strategic.PACE, Tactical.PACE)
         room.createdMs = clock.getAsLong();
         room.order = ++roomsCreated;
         holder[0] = room;
@@ -182,7 +182,7 @@ public class DuoRooms {
                 seat.agent = c;
                 seat.kind = c.kind();
             }
-            else if ("ai".equals(kind) || "chat".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s, pace) : new DuoAI.Tactical(s, pace);
+            else if ("ai".equals(kind) || "chat".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s, DuoAI.Strategic.PACE * pace) : new DuoAI.Tactical(s, DuoAI.Tactical.PACE * pace);
             if (seat.agent != null) seat.ready = seat.joined = true;
             room.seats.put(role, seat);
         }

@@ -680,8 +680,15 @@ p.duo-chat-note { margin: 0; padding: 0 10px 8px; font-size: 11px; color: var(--
 .duo-menu [hidden] { display: none; }
 
 /* The team's drones pinned down the side of the tactical mission map */
-.duo-dock { position: absolute; left: 8px; top: 8px; z-index: 3; display: flex; flex-direction: column; gap: 5px; max-height: calc(100% - 40px); overflow-y: auto; user-select: none; }
-.duo-dock:empty { display: none; }
+.duo-dock { position: absolute; top: 8px; bottom: 30px; width: 176px; z-index: 3; display: flex; flex-direction: column; gap: 8px; user-select: none; }
+.duo-dock-left { left: 8px; } .duo-dock-right { right: 8px; }
+.duo-dock-list { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; min-height: 0; }
+.duo-dock-list:empty + .duo-home { display: none; }
+.duo-home { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 2px dashed rgba(148,163,184,.5);
+    background: rgba(15,23,42,.85); color: #cbd5e1; font-size: 12px; }
+.duo-home small { color: var(--st-muted); font-size: 11px; line-height: 1.25; }
+.duo-home.armed { border-color: #60a5fa; }
+.duo-home.over { border-color: #fff; background: rgba(37,99,235,.35); }
 .duo-dock-d { display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 5px; border-radius: 8px; cursor: grab; touch-action: none;
     background: rgba(15,23,42,.92); border: 1px solid rgba(255,255,255,.12); border-left: 3px solid var(--c); }
 .duo-dock-d:hover { border-color: rgba(255,255,255,.35); border-left-color: var(--c); }

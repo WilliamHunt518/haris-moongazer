@@ -14,7 +14,11 @@ export const TASK_ICON = {
     4: "studio/icons/task-t3-minor-drop.svg", 5: "studio/icons/task-casualty.svg", 6: "studio/icons/task-t4-major-drop.svg",
 };
 export const SIZE_NAME = { A: "Routine", B: "Moderate", C: "Significant", D: "Critical", E: "Major incident" };
-export const PINGS = ["On it", "Can't spare one", "Hurry please", "Thanks"];
+/** Quick messages, by the role that sends them (the server accepts any of them from either role). */
+export const PINGS = {
+    strategic: ["Send drones home when free", "Can't spare one", "Hurry please", "Thanks"],
+    tactical: ["On it", "Sending drones home", "Hurry please", "Thanks"],
+};
 export const ROLE_NAME = { strategic: "Strategic", tactical: "Tactical" };
 
 /** A drone type's look: label, colour, text colour and icon (the scenario's droneTypes, filled in from defaults). */

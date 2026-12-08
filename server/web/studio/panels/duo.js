@@ -22,7 +22,7 @@ registerPanel("duoHeader", {
         badge.textContent = ctx.view.badge || "";
         badge.style.color = ctx.view.accent || "var(--st-accent)";
         title.textContent = ctx.view.title || "Relay Rescue";
-        for (const text of PINGS) {
+        for (const text of PINGS[ctx.viewName === "tactical" ? "tactical" : "strategic"]) {
             const b = document.createElement("button");
             b.className = "st-btn st-btn-sm duo-ping";
             b.textContent = text;
@@ -367,7 +367,7 @@ const PRACTICE = {
         { head: "Practice round", side: "center", hold: true,
           text: "You are the <b>strategic</b> player: you run the hub and send teams of drones to missions. Your partner, the <b>tactical</b> player, plans what each drone does. Here your partner is the AI.<br><br>First a quick look at the screen, then you play one mission. The game waits while you read." },
         { head: "The top bar", target: '[data-panel="duoHeader"]', side: "bottom", hold: true,
-          text: "Time left and the team score. The four buttons send your partner a quick message. <b>Menu</b> takes you back to the start at any time." },
+          text: "Time left and the team score. The four buttons send your partner a quick message: when you are short of drones, <b>Send drones home when free</b> asks your partner to give back the ones it can spare. <b>Menu</b> takes you back to the start at any time." },
         { head: "Your drones", target: '[data-panel="duoReserve"]', side: "right", hold: true,
           text: "How many drones of each type are at the hub: <b>Fast</b>, <b>Camera</b>, <b>Lifter</b> and <b>Medic</b>. Below, the forecast shows how busy the next two minutes look and which types missions will lack." },
         { head: "The map", target: '[data-panel="duoMap"]', side: "center", hold: true,
@@ -413,6 +413,8 @@ const PRACTICE = {
           done: (s) => { const m = s.missions[0]; return m && m.projectedFinish != null; } },
         { head: "The timeline", target: ".duo-dlist", side: "right", hold: true,
           text: "Each drone's row shows its tasks in order and a timeline: flying, waiting for teammates, and working. Drones on the same task start together." },
+        { head: "Sending drones home", target: ".duo-home", side: "right", hold: true,
+          text: "Your partner needs drones back for new missions. When you no longer need a drone, drag it here to send it home. But keep a spare: finished tasks often uncover new ones, sometimes two or three at once." },
         { head: "The drones go to work", target: '[data-panel="duoMissionMap"]', side: "right",
           text: "Watch the drones fly in and work. Finished tasks often uncover new ones.",
           done: (s) => !!found(s) },
