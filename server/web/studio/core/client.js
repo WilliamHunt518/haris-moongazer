@@ -45,7 +45,9 @@ export function pollState(onState, onLost, intervalMs = 100) {
             if (!r.ok) throw new Error("state " + r.status);
             const s = await r.json();
             failures = 0;
-            if (s.version !== lastVersion) { lastVersion = s.version; onState(s); }
+            // Duo rooms add "rev", which changes when a partner joins, presses Start or is replaced
+            const v = s.rev != null ? s.version + "/" + s.rev : s.version;
+            if (v !== lastVersion) { lastVersion = v; onState(s); }
         } catch (e) {
             if (++failures === 20) onLost && onLost(e);
         }

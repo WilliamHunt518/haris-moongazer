@@ -204,6 +204,23 @@ Each room's events are written as it plays to `log/duo/<time>_<room>_<seed>.json
 `strattac` block moves or turns off these files. When a player deploys a plan, the log also gets an `ai_plan_compare`
 event: the projected finish of the player's plan next to the simple AI's plan for the same team at the same moment.
 
+### Two players, and the AI stepping in
+
+A visitor can play with the AI, be paired with a stranger, invite a friend, or play both roles on one computer.
+
+- **Matchmaking:** `POST /strattac/match` `{"role": "strategic"|"tactical"|"either"}` puts the player in a waiting game
+  whose open seat fits, or opens a game with the other seat open for the next player. Answers like `/strattac/room`,
+  plus `"matched"`.
+- **Invitation:** a room opened with both seats `human` gives a token per seat; the start screen shows a link to the
+  other seat to send to a friend.
+- **Starting:** each player presses Start (`DUO_START`); the game begins when both have, or 60 s after the first did.
+- **The AI steps in** (`DuoRooms.supervise`): a seat nobody took within 60 s of the room opening goes to the AI
+  (`reason: "no_partner"`), and so does a player whose page has not asked for the game for 20 s, before or during
+  the game (`reason: "left"`). Each seat's state shows `kind`, `takenOver`, `reason`, `joined` and `ready`, so the
+  partner is always told the truth; a player who comes back to a seat the AI took is told so. The state also carries
+  `rev`, which changes with the seats, and `waitLeft` before the game (seconds to the next automatic step).
+  The waits are `partnerWaitMs`, `silenceMs` and `startWaitMs` on `DuoRooms`.
+
 ### The visit: how-to-play, end questions and results
 
 The `duoFlow` overlay takes a visitor through the game: the start screen (pick a role and partner), four how-to-play

@@ -101,6 +101,7 @@ jobs:
           room = post("room", {"seats": {"strategic": "human", "tactical": "human"}, "seed": 5})
           rid, tok = room["roomId"], room["tokens"]
           assert post("action", {"room": rid, "token": tok["strategic"], "type": "DUO_START"})["ok"]
+          assert post("action", {"room": rid, "token": tok["tactical"], "type": "DUO_START"})["ok"]   # two players: both press Start
           time.sleep(7)
           state = json.load(urllib.request.urlopen(base + "state?room=%s&token=%s" % (rid, tok["tactical"])))
           assert state["you"] == "tactical" and state["phase"] == "playing" and state["missions"], state["phase"]
@@ -109,6 +110,8 @@ jobs:
           assert not post("action", {"room": rid, "token": tok["tactical"], "type": "DUO_DISPATCH", "missionId": m["id"], "counts": counts})["ok"]
           assert post("action", {"room": rid, "token": tok["strategic"], "type": "DUO_DISPATCH", "missionId": m["id"], "counts": counts})["ok"]
           assert not post("action", {"room": rid, "token": "wrong", "type": "DUO_PING", "text": "Thanks"})["ok"]
+          mm = post("match", {"role": "tactical"}); mm2 = post("match", {"role": "either"})
+          assert mm["roomId"] == mm2["roomId"] and mm2["matched"], (mm, mm2)
           print("duo ok", rid, m["id"], counts)
           PY
           ls log/duo/*.jsonl

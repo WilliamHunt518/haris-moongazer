@@ -41,6 +41,14 @@ public class DuoRooms {
         public int actions;
         /** Whether the player has answered (or skipped) the end questions. */
         public boolean answered;
+        /** Whether the player's page has fetched the game at least once. */
+        public boolean joined;
+        /** Whether the player pressed Start (an AI seat is always ready). */
+        public boolean ready;
+        /** Why the AI has this seat: "no_partner" (nobody came) or "left" (the player went quiet); null otherwise. */
+        public String handoverReason;
+        /** Whether this seat waits to be filled by matchmaking (an "open" seat in a matchable room). */
+        boolean matchable;
 
         Seat(String role, String kind) { this.role = role; this.kind = kind; }
     }
@@ -49,7 +57,11 @@ public class DuoRooms {
         public final String id;
         public final DuoEngine engine;
         public final Map<String, Seat> seats = new LinkedHashMap<>();
-        public final long createdMs = System.currentTimeMillis();
+        public long createdMs;
+        /** When the first player pressed Start, while waiting for the other (0 until then). */
+        long firstReadyMs;
+        /** Counts changes to the seats, so pollers see a partner join, press Start or be replaced. */
+        public int rev;
         public long endedMs;
         /** The generated team name shown on the leaderboard. */
         public final String name = DuoResults.teamName();
@@ -71,6 +83,15 @@ public class DuoRooms {
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
     private static final com.google.gson.Gson GSON = new com.google.gson.GsonBuilder().serializeNulls().create();
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** A seat with nobody in it (not matched, or a link not opened) is given to the AI after this long. */
+    public long partnerWaitMs = 60_000L;
+    /** A player whose page has not been heard from for this long, before or during the game, is replaced by the AI. */
+    public long silenceMs = 20_000L;
+    /** Once one player has pressed Start, the game starts anyway after this long. */
+    public long startWaitMs = 60_000L;
+    /** Wall-clock milliseconds; tests replace it. */
+    public java.util.function.LongSupplier clock = System::currentTimeMillis;
 
     public long endedRoomTtlMs = 10 * 60_000L;
     public long maxRoomAgeMs = 45 * 60_000L;
@@ -119,14 +140,16 @@ public class DuoRooms {
         Room[] holder = new Room[1];
         DuoEngine engine = new DuoEngine(DuoRules.from(duoBlock), s, e -> write(holder[0], e));
         Room room = new Room(id, engine);
+        room.createdMs = clock.getAsLong();
         holder[0] = room;
         Map<String, String> tokens = new LinkedHashMap<>();
         for (String role : new String[]{DuoRules.STRATEGIC, DuoRules.TACTICAL}) {
             String kind = seatKinds.getOrDefault(role, "open");
             Seat seat = new Seat(role, kind);
-            if ("human".equals(kind)) { seat.token = randomId(24); seat.lastSeenMs = System.currentTimeMillis(); tokens.put(role, seat.token); }
+            if ("human".equals(kind)) { seat.token = randomId(24); seat.lastSeenMs = room.createdMs; tokens.put(role, seat.token); }
             if (agents != null && agents.get(role) != null) { seat.agent = agents.get(role); seat.kind = seat.agent.kind(); }
             else if ("ai".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s) : new DuoAI.Tactical(s);
+            if (seat.agent != null) seat.ready = seat.joined = true;
             room.seats.put(role, seat);
         }
         openLog(room);
@@ -146,7 +169,9 @@ public class DuoRooms {
 
     /** Steps every room and lets server-side agents act. Called from the simulator's main loop. */
     public void step(double dt) {
+        long now = clock.getAsLong();
         for (Room r : rooms.values()) {
+            supervise(r, now);
             r.engine.step(dt);
             if ("playing".equals(r.engine.phase()))
                 for (Seat s : r.seats.values()) if (s.agent != null) {
@@ -156,7 +181,7 @@ public class DuoRooms {
                         catch (RuntimeException e) { logger.warning("Duo agent failed in room " + r.id + ": " + e); }
                     }
                 }
-            if ("ended".equals(r.engine.phase()) && r.endedMs == 0) { record(r); r.endedMs = System.currentTimeMillis(); closeLog(r); }
+            if ("ended".equals(r.engine.phase()) && r.endedMs == 0) { record(r); r.endedMs = clock.getAsLong(); closeLog(r); }
         }
     }
 
@@ -166,11 +191,17 @@ public class DuoRooms {
         if (r == null) return DuoEngine.map("ok", false, "error", "No such game");
         Seat seat = r.seatForToken(token);
         if (seat == null) return DuoEngine.map("ok", false, "error", "Not a player in this game");
-        if (seat.agent != null) return DuoEngine.map("ok", false, "error", "Your seat has been handed to the AI");
-        seat.lastSeenMs = System.currentTimeMillis();
         String type = action.get("type") instanceof String s ? s : "";
-        if ("DUO_START".equals(type)) { r.engine.start(); return DuoEngine.map("ok", true); }
         if ("DUO_ANSWERS".equals(type)) return answers(r, seat, action);
+        if (seat.agent != null) return DuoEngine.map("ok", false, "error", "Your seat has been handed to the AI");
+        seen(r, seat);
+        if ("DUO_START".equals(type)) {
+            synchronized (r) {
+                if (!seat.ready) { seat.ready = true; r.rev++; if (r.firstReadyMs == 0) r.firstReadyMs = clock.getAsLong(); }
+                startIfReady(r, clock.getAsLong());
+            }
+            return DuoEngine.map("ok", true);
+        }
         Map<String, Object> a = new LinkedHashMap<>(action);
         a.remove("room"); a.remove("token");
         a.put("role", seat.role);
@@ -260,13 +291,15 @@ public class DuoRooms {
         Room r = room(roomId);
         if (r == null) return null;
         Seat seat = r.seatForToken(token);
-        if (seat != null) seat.lastSeenMs = System.currentTimeMillis();
+        if (seat != null && seat.agent == null) seen(r, seat);
         String state = r.engine.snapshotJson();
         Map<String, Object> extra = new LinkedHashMap<>();
         extra.put("room", r.id);
         extra.put("you", seat == null ? null : seat.role);
         extra.put("seats", seatSummary(r));
         extra.put("team", r.name);
+        extra.put("rev", r.rev);
+        if ("setup".equals(r.engine.phase())) extra.put("waitLeft", waitLeft(r, clock.getAsLong()));
         if (seat != null && "ended".equals(r.engine.phase())) {
             extra.put("answered", seat.answered);
             if (seat.answered) extra.put("compare", compare(r));
@@ -278,7 +311,8 @@ public class DuoRooms {
 
     public Map<String, Object> seatSummary(Room r) {
         Map<String, Object> out = new LinkedHashMap<>();
-        for (Seat s : r.seats.values()) out.put(s.role, DuoEngine.map("kind", s.kind, "takenOver", s.takenOver));
+        for (Seat s : r.seats.values())
+            out.put(s.role, DuoEngine.map("kind", s.kind, "takenOver", s.takenOver, "reason", s.handoverReason, "joined", s.joined, "ready", s.ready));
         return out;
     }
 
@@ -287,13 +321,98 @@ public class DuoRooms {
         Seat s = r.seats.get(role);
         s.agent = agent;
         s.kind = agent.kind();
-        s.token = null;
+        // The token is kept, so a player who comes back is told the AI has their seat
         s.takenOver = true;
+        s.handoverReason = reason;
+        s.ready = s.joined = true;
+        s.matchable = false;
+        r.rev++;
         write(r, DuoEngine.map("seq", 0, "t", r.engine.time(), "type", "seat_handover", "role", role, "to", agent.kind(), "reason", reason));
     }
 
+    private void seen(Room r, Seat seat) {
+        seat.lastSeenMs = clock.getAsLong();
+        if (!seat.joined) { seat.joined = true; r.rev++; }
+    }
+
+    private Agent aiFor(Room r, String role) {
+        return DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(r.engine.seed) : new DuoAI.Tactical(r.engine.seed);
+    }
+
+    /**
+     * Fills seats nobody is in and replaces players who went quiet, then starts the game once every seat is ready.
+     * Before the game: a seat nobody took (by matchmaking or an invitation link) gets the AI after
+     * {@link #partnerWaitMs}; a player whose page stopped asking for the game gets it after {@link #silenceMs}; once
+     * one player pressed Start the game starts after {@link #startWaitMs} anyway. During the game: a player silent for
+     * {@link #silenceMs} is replaced by the AI, and the partner sees that.
+     */
+    void supervise(Room r, long now) {
+        String phase = r.engine.phase();
+        if (!"setup".equals(phase) && !"playing".equals(phase)) return;
+        synchronized (r) {
+            for (Seat s : r.seats.values()) {
+                if (s.agent != null) continue;
+                boolean empty = "open".equals(s.kind) || !s.joined;
+                if (empty && "setup".equals(phase) && now - r.createdMs >= partnerWaitMs) handOver(r, s.role, aiFor(r, s.role), "no_partner");
+                else if (!empty && now - s.lastSeenMs >= silenceMs) handOver(r, s.role, aiFor(r, s.role), "left");
+                else if (empty && "playing".equals(phase)) handOver(r, s.role, aiFor(r, s.role), "no_partner");
+            }
+            if ("setup".equals(phase)) startIfReady(r, now);
+        }
+    }
+
+    private void startIfReady(Room r, long now) {
+        if (!"setup".equals(r.engine.phase())) return;
+        boolean humanLeft = false, allReady = true;
+        for (Seat s : r.seats.values()) { if (s.agent == null) humanLeft = true; if (!s.ready) allReady = false; }
+        if (!humanLeft) return;   // nobody is left to play: let the room expire
+        if (allReady || (r.firstReadyMs > 0 && now - r.firstReadyMs >= startWaitMs)) {
+            r.engine.start();
+            write(r, DuoEngine.map("seq", 0, "t", 0.0, "type", "game_started", "seats", seatSummary(r)));
+        }
+    }
+
+    /** Seconds until the next automatic step before the game: the AI filling an empty seat, or a forced start. */
+    private Double waitLeft(Room r, long now) {
+        long due = Long.MAX_VALUE;
+        for (Seat s : r.seats.values())
+            if (s.agent == null && ("open".equals(s.kind) || !s.joined)) due = Math.min(due, r.createdMs + partnerWaitMs);
+        if (r.firstReadyMs > 0) due = Math.min(due, r.firstReadyMs + startWaitMs);
+        return due == Long.MAX_VALUE ? null : Math.max(0, (due - now) / 1000.0);
+    }
+
+    /**
+     * Matchmaking: puts a player in a waiting game whose open seat is the role they want ("strategic", "tactical" or
+     * "either"), or opens a new game with their seat taken and the other open for the next player. Answers the same
+     * shape as {@link #create}, with only the caller's token.
+     */
+    public synchronized Map<String, Object> match(String want) {
+        long now = clock.getAsLong();
+        for (Room r : rooms.values()) {
+            if (!"setup".equals(r.engine.phase()) || now - r.createdMs >= partnerWaitMs - 5_000) continue;
+            for (Seat s : r.seats.values()) {
+                if (!s.matchable || !(s.role.equals(want) || "either".equals(want))) continue;
+                synchronized (r) {
+                    s.matchable = false;
+                    s.kind = "human";
+                    s.token = randomId(24);
+                    s.lastSeenMs = now;
+                    r.rev++;
+                }
+                write(r, DuoEngine.map("seq", 0, "t", 0.0, "type", "seat_matched", "role", s.role));
+                return DuoEngine.map("ok", true, "roomId", r.id, "seed", r.engine.seed, "tokens", Map.of(s.role, s.token), "matched", true);
+            }
+        }
+        String mine = DuoRules.TACTICAL.equals(want) ? DuoRules.TACTICAL : DuoRules.STRATEGIC;
+        String theirs = DuoRules.STRATEGIC.equals(mine) ? DuoRules.TACTICAL : DuoRules.STRATEGIC;
+        Map<String, Object> out = create(Map.of(mine, "human", theirs, "open"), null, null);
+        room((String) out.get("roomId")).seats.get(theirs).matchable = true;
+        out.put("matched", false);
+        return out;
+    }
+
     public synchronized void cleanup() {
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         List<String> gone = new ArrayList<>();
         for (Room r : rooms.values()) {
             boolean ended = r.endedMs > 0 && now - r.endedMs > endedRoomTtlMs;

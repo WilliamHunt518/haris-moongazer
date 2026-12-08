@@ -591,3 +591,9 @@ html, body { margin: 0; height: 100%; background: var(--st-bg); color: var(--st-
 .duo-board td { padding: 4px 6px; border-top: 1px solid var(--st-line); }
 .duo-board td:last-child, .duo-board th:last-child { text-align: right; font-family: var(--st-mono); }
 .duo-board tr.you td { color: #fff; background: rgba(34,211,238,.12); font-weight: 600; }
+.duo-choice-label { margin: 14px 0 6px !important; }
+.duo-row2 { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.duo-row2 .st-btn { flex: 1; padding: 9px 12px; }
+.duo-invite { display: flex; gap: 8px; margin-bottom: 10px; }
+.duo-invite input { flex: 1; font: inherit; font-size: 12px; font-family: var(--st-mono); padding: 6px 8px; border-radius: 5px; border: 1px solid var(--st-line-strong); background: #0b1220; color: var(--st-text); }
+.duo-wait { color: #fde68a; }
