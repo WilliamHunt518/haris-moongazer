@@ -78,6 +78,15 @@
       "note": "Opens the strategic view. Open the tactical view in a second window from its start screen."
     },
     {
+      "id": "relay-rescue",
+      "title": "Relay Rescue",
+      "showcasing": "A two-player drone rescue game, with an AI partner",
+      "description": "One player sends teams of Fast, Camera, Lifter and Medic drones from the hub; the other plans what each drone does. Missions uncover new tasks that need a drone the team lacks, so the two roles have to ask each other for help. Play either role with an AI partner, or both on one computer. Six minutes, then three quick questions and a leaderboard.",
+      "image": "showcase/img/relay-rescue.webp",
+      "file": "RelayRescue.json",
+      "note": "Choose your role on the start screen. The two-player option opens the second role in a new tab."
+    },
+    {
       "id": "programmer",
       "title": "Drone programmer",
       "showcasing": "Programmed agents under communication limits",

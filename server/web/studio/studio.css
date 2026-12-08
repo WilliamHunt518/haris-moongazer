@@ -568,3 +568,26 @@ html, body { margin: 0; height: 100%; background: var(--st-bg); color: var(--st-
 .duo-tl .tl-wait { background: repeating-linear-gradient(90deg, #4b5563 0 3px, transparent 3px 6px); }
 .duo-tl .tl-work { background: var(--c); }
 .duo-release-now { font-size: 11px; }
+
+/* Duo flow: how-to-play, end questions, results */
+.duo-kicker { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--st-accent) !important; margin-bottom: 6px !important; }
+.duo-dots { display: flex; gap: 6px; margin: 16px 0 4px; }
+.duo-dots i { width: 8px; height: 8px; border-radius: 50%; background: #374151; }
+.duo-dots i.on { background: var(--st-accent); }
+.duo-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.duo-nav .st-link { margin-left: auto; font-size: 13px; }
+.duo-small { font-size: 13px; }
+.duo-q { margin: 14px 0; }
+.duo-q p { margin: 0 0 6px; color: var(--st-text); }
+.duo-scale { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.duo-lk { font: inherit; font-size: 15px; font-weight: 600; padding: 8px 0; border-radius: 6px; border: 1px solid var(--st-line-strong); background: var(--st-raised); color: var(--st-text-2); cursor: pointer; }
+.duo-lk:hover { border-color: var(--st-muted); }
+.duo-lk.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+.duo-anchors { display: flex; justify-content: space-between; font-size: 11px; color: var(--st-faint); margin-top: 3px; }
+.duo-team-name { margin-top: -8px !important; }
+.duo-hist { width: 100%; height: auto; display: block; margin: 4px 0 12px; }
+.duo-board { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 4px; }
+.duo-board th { text-align: left; font-weight: 500; color: var(--st-faint); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 4px 6px; }
+.duo-board td { padding: 4px 6px; border-top: 1px solid var(--st-line); }
+.duo-board td:last-child, .duo-board th:last-child { text-align: right; font-family: var(--st-mono); }
+.duo-board tr.you td { color: #fff; background: rgba(34,211,238,.12); font-weight: 600; }

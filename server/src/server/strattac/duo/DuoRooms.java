@@ -37,6 +37,10 @@ public class DuoRooms {
         public transient Agent agent;
         public long lastSeenMs;
         public boolean takenOver;
+        /** Game actions this seat's player sent that the engine accepted (not start, pings or previews). */
+        public int actions;
+        /** Whether the player has answered (or skipped) the end questions. */
+        public boolean answered;
 
         Seat(String role, String kind) { this.role = role; this.kind = kind; }
     }
@@ -47,6 +51,12 @@ public class DuoRooms {
         public final Map<String, Seat> seats = new LinkedHashMap<>();
         public final long createdMs = System.currentTimeMillis();
         public long endedMs;
+        /** The generated team name shown on the leaderboard. */
+        public final String name = DuoResults.teamName();
+        boolean recorded;
+        // How human tactical plans compare with the simple AI's plan for the same team at the same moment
+        int planCompares, bothComplete, humanOnlyIncomplete, aiOnlyIncomplete;
+        double finishDiffSum;
         private BufferedWriter log;
 
         Room(String id, DuoEngine engine) { this.id = id; this.engine = engine; }
@@ -71,17 +81,29 @@ public class DuoRooms {
     private final Map<String, Object> duoBlock;
     private final Path logDir;
     private final Logger logger;
+    private final DuoResults results;
+    /** Actions that count as taking part in the game. */
+    private static final java.util.Set<String> GAME_ACTIONS = java.util.Set.of(
+            "DUO_DISPATCH", "DUO_PLAN", "DUO_RELEASE", "DUO_REQUEST", "DUO_CANCEL_REQUEST");
 
     /**
      * @param duoBlock the scenario's {@code strattac.duo} block (rule overrides)
      * @param logDir   where each room's events are written as JSONL, or null for no files
      */
     public DuoRooms(Map<String, Object> duoBlock, Path logDir, Logger logger) {
+        this(duoBlock, logDir, null, logger);
+    }
+
+    /** @param resultsFile where finished games and end answers are kept for the comparison, or null for memory only */
+    public DuoRooms(Map<String, Object> duoBlock, Path logDir, Path resultsFile, Logger logger) {
         this.duoBlock = duoBlock;
         this.rulesJson = DuoRules.from(duoBlock).toJson();
         this.logDir = logDir;
         this.logger = logger;
+        this.results = new DuoResults(resultsFile, logger);
     }
+
+    public DuoResults results() { return results; }
 
     public Map<String, Object> rulesJson() { return rulesJson; }
 
@@ -134,7 +156,7 @@ public class DuoRooms {
                         catch (RuntimeException e) { logger.warning("Duo agent failed in room " + r.id + ": " + e); }
                     }
                 }
-            if ("ended".equals(r.engine.phase()) && r.endedMs == 0) { r.endedMs = System.currentTimeMillis(); closeLog(r); }
+            if ("ended".equals(r.engine.phase()) && r.endedMs == 0) { record(r); r.endedMs = System.currentTimeMillis(); closeLog(r); }
         }
     }
 
@@ -148,10 +170,89 @@ public class DuoRooms {
         seat.lastSeenMs = System.currentTimeMillis();
         String type = action.get("type") instanceof String s ? s : "";
         if ("DUO_START".equals(type)) { r.engine.start(); return DuoEngine.map("ok", true); }
+        if ("DUO_ANSWERS".equals(type)) return answers(r, seat, action);
         Map<String, Object> a = new LinkedHashMap<>(action);
         a.remove("room"); a.remove("token");
         a.put("role", seat.role);
-        return r.engine.dispatch(a);
+        if (!"DUO_PLAN".equals(type)) return counted(seat, type, r.engine.dispatch(a));
+        // A player's plan: first work out what the simple AI would plan for the same team now, to compare them
+        synchronized (r.engine) {
+            DuoPlanner.Projection ai = aiProjection(r.engine, a.get("missionId") instanceof String m ? m : null);
+            Map<String, Object> out = counted(seat, type, r.engine.dispatch(a));
+            if (ai != null && Boolean.TRUE.equals(out.get("ok")) && out.get("projection") instanceof DuoPlanner.Projection mine)
+                comparePlans(r, (String) a.get("missionId"), mine, ai);
+            return out;
+        }
+    }
+
+    private static Map<String, Object> counted(Seat seat, String type, Map<String, Object> out) {
+        if (GAME_ACTIONS.contains(type) && Boolean.TRUE.equals(out.get("ok"))) seat.actions++;
+        return out;
+    }
+
+    private static DuoPlanner.Projection aiProjection(DuoEngine e, String missionId) {
+        DuoModel.Mission m = null;
+        for (DuoModel.Mission x : e.missions()) if (x.id.equals(missionId)) m = x;
+        if (m == null || !"active".equals(m.status)) return null;
+        List<DuoModel.Drone> team = DuoAI.Tactical.team(e, m);
+        if (team.isEmpty()) return null;
+        DuoAI.Tactical.Plan p = DuoAI.Tactical.plan(e, m, team, e.time());
+        return DuoPlanner.project(m, e.drones(), p.chains, e.time(), e.rules);
+    }
+
+    private void comparePlans(Room r, String missionId, DuoPlanner.Projection mine, DuoPlanner.Projection ai) {
+        r.planCompares++;
+        if (mine.finish != null && ai.finish != null) { r.bothComplete++; r.finishDiffSum += mine.finish - ai.finish; }
+        else if (mine.finish == null && ai.finish != null) r.humanOnlyIncomplete++;
+        else if (mine.finish != null) r.aiOnlyIncomplete++;
+        write(r, DuoEngine.map("seq", 0, "t", r.engine.time(), "type", "ai_plan_compare", "missionId", missionId,
+                "playerFinish", mine.finish, "aiFinish", ai.finish, "playerProblems", mine.problems.size(), "aiProblems", ai.problems.size(),
+                "playerWaiting", Math.round(mine.waiting * 10) / 10.0, "aiWaiting", Math.round(ai.waiting * 10) / 10.0));
+    }
+
+    /** Writes a finished game's result once (when the game ends, or earlier if a player answers first). */
+    private void record(Room r) {
+        synchronized (r) {
+            if (r.recorded) return;
+            r.recorded = true;
+        }
+        Map<String, String> kinds = new LinkedHashMap<>();
+        Map<String, Integer> actions = new LinkedHashMap<>();
+        for (Seat s : r.seats.values()) {
+            kinds.put(s.role, s.takenOver ? "ai" : s.kind);
+            actions.put(s.role, s.actions);
+        }
+        Map<String, Object> cmp = DuoEngine.map("plans", r.planCompares, "bothComplete", r.bothComplete,
+                "meanFinishVsAi", r.bothComplete == 0 ? null : Math.round(r.finishDiffSum / r.bothComplete * 10) / 10.0,
+                "playerIncompleteAiComplete", r.humanOnlyIncomplete, "aiIncompletePlayerComplete", r.aiOnlyIncomplete);
+        Map<String, Object> summary = r.engine.summary();
+        boolean counted = results.recordGame(r.id, r.name, r.engine.seed, summary, kinds, actions, cmp);
+        write(r, DuoEngine.map("seq", 0, "t", r.engine.time(), "type", "result", "name", r.name, "counted", counted,
+                "summary", summary, "planCompare", cmp));
+    }
+
+    /** DUO_ANSWERS {trust, understanding, demand} each 1 to 7, or {skip: true}; once per player, after the game. */
+    private Map<String, Object> answers(Room r, Seat seat, Map<String, Object> action) {
+        if (!"ended".equals(r.engine.phase())) return DuoEngine.map("ok", false, "error", "The game has not ended");
+        record(r);
+        if (!seat.answered && !Boolean.TRUE.equals(action.get("skip"))) {
+            Map<String, Integer> a = new LinkedHashMap<>();
+            for (String k : new String[]{"trust", "understanding", "demand"}) {
+                if (!(action.get(k) instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue()) || n.intValue() < 1 || n.intValue() > 7)
+                    return DuoEngine.map("ok", false, "error", "Each answer must be a whole number from 1 to 7");
+                a.put(k, n.intValue());
+            }
+            Seat partner = r.seats.get(DuoRules.STRATEGIC.equals(seat.role) ? DuoRules.TACTICAL : DuoRules.STRATEGIC);
+            results.recordAnswers(r.id, seat.role, partner.takenOver ? "ai" : partner.kind, a);
+        }
+        seat.answered = true;
+        return DuoEngine.map("ok", true, "compare", compare(r));
+    }
+
+    private Map<String, Object> compare(Room r) {
+        Map<String, Object> c = results.compare(r.id, ((Number) r.engine.summary().get("score")).longValue());
+        c.put("name", r.name);
+        return c;
     }
 
     /** The room's state for one player (their role is added as "you"). */
@@ -165,6 +266,11 @@ public class DuoRooms {
         extra.put("room", r.id);
         extra.put("you", seat == null ? null : seat.role);
         extra.put("seats", seatSummary(r));
+        extra.put("team", r.name);
+        if (seat != null && "ended".equals(r.engine.phase())) {
+            extra.put("answered", seat.answered);
+            if (seat.answered) extra.put("compare", compare(r));
+        }
         String head = GSON.toJson(extra);
         // Merge: {"room":...,"you":...,"seats":..., <engine state>}
         return head.substring(0, head.length() - 1) + "," + state.substring(1);

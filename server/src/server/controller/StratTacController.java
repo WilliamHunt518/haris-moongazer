@@ -44,7 +44,7 @@ public class StratTacController extends AbstractController {
             Path duoDir = Boolean.FALSE.equals(dir) ? null : Path.of(dir instanceof String d && !d.isBlank() ? d : "log/duo");
             Object block = m.get("duo");
             this.engine = null;
-            this.duoRooms = new DuoRooms(block instanceof Map<?, ?> b ? (Map<String, Object>) b : null, duoDir, LOGGER);
+            this.duoRooms = new DuoRooms(block instanceof Map<?, ?> b ? (Map<String, Object>) b : null, duoDir, duoResultsFile(m), LOGGER);
             LOGGER.info(String.format("%s; STCFG; StratTac duo mode configured", simulator.getState().getTime()));
             return;
         }
@@ -55,6 +55,19 @@ public class StratTacController extends AbstractController {
             engine.setStudyLog(studyLog);
         }
         LOGGER.info(String.format("%s; STCFG; StratTac study configured", simulator.getState().getTime()));
+    }
+
+    /**
+     * Where finished duo games and end answers are kept (anonymous; the end-of-game comparison reads them back):
+     * the HARIS_DUO_RESULTS environment variable, else the scenario's "resultsFile", else log/duo/results.jsonl.
+     * A hosted demo keeps them only when HARIS_DUO_RESULTS names a file; "false" keeps them in memory only.
+     */
+    static Path duoResultsFile(Map<?, ?> st) {
+        String env = System.getenv("HARIS_DUO_RESULTS");
+        Object f = env != null && !env.isBlank() ? env : st.get("resultsFile");
+        if (Boolean.FALSE.equals(f) || "false".equals(f)) return null;
+        if (f instanceof String s && !s.isBlank()) return Path.of(s);
+        return server.HostedMode.keepStudyLogs() ? Path.of("log/duo/results.jsonl") : null;
     }
 
     public boolean isEnabled() {
