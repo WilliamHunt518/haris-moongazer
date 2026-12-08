@@ -39,7 +39,8 @@ registerPanel("duoHeader", {
                 score.textContent = s.score.total;
                 if (s.you && s.seats) {
                     const seat = s.seats[other(s.you)];
-                    const kind = !seat ? "" : seat.kind === "human" ? "another player" : seat.kind === "ai" ? "the AI" : "nobody yet";
+                    const kind = !seat ? "" : seat.kind === "human" ? "another player" : seat.kind === "ai" ? "the AI"
+                        : seat.kind === "chat" ? "an AI you can chat with (Claude)" : "nobody yet";
                     const why = !seat || !seat.takenOver ? "" : seat.reason === "left" ? "your partner left" : "no one else was free";
                     patch(partner, `Partner: <b>${esc(kind)}</b>${why ? ` <span class="st-dim">(${why})</span>` : ""}`);
                     // Say so when the AI takes over from a partner during the game
@@ -72,8 +73,10 @@ registerPanel("duoHeader", {
 registerPanel("duoPartner", {
     create(el, ctx) {
         const box = div("duo-partner", el);
+        const chat = chatBox(ctx);
         return {
             update(s) {
+                chat.update(s);
                 if (!s.missions || !s.you) { patch(box, ""); return; }
                 const them = other(s.you);
                 let status = "";
@@ -101,6 +104,52 @@ registerPanel("duoPartner", {
     },
 });
 
+// ── Chat with the AI partner (only when the partner is the chatting AI) ─────────────────────────────────────────
+// The partner's moves come from the same simple rules as the plain AI; lines marked "move" are its own explanations of
+// them, written from those rules. Messages typed here go to Claude (Anthropic) through the HARIS server.
+function chatBox(ctx) {
+    const box = document.createElement("div");
+    box.className = "duo-chat";
+    box.hidden = true;
+    box.innerHTML = `<div class="duo-chat-head"><b>Chat with your AI partner</b><button class="st-link duo-chat-min" title="Hide">–</button></div>
+        <ol class="duo-chat-lines" aria-live="polite"></ol>
+        <form class="duo-chat-form"><input type="text" autocomplete="off" placeholder="Ask your partner something"><button class="st-btn st-btn-sm st-btn-primary">Send</button></form>
+        <p class="duo-chat-note"></p>`;
+    document.body.appendChild(box);
+    const list = box.querySelector(".duo-chat-lines"), form = box.querySelector("form"), input = form.querySelector("input");
+    const send = form.querySelector("button"), note = box.querySelector(".duo-chat-note");
+    let shown = "", minimised = false, err = "", lastState = null;
+    box.querySelector(".duo-chat-min").onclick = () => { minimised = !minimised; box.classList.toggle("min", minimised); };
+    form.onsubmit = async (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+        send.disabled = true;
+        const r = await ctx.send({ type: "DUO_CHAT", text });
+        if (r && r.ok) { input.value = ""; err = ""; } else err = (r && r.error) || "Could not send";
+        send.disabled = false;
+        if (lastState) update(lastState);
+    };
+    function update(s) {
+        lastState = s;
+        const c = s.chat;
+        box.hidden = !c || s.phase !== "playing";
+        if (!c) return;
+        input.maxLength = c.maxChars || 300;
+        let html = "";
+        for (const l of c.lines) {
+            const who = l.who === "you" ? "You" : l.who === "note" ? "Partner's move" : "Partner";
+            html += `<li class="duo-chat-${esc(l.who)}"><span class="duo-chat-who">${who} <span class="st-dim">${fmtClock(l.t)}</span></span>${esc(l.text)}</li>`;
+        }
+        if (c.thinking) html += '<li class="duo-chat-partner duo-chat-typing"><span class="duo-chat-who">Partner</span>…</li>';
+        if (html !== shown) { shown = html; list.innerHTML = html || '<li class="st-dim">Your partner will explain its moves here. Ask it anything about the game.</li>'; list.scrollTop = list.scrollHeight; }
+        const left = `${c.left} message${c.left === 1 ? "" : "s"} left this game.`;
+        patch(note, err ? `<span class="duo-err">${esc(err)}</span>` : `${left} Your partner is an AI (Claude): what you type goes to Anthropic, so please don't type personal details.`);
+        input.disabled = c.left <= 0;
+    }
+    return { update };
+}
+
 // ── The game's flow, over the whole view: choose a game, a short how-to-play, start it, end questions, results ───
 const TUTORIAL = {
     strategic: (r) => [
@@ -122,6 +171,8 @@ const QUESTIONS = [
     ["understanding", (p) => `How well did you understand what ${p} was doing, and why?`, "Not at all", "Completely"],
     ["demand", () => "How mentally demanding was the game?", "Very low", "Very high"],
 ];
+
+const CHAT_QUESTION = ["chatHelp", () => "How much did chatting with your partner help?", "Not at all", "A great deal"];
 
 function histogramSvg(h) {
     const n = h.counts.length, max = Math.max(1, ...h.counts), W = 360, H = 90, bw = W / n;
@@ -169,7 +220,7 @@ registerPanel("duoFlow", {
         }
         const both = { strategic: "human", tactical: "human" };
         const myRole = () => (ctx.viewName === "tactical" ? "tactical" : "strategic");
-        const solo = (role) => newGame(role === "strategic" ? { strategic: "human", tactical: "ai" } : { strategic: "ai", tactical: "human" }, role);
+        const solo = (role, kind = "ai") => newGame(role === "strategic" ? { strategic: "human", tactical: kind } : { strategic: kind, tactical: "human" }, role);
         function leave() {
             try { sessionStorage.removeItem("relay-room"); } catch (e) { /* ignore */ }
             location.href = "studio.html?view=" + encodeURIComponent(ctx.viewName);
@@ -188,6 +239,8 @@ registerPanel("duoFlow", {
             const act = b.dataset.act;
             if (act === "solo-strategic") solo("strategic");
             else if (act === "solo-tactical") solo("tactical");
+            else if (act === "chat-strategic") solo("strategic", "chat");
+            else if (act === "chat-tactical") solo("tactical", "chat");
             else if (act === "match") newGame(null, null, null, "/strattac/match", { role: b.dataset.role });
             else if (act === "friend") newGame(both, myRole(), "invite");
             else if (act === "pair") newGame(both, myRole(), "tab");
@@ -198,14 +251,14 @@ registerPanel("duoFlow", {
             else if (act === "pick") { picks[b.dataset.q] = Number(b.dataset.v); render(); }
             else if (act === "submit") answer(false);
             else if (act === "skip") answer(true);
-            else if (act === "again-other") solo(other(last.you));
-            else if (act === "again-same") solo(last.you);
+            else if (act === "again-other") solo(other(last.you), partnerKind(last) === "chat" ? "chat" : "ai");
+            else if (act === "again-same") solo(last.you, partnerKind(last) === "chat" ? "chat" : "ai");
             else if (act === "leave") leave();
         });
 
         function partnerKind(s) {
             const seat = s.seats && s.seats[other(s.you)];
-            return !seat ? "" : seat.kind === "ai" ? "ai" : "human";
+            return !seat ? "" : seat.kind === "ai" || seat.kind === "chat" ? seat.kind : "human";
         }
 
         function results(s, c) {
@@ -218,7 +271,7 @@ registerPanel("duoFlow", {
             let top = "";
             for (const t of c.top) top += `<tr class="${t.you ? "you" : ""}"><td>${t.rank}</td><td>${esc(t.name)}${t.you ? " (you)" : ""}</td><td class="st-dim">${esc(t.partner)}</td><td>${t.score}</td></tr>`;
             if (c.rank && c.rank > c.top.length) top += `<tr class="you"><td>${c.rank}</td><td>${esc(c.name)} (you)</td><td></td><td>${c.score}</td></tr>`;
-            const ai = partnerKind(s) === "ai";
+            const ai = partnerKind(s) !== "human";
             return `<h2>Game over</h2><p class="st-dim duo-team-name">Your team: <b>${esc(c.name)}</b></p>
                 <p class="duo-big">Team score <b>${c.score}</b></p>
                 <p>${versus}</p>
@@ -249,6 +302,12 @@ registerPanel("duoFlow", {
                       <button class="st-btn st-btn-primary" data-act="solo-strategic">Play strategic</button>
                       <button class="st-btn st-btn-primary" data-act="solo-tactical">Play tactical</button>
                     </div>
+                    ${(ctx.config.rules || {}).chat ? `<p class="duo-label duo-choice-label">With an AI you can chat with (Claude)</p>
+                    <div class="duo-row2">
+                      <button class="st-btn" data-act="chat-strategic">Play strategic</button>
+                      <button class="st-btn" data-act="chat-tactical">Play tactical</button>
+                    </div>
+                    <p class="st-dim duo-small">It plays exactly like the AI above, but explains its moves and answers questions. What you type goes to Anthropic's Claude, so please don't type personal details.</p>` : ""}
                     <p class="duo-label duo-choice-label">With another person</p>
                     <div class="duo-row2">
                       <button class="st-btn" data-act="match" data-role="strategic">Strategic</button>
@@ -275,7 +334,8 @@ registerPanel("duoFlow", {
                     const seat = (s.seats || {})[other(s.you)] || {}, me = (s.seats || {})[s.you] || {};
                     const left = s.waitLeft != null ? Math.max(0, Math.ceil(s.waitLeft - (Date.now() - receivedAt) / 1000)) : null;
                     let partner;
-                    if (seat.kind === "ai") partner = seat.takenOver ? "<b>the AI</b>: no one else joined in time." : "<b>the AI</b>.";
+                    if (seat.kind === "chat") partner = "<b>an AI you can chat with</b> (Claude). It plays by the same simple rules as the plain AI, explains its moves in a chat box, and answers your questions.";
+                    else if (seat.kind === "ai") partner = seat.takenOver ? "<b>the AI</b>: no one else joined in time." : "<b>the AI</b>.";
                     else if (seat.kind === "human" && seat.joined) partner = seat.ready ? "<b>another player</b>, who is ready." : "<b>another player</b>, who is reading how to play.";
                     else partner = `not here yet. ${left != null ? `If nobody joins in <span data-left></span> s, the AI will play the ${esc(ROLE_NAME[other(s.you)].toLowerCase())} role.` : ""}`;
                     const link = invite(s);
@@ -294,14 +354,15 @@ registerPanel("duoFlow", {
                 const c = compare || s.compare;
                 if (c) html = results(s, c);
                 else {
-                    const p = partnerKind(s) === "ai" ? "your AI partner" : "your partner";
+                    const p = partnerKind(s) !== "human" ? "your AI partner" : "your partner";
                     html = `<h2>Game over</h2><p>Three quick questions before your results. Answer from 1 to 7.</p>`;
-                    for (const [k, q, lo, hi] of QUESTIONS) {
+                    const qs = partnerKind(s) === "chat" ? [...QUESTIONS, CHAT_QUESTION] : QUESTIONS;
+                    for (const [k, q, lo, hi] of qs) {
                         let scale = "";
                         for (let v = 1; v <= 7; v++) scale += `<button class="duo-lk${picks[k] === v ? " on" : ""}" data-act="pick" data-q="${k}" data-v="${v}">${v}</button>`;
                         html += `<div class="duo-q"><p>${esc(q(p))}</p><div class="duo-scale">${scale}</div><div class="duo-anchors"><span>${lo}</span><span>${hi}</span></div></div>`;
                     }
-                    const all = QUESTIONS.every(([k]) => picks[k]);
+                    const all = qs.every(([k]) => picks[k]);
                     html += `<div class="duo-nav"><span></span><button class="st-link" data-act="skip">Skip</button>
                         <button class="st-btn st-btn-primary" data-act="submit" ${all ? "" : "disabled"}>See results</button></div>`;
                 }

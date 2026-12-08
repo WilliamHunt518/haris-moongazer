@@ -30,6 +30,8 @@ public final class DuoAI {
         /** Scales every delay; 1 is the data-collection setting. */
         protected final double pace;
         private final Map<String, Double> due = new HashMap<>();
+        /** Told about each action this AI takes and the engine's answer (the chatting partner explains them). */
+        java.util.function.BiConsumer<Map<String, Object>, Map<String, Object>> observer;
 
         Base(long seed, double pace) { this.rng = new Rng(seed); this.pace = pace; }
 
@@ -47,7 +49,9 @@ public final class DuoAI {
         protected Map<String, Object> send(DuoEngine e, String role, Object... kv) {
             Map<String, Object> a = DuoEngine.map(kv);
             a.put("role", role);
-            return e.dispatch(a);
+            Map<String, Object> out = e.dispatch(a);
+            if (observer != null) observer.accept(a, out);
+            return out;
         }
     }
 

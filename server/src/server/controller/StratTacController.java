@@ -45,6 +45,7 @@ public class StratTacController extends AbstractController {
             Object block = m.get("duo");
             this.engine = null;
             this.duoRooms = new DuoRooms(block instanceof Map<?, ?> b ? (Map<String, Object>) b : null, duoDir, duoResultsFile(m), LOGGER);
+            this.duoRooms.chatModel = chatModel();
             LOGGER.info(String.format("%s; STCFG; StratTac duo mode configured", simulator.getState().getTime()));
             return;
         }
@@ -113,6 +114,22 @@ public class StratTacController extends AbstractController {
         DuoRooms r = duoRooms;
         duoRooms = null;
         if (r != null) r.closeAll();
+    }
+
+    private static server.strattac.duo.DuoChat.Model chat;
+    private static boolean chatChecked;
+
+    /** The chatting partner's model, made once per server from the environment; null without ANTHROPIC_API_KEY. */
+    private static synchronized server.strattac.duo.DuoChat.Model chatModel() {
+        if (!chatChecked) {
+            chatChecked = true;
+            try {
+                chat = server.strattac.duo.ClaudeChat.fromEnv();
+            } catch (RuntimeException | LinkageError e) {
+                java.util.logging.Logger.getLogger(StratTacController.class.getName()).warning("Relay Rescue chat partner unavailable: " + e);
+            }
+        }
+        return chat;
     }
 
     public DuoRooms getDuoRooms() {

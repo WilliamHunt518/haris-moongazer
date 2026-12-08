@@ -128,7 +128,17 @@ public class DuoRooms {
 
     public DuoResults results() { return results; }
 
-    public Map<String, Object> rulesJson() { return rulesJson; }
+    /** The chatting partner's model, or null when chat is not available (no API key). */
+    public DuoChat.Model chatModel;
+
+    public boolean chatAvailable() { return chatModel != null; }
+
+    public Map<String, Object> rulesJson() {
+        Map<String, Object> out = new LinkedHashMap<>(rulesJson);
+        out.put("chat", chatAvailable());
+        out.put("chatLimit", DuoChat.gameLimit);
+        return out;
+    }
 
     /**
      * Opens a room. {@code seatKinds} maps each role to "human" (a token is issued), "ai" or "open" (no one yet).
@@ -148,10 +158,16 @@ public class DuoRooms {
         Map<String, String> tokens = new LinkedHashMap<>();
         for (String role : new String[]{DuoRules.STRATEGIC, DuoRules.TACTICAL}) {
             String kind = seatKinds.getOrDefault(role, "open");
-            Seat seat = new Seat(role, kind);
+            Seat seat = new Seat(role, "chat".equals(kind) && chatModel == null ? "ai" : kind);
             if ("human".equals(kind)) { seat.token = randomId(24); seat.lastSeenMs = room.createdMs; tokens.put(role, seat.token); }
             if (agents != null && agents.get(role) != null) { seat.agent = agents.get(role); seat.kind = seat.agent.kind(); }
-            else if ("ai".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s) : new DuoAI.Tactical(s);
+            else if ("chat".equals(kind) && chatModel != null) {
+                DuoChat c = new DuoChat(role, s, chatModel);
+                c.onLine = l -> write(holder[0], DuoEngine.map("seq", 0, "t", l.t(), "type", "chat", "who", l.who(), "text", l.text()));
+                seat.agent = c;
+                seat.kind = c.kind();
+            }
+            else if ("ai".equals(kind) || "chat".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s) : new DuoAI.Tactical(s);
             if (seat.agent != null) seat.ready = seat.joined = true;
             room.seats.put(role, seat);
         }
@@ -198,6 +214,11 @@ public class DuoRooms {
         if ("DUO_ANSWERS".equals(type)) return answers(r, seat, action);
         if (seat.agent != null) return DuoEngine.map("ok", false, "error", "Your seat has been handed to the AI");
         seen(r, seat);
+        if ("DUO_CHAT".equals(type)) {
+            DuoChat chat = chatPartner(r, seat);
+            if (chat == null) return DuoEngine.map("ok", false, "error", "Your partner can't chat");
+            return chat.say(r.engine, action.get("text") instanceof String t ? t : "");
+        }
         if ("DUO_START".equals(type)) {
             synchronized (r) {
                 if (!seat.ready) { seat.ready = true; r.rev++; if (r.firstReadyMs == 0) r.firstReadyMs = clock.getAsLong(); }
@@ -217,6 +238,12 @@ public class DuoRooms {
                 comparePlans(r, (String) a.get("missionId"), mine, ai);
             return out;
         }
+    }
+
+    /** The chatting AI in the other seat, if that is who the player's partner is. */
+    static DuoChat chatPartner(Room r, Seat seat) {
+        Seat other = r.seats.get(DuoRules.STRATEGIC.equals(seat.role) ? DuoRules.TACTICAL : DuoRules.STRATEGIC);
+        return other != null && other.agent instanceof DuoChat c ? c : null;
     }
 
     private static Map<String, Object> counted(Seat seat, String type, Map<String, Object> out) {
@@ -261,11 +288,13 @@ public class DuoRooms {
                 "playerIncompleteAiComplete", r.humanOnlyIncomplete, "aiIncompletePlayerComplete", r.aiOnlyIncomplete);
         Map<String, Object> summary = r.engine.summary();
         boolean counted = results.recordGame(r.id, r.name, r.engine.seed, summary, kinds, actions, cmp);
+        for (Seat s : r.seats.values())
+            if (s.agent instanceof DuoChat c) results.recordChat(r.id, s.role, c.modelName(), c.transcript());
         write(r, DuoEngine.map("seq", 0, "t", r.engine.time(), "type", "result", "name", r.name, "counted", counted,
                 "summary", summary, "planCompare", cmp));
     }
 
-    /** DUO_ANSWERS {trust, understanding, demand} each 1 to 7, or {skip: true}; once per player, after the game. */
+    /** DUO_ANSWERS {trust, understanding, demand} each 1 to 7 (plus chatHelp with the chatting partner), or {skip: true}; once per player, after the game. */
     private Map<String, Object> answers(Room r, Seat seat, Map<String, Object> action) {
         if (!"ended".equals(r.engine.phase())) return DuoEngine.map("ok", false, "error", "The game has not ended");
         record(r);
@@ -276,6 +305,10 @@ public class DuoRooms {
                     return DuoEngine.map("ok", false, "error", "Each answer must be a whole number from 1 to 7");
                 a.put(k, n.intValue());
             }
+            // With the chatting partner, a fourth (optional) question: how much the chat helped
+            if (chatPartner(r, seat) != null && action.get("chatHelp") instanceof Number n
+                    && n.doubleValue() == Math.rint(n.doubleValue()) && n.intValue() >= 1 && n.intValue() <= 7)
+                a.put("chatHelp", n.intValue());
             Seat partner = r.seats.get(DuoRules.STRATEGIC.equals(seat.role) ? DuoRules.TACTICAL : DuoRules.STRATEGIC);
             results.recordAnswers(r.id, seat.role, partner.takenOver ? "ai" : partner.kind, a);
         }
@@ -303,6 +336,8 @@ public class DuoRooms {
         extra.put("team", r.name);
         extra.put("rev", r.rev);
         if ("setup".equals(r.engine.phase())) extra.put("waitLeft", waitLeft(r, clock.getAsLong()));
+        DuoChat chat = seat == null ? null : chatPartner(r, seat);
+        if (chat != null) extra.put("chat", chat.stateJson());
         if (seat != null && "ended".equals(r.engine.phase())) {
             extra.put("answered", seat.answered);
             if (seat.answered) extra.put("compare", compare(r));

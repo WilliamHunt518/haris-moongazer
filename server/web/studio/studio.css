@@ -597,3 +597,20 @@ html, body { margin: 0; height: 100%; background: var(--st-bg); color: var(--st-
 .duo-invite { display: flex; gap: 8px; margin-bottom: 10px; }
 .duo-invite input { flex: 1; font: inherit; font-size: 12px; font-family: var(--st-mono); padding: 6px 8px; border-radius: 5px; border: 1px solid var(--st-line-strong); background: #0b1220; color: var(--st-text); }
 .duo-wait { color: #fde68a; }
+
+/* Chat with the AI partner (Relay Rescue, chatting partner only) */
+.duo-chat { position: fixed; right: 16px; bottom: 132px; width: 340px; max-height: 340px; display: flex; flex-direction: column; z-index: 40;
+    background: rgba(15,23,42,.96); border: 1px solid rgba(139,92,246,.55); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 13px; }
+.duo-chat.min .duo-chat-lines, .duo-chat.min form, .duo-chat.min .duo-chat-note { display: none; }
+.duo-chat-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.08); color: #c4b5fd; }
+.duo-chat-lines { list-style: none; margin: 0; padding: 8px 10px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.duo-chat-lines li { line-height: 1.35; color: var(--st-text); }
+.duo-chat-who { display: block; font-size: 11px; color: var(--st-muted); }
+.duo-chat-you { align-self: flex-end; background: rgba(34,211,238,.12); border-radius: 8px; padding: 4px 8px; max-width: 85%; }
+.duo-chat-partner { background: rgba(139,92,246,.16); border-radius: 8px; padding: 4px 8px; max-width: 90%; }
+.duo-chat-note { color: var(--st-text-2); font-size: 12px; }
+.duo-chat-lines li.duo-chat-note { color: var(--st-text-2); }
+.duo-chat-typing { opacity: .7; }
+.duo-chat-form { display: flex; gap: 6px; padding: 6px 10px; }
+.duo-chat-form input { flex: 1; min-width: 0; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); border-radius: 6px; color: var(--st-text); padding: 5px 8px; font: inherit; }
+p.duo-chat-note { margin: 0; padding: 0 10px 8px; font-size: 11px; color: var(--st-muted); }
