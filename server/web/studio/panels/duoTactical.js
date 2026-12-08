@@ -317,6 +317,17 @@ registerPanel("duoMissionMap", {
 
         // pointerdown, not click: these layers are redrawn every tick, which would swallow a click
         if (partner) hint.style.display = "none";
+        // The team's drones, pinned down the side of the map: drag one from here onto a task, wherever the drone is
+        const dock = partner ? null : div("duo-dock", el);
+        if (dock) dock.addEventListener("pointerdown", (e) => {
+            const c = e.target.closest("[data-drone]");
+            if (!c || e.button !== 0) return;
+            c.setPointerCapture(e.pointerId);
+            const b = c.getBoundingClientRect();
+            drag = { droneId: c.dataset.drone, x: 0, y: 0, startX: e.clientX, startY: e.clientY, moved: false, target: null,
+                from: map.clientToWorld(b.right, b.top + b.height / 2) };
+            e.preventDefault();
+        });
         tasksL.addEventListener("pointerdown", (e) => {
             if (partner) return;
             const g = e.target.closest("[data-task]");
@@ -334,7 +345,7 @@ registerPanel("duoMissionMap", {
             drag = { droneId: g.dataset.drone, x: p.x, y: p.y, startX: e.clientX, startY: e.clientY, moved: false, target: null };
             e.preventDefault();
         });
-        map.svg.addEventListener("pointermove", (e) => {
+        window.addEventListener("pointermove", (e) => {
             if (!drag || !last) return;
             if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 5) drag.moved = true;
             const p = map.clientToWorld(e.clientX, e.clientY);
@@ -342,7 +353,7 @@ registerPanel("duoMissionMap", {
             drag.target = drag.moved ? nearestUsable(last, drag.droneId, p) : null;
             drawDrag(last);
         });
-        map.svg.addEventListener("pointerup", () => {
+        window.addEventListener("pointerup", () => {
             if (!drag) return;
             const d = drag;
             drag = null;
@@ -377,7 +388,8 @@ registerPanel("duoMissionMap", {
             const to = t ? t.waypoint : { x: drag.x, y: drag.y };
             const u = (2 * m.radius * 1.35) / Math.max(150, Math.min(el.clientWidth, el.clientHeight) - 40);
             const col = dtype(ctx, dr.type).colour;
-            setSvg(dragL, `<line x1="${dr.pos.x}" y1="${dr.pos.y}" x2="${to.x}" y2="${to.y}" stroke="${col}" stroke-width="${2 * u}" stroke-dasharray="${5 * u} ${3 * u}"/>`
+            const from = drag.from || dr.pos;
+            setSvg(dragL, `<line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" stroke="${col}" stroke-width="${2 * u}" stroke-dasharray="${5 * u} ${3 * u}"/>`
                 + (t ? `<circle cx="${to.x}" cy="${to.y}" r="${20 * u}" fill="none" stroke="#fff" stroke-width="${2.5 * u}"/>` : "")
                 + `<image href="${esc(dtype(ctx, dr.type).icon)}" x="${drag.x - 9 * u}" y="${drag.y - 9 * u}" width="${18 * u}" height="${18 * u}" opacity="0.8"/>`);
         }
@@ -386,11 +398,13 @@ registerPanel("duoMissionMap", {
         function draw(s) {
             const m = selectedMission(store, s);
             const hub = (ctx.config.strattac.world || {}).hub || [700, 400];
-            if (!m) { setSvg(zones, ""); setSvg(tasksL, ""); setSvg(routes, ""); dronesL.innerHTML = ""; patch(hint, ""); return; }
+            if (!m) { setSvg(zones, ""); setSvg(tasksL, ""); setSvg(routes, ""); dronesL.innerHTML = ""; patch(hint, ""); if (dock) patch(dock, ""); return; }
             if (fitted !== m.id) {
                 fitted = m.id;
                 const r = m.radius * 1.35;
-                map.fit({ x: m.center.x - r, y: m.center.y - r, w: 2 * r, h: 2 * r }, 20);
+                // Room on the left for the drone dock
+                const extra = dock ? 170 * (2 * r) / Math.max(150, el.clientHeight - 40) : 0;
+                map.fit({ x: m.center.x - r - extra, y: m.center.y - r, w: 2 * r + extra, h: 2 * r }, 20);
             }
             const { chains } = draftOf(store, s, m);
             const sel = s.drones.find((d) => d.id === store.drone && d.missionId === m.id) || null;
@@ -410,6 +424,18 @@ registerPanel("duoMissionMap", {
             }
             setSvg(routes, r);
 
+            // Under each task, as in the study: drones planned of each type it needs, "1/1F 0/1C" (green once covered)
+            function staffLabel(t, x, y) {
+                const ty = n(30);
+                if (t.status === "completed") return `<text x="${x}" y="${y + ty}" text-anchor="middle" fill="#4ade80" font-size="${n(12)}" font-family="monospace" ${HALO} stroke-width="${n(3)}">✓</text>`;
+                const have = staffing(s, m, chains, t);
+                const met = DUO_TYPES.every((k) => have[k] >= (t.need[k] || 0));
+                const spans = DUO_TYPES.filter((k) => t.need[k] > 0).map((k, i) => {
+                    const col = met ? "#4ade80" : have[k] >= t.need[k] ? "#9ca3af" : dtype(ctx, k).text;
+                    return `<tspan fill="${col}">${i ? " " : ""}${have[k]}/${t.need[k]}${esc(dtype(ctx, k).short)}</tspan>`;
+                }).join("");
+                return `<text x="${x}" y="${y + ty}" text-anchor="middle" font-size="${n(11.5)}" font-weight="700" font-family="monospace" ${HALO} stroke-width="${n(3)}">${spans}</text>`;
+            }
             let w = "";
             for (const t of m.tasks) {
                 const { x, y } = t.waypoint;
@@ -421,6 +447,7 @@ registerPanel("duoMissionMap", {
                     + `<circle cx="${x}" cy="${y}" r="${n(14)}" fill="rgba(15,23,42,.9)" stroke="${c}" stroke-width="${n(2)}"/>`
                     + `<image href="${TASK_ICON[t.type]}" x="${x - n(9)}" y="${y - n(9)}" width="${n(18)}" height="${n(18)}" opacity="${t.status === "completed" ? 0.4 : 1}"/>`
                     + `<text x="${x}" y="${y - n(20)}" text-anchor="middle" fill="#e5e7eb" font-size="${n(12)}" font-family="sans-serif" ${HALO} stroke-width="${n(3)}">${esc(t.name)}</text>`
+                    + staffLabel(t, x, y)
                     + (order >= 0 ? `<circle cx="${x + n(14)}" cy="${y + n(12)}" r="${n(8)}" fill="#fff"/><text x="${x + n(14)}" y="${y + n(16)}" text-anchor="middle" font-size="${n(11)}" font-weight="700" fill="#111827">${order + 1}</text>` : "")
                     + "</g>";
             }
@@ -435,7 +462,13 @@ registerPanel("duoMissionMap", {
                     + `<image href="${esc(t.icon)}" x="${x.pos.x - n(10)}" y="${x.pos.y - n(10)}" width="${n(20)}" height="${n(20)}"/></g>`;
             }
             dronesL.innerHTML = d;
-            if (!partner) patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: drag it onto its next task, or click its tasks in order (numbers show its chain)` : "Drag a drone onto a task to add it to the drone's chain, or click a drone, then its tasks"}</span>`);
+            if (dock) patch(dock, teamOf(s, m.id).map((x) => {
+                const t = dtype(ctx, x.type), n2 = (chains[x.id] || []).length + (x.state === "working" ? 1 : 0);
+                const state = x.state === "flying" ? (x.purpose === "to_mission" ? "flying in" : "moving") : x.state === "working" ? "working" : x.state === "waiting" ? "waiting" : "idle";
+                return `<div class="duo-dock-d${x.id === store.drone ? " sel" : ""}" data-drone="${esc(x.id)}" style="--c:${t.colour}" title="Drag onto a task">${icon(ctx, x.type, 22)}`
+                    + `<span><b>${esc(droneName(ctx, x.id))}</b><small>${state}${n2 ? ` · ${n2} task${n2 === 1 ? "" : "s"}` : ""}</small></span></div>`;
+            }).join(""));
+            if (!partner) patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: drag it onto its next task, or click its tasks in order (numbers show its chain)` : "Drag a drone (on the map or from the left) onto a task to add it to the drone's chain, or click a drone, then its tasks"}</span>`);
         }
         return { update(s) { if (!s.missions) return; last = s; draw(s); }, destroy() { map.destroy(); } };
     },

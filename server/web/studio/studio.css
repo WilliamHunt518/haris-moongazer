@@ -678,3 +678,13 @@ p.duo-chat-note { margin: 0; padding: 0 10px 8px; font-size: 11px; color: var(--
 .duo-menu { display: flex; align-items: center; gap: 6px; margin-left: 10px; font-size: 13px; color: var(--st-text-2); }
 .duo-menu-confirm { display: flex; align-items: center; gap: 6px; }
 .duo-menu [hidden] { display: none; }
+
+/* The team's drones pinned down the side of the tactical mission map */
+.duo-dock { position: absolute; left: 8px; top: 8px; z-index: 3; display: flex; flex-direction: column; gap: 5px; max-height: calc(100% - 40px); overflow-y: auto; user-select: none; }
+.duo-dock:empty { display: none; }
+.duo-dock-d { display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 5px; border-radius: 8px; cursor: grab; touch-action: none;
+    background: rgba(15,23,42,.92); border: 1px solid rgba(255,255,255,.12); border-left: 3px solid var(--c); }
+.duo-dock-d:hover { border-color: rgba(255,255,255,.35); border-left-color: var(--c); }
+.duo-dock-d.sel { outline: 2px solid #fff; }
+.duo-dock-d span { display: flex; flex-direction: column; line-height: 1.15; font-size: 12px; }
+.duo-dock-d small { color: var(--st-muted); font-size: 11px; }
