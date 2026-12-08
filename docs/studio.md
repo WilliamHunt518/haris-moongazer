@@ -201,7 +201,27 @@ of "On it", "Can't spare one", "Hurry please", "Thanks") and `DUO_VIEW` (logs wh
 a task more drones of a type than it needs, or a drone a task that does not use its type, is refused.
 
 Each room's events are written as it plays to `log/duo/<time>_<room>_<seed>.jsonl` (ignored by git); `"logDir"` in the
-`strattac` block moves or turns off these files.
+`strattac` block moves or turns off these files. When a player deploys a plan, the log also gets an `ai_plan_compare`
+event: the projected finish of the player's plan next to the simple AI's plan for the same team at the same moment.
+
+### The visit: how-to-play, end questions and results
+
+The `duoFlow` overlay takes a visitor through the game: the start screen (pick a role and partner), four how-to-play
+cards for the chosen role, the game, three questions, then the results.
+
+- **Questions** (`DUO_ANSWERS` with `trust`, `understanding` and `demand`, each a whole number from 1 to 7, or
+  `{"skip": true}`), once per player after the game: how much they trusted their partner, how well they understood
+  what the partner was doing, and how mentally demanding the game was.
+- **Results**: the team score, the share of other games it beat, a histogram of their scores, and the top ten under
+  generated team names (for example "Swift Heron"). `DUO_ANSWERS` answers with this comparison, and the state carries it
+  as `compare` once the player has answered.
+
+Finished games and answers are kept in a results file, one JSON object per line, so the comparison survives restarts:
+`{"type": "game", ...}` (date, room, team name, seed, seat kinds, actions per seat, score, summary, the plan comparison)
+and `{"type": "answers", ...}` (date, room, role, partner kind, the three answers). Nothing identifies a person: no
+address, browser or time of day. A game counts for the comparison only when a human seat sent at least one game action.
+The file is `HARIS_DUO_RESULTS`, else the scenario's `"resultsFile"`, else `log/duo/results.jsonl`; `false` keeps results in
+memory only. A hosted demo (`HARIS_HOSTED`) keeps them only when `HARIS_DUO_RESULTS` is set.
 
 ### The simple AI partners
 

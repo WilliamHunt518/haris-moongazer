@@ -91,71 +91,169 @@ registerPanel("duoPartner", {
     },
 });
 
-// ── The game's flow, over the whole view: choose a game, start it, and the end screen ────────────────────────────
+// ── The game's flow, over the whole view: choose a game, a short how-to-play, start it, end questions, results ───
+const TUTORIAL = {
+    strategic: (r) => [
+        ["You run the hub", "Search and rescue missions appear on the map and in the list on the left. Each one needs a team of drones from the hub. Your partner, the tactical player, plans what each drone in the team does."],
+        ["Send a team", "Every mission uses three of the four drone types: Fast, Camera, Lifter and Medic. The picker starts at the smallest team that can do every task (the most any single task needs of each type). Press Send. Missions lose points while they wait, faster for big ones."],
+        ["Answer requests", `About half of all missions uncover a new task, usually one that needs the type the team does not have. Your partner then asks you for it, and the request appears at the top of your list in red. Send one of the nearest drones, or click one on the map. A new task finished within ${Math.round(r.discoveredBonusWindow)} s earns a bonus.`],
+        ["Plan ahead", "The forecast shows how busy the next two minutes look and which types missions will lack, so keep some of each type at the hub. Drones your partner releases fly home to you. The four buttons in the top bar send your partner a quick message."],
+    ],
+    tactical: (r) => [
+        ["You plan the missions", "Your partner, the strategic player, sends a team of drones to each new mission. You decide which tasks each drone does, and in what order. Tasks score points when done; the sooner the better."],
+        ["Plan a team", "Choose a mission on the left. Click a drone, then click its tasks in order, in the list or on the map. Drones on the same task wait for each other and start together. The timeline shows when each task will start. Press Deploy plan to send them."],
+        ["New tasks", `About half of all missions uncover a new task. If it needs a drone type your team lacks, press its Ask button and your partner will send one. Finish a new task within ${Math.round(r.discoveredBonusWindow)} s for a bonus.`],
+        ["Release spare drones", "When no task left on a mission uses a drone, release it so your partner can send it elsewhere. The four buttons in the top bar send your partner a quick message."],
+    ],
+};
+
+const QUESTIONS = [
+    ["trust", (p) => `How much did you trust ${p} to do their part well?`, "Not at all", "Completely"],
+    ["understanding", (p) => `How well did you understand what ${p} was doing, and why?`, "Not at all", "Completely"],
+    ["demand", () => "How mentally demanding was the game?", "Very low", "Very high"],
+];
+
+function histogramSvg(h) {
+    const n = h.counts.length, max = Math.max(1, ...h.counts), W = 360, H = 90, bw = W / n;
+    let bars = "";
+    h.counts.forEach((c, i) => {
+        const bh = c ? Math.max(3, (c / max) * (H - 16)) : 0;
+        bars += `<rect x="${i * bw + 1}" y="${H - 14 - bh}" width="${bw - 2}" height="${bh}" rx="2" fill="${i === h.you ? "#22d3ee" : "#374151"}"/>`;
+    });
+    bars += `<path d="M${h.you * bw + bw / 2} ${H - 12} l-5 8 h10 z" fill="#22d3ee"/>`;
+    return `<svg class="duo-hist" viewBox="0 0 ${W} ${H}" role="img" aria-label="Scores of other teams">${bars}`
+        + `<text x="0" y="${H}" fill="#6b7280" font-size="10">${h.start}</text>`
+        + `<text x="${W}" y="${H}" fill="#6b7280" font-size="10" text-anchor="end">${h.start + h.width * n}</text></svg>`;
+}
+
 registerPanel("duoFlow", {
     create(el, ctx) {
         const card = div("duo-flow", el);
-        let shown = "";
+        let shown = "", last = null, tut = 0, picks = {}, compare = null, sending = false;
         async function newGame(seats, role) {
             const r = await fetch("/strattac/room", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seats }) });
-            if (!r.ok) { card.querySelector(".duo-err").textContent = (await r.text()) || "The server could not start a game."; return; }
+            if (!r.ok) { const e = card.querySelector(".duo-err"); if (e) e.textContent = (await r.text()) || "The server could not start a game."; return; }
             const room = await r.json();
             const open = (asRole) => "studio.html?" + new URLSearchParams({ view: asRole, room: room.roomId, token: room.tokens[asRole] });
             try { sessionStorage.setItem("relay-room", JSON.stringify({ room: room.roomId, token: room.tokens[role] })); } catch (e) { /* ignore */ }
             if (seats.strategic === "human" && seats.tactical === "human") window.open(open(other(role)), "_blank");
             location.href = open(role);
         }
+        const solo = (role) => newGame(role === "strategic" ? { strategic: "human", tactical: "ai" } : { strategic: "ai", tactical: "human" }, role);
         function leave() {
             try { sessionStorage.removeItem("relay-room"); } catch (e) { /* ignore */ }
             location.href = "studio.html?view=" + encodeURIComponent(ctx.viewName);
         }
+        async function answer(skip) {
+            if (sending) return;
+            sending = true;
+            const r = await ctx.send(skip ? { type: "DUO_ANSWERS", skip: true } : { type: "DUO_ANSWERS", ...picks });
+            sending = false;
+            if (r.ok) compare = r.compare;
+            render();
+        }
         card.addEventListener("click", (e) => {
-            const b = e.target.closest("button[data-act]");
+            const b = e.target.closest("[data-act]");
             if (!b) return;
             const act = b.dataset.act;
-            if (act === "solo-strategic") newGame({ strategic: "human", tactical: "ai" }, "strategic");
-            else if (act === "solo-tactical") newGame({ strategic: "ai", tactical: "human" }, "tactical");
+            if (act === "solo-strategic") solo("strategic");
+            else if (act === "solo-tactical") solo("tactical");
             else if (act === "pair") newGame({ strategic: "human", tactical: "human" }, ctx.viewName === "tactical" ? "tactical" : "strategic");
+            else if (act === "next") { tut++; render(); }
+            else if (act === "back") { tut = Math.max(0, tut - 1); render(); }
             else if (act === "start") ctx.send({ type: "DUO_START" });
-            else if (act === "again") leave();
+            else if (act === "pick") { picks[b.dataset.q] = Number(b.dataset.v); render(); }
+            else if (act === "submit") answer(false);
+            else if (act === "skip") answer(true);
+            else if (act === "again-other") solo(other(last.you));
+            else if (act === "again-same") solo(last.you);
+            else if (act === "leave") leave();
         });
-        return {
-            update(s) {
-                let html = "";
-                if (s.phase === "lobby" || s.phase === "gone") {
-                    html = `<h2>Relay Rescue</h2>
-                        <p>Drone search and rescue for two. The <b>strategic</b> player sends teams of drones from the hub to new missions
-                        and answers calls for help. The <b>tactical</b> player plans each team through its tasks. Missions often
-                        uncover a new task that needs a drone the team does not have, so you will need each other.</p>
-                        ${s.phase === "gone" ? '<p class="duo-err">That game has finished or expired.</p>' : '<p class="duo-err"></p>'}
-                        <div class="duo-choices">
-                          <button class="st-btn st-btn-primary" data-act="solo-strategic">Play strategic with an AI partner</button>
-                          <button class="st-btn st-btn-primary" data-act="solo-tactical">Play tactical with an AI partner</button>
-                          <button class="st-btn" data-act="pair">Two players on this computer (opens a second tab)</button>
-                        </div>`;
-                } else if (s.phase === "setup") {
-                    const seat = s.seats && s.seats[other(s.you)];
-                    const partner = !seat ? "" : seat.kind === "ai" ? "an AI" : "another player";
-                    html = `<h2>You are the ${esc(ROLE_NAME[s.you] || "")} player</h2>
-                        <p>${s.you === "strategic"
-                            ? "Send each new mission a team of drones from the hub, watch the forecast for big missions, and answer your partner's requests for drone types their teams lack."
-                            : "Each team your partner sends is yours to plan: chain every drone through the mission's tasks in a good order. When a mission uncovers a task your team cannot do, ask for the drone type you need."}</p>
-                        <p>Your partner is <b>${esc(partner)}</b>. The game lasts ${fmtClock(s.duration)}.</p>
-                        <div class="duo-choices"><button class="st-btn st-btn-primary" data-act="start">Start the game</button></div>`;
-                } else if (s.phase === "ended" && s.summary) {
-                    const sm = s.summary, role = s.you === "strategic" ? sm.strategic : sm.tactical;
-                    const line = s.you === "strategic"
-                        ? `You answered ${role.requestsAnswered} requests${role.meanRequestResponse != null ? `, in ${role.meanRequestResponse} s on average` : ""}.`
-                        : `You deployed ${role.plansDeployed} plans and asked for help ${role.requests} times.`;
-                    html = `<h2>Game over</h2><p class="duo-big">Team score <b>${sm.score}</b></p>
-                        <p>${sm.tasksCompleted} tasks done, ${sm.tasksFailed} unfinished; ${sm.missionsCompleted} of ${sm.missions} missions completed;
-                        ${sm.discovered} tasks discovered, ${sm.discoveredOnTime} finished in time for the bonus.</p><p>${esc(line)}</p>
-                        <div class="duo-choices"><button class="st-btn st-btn-primary" data-act="again">Play again</button></div>`;
+
+        function partnerKind(s) {
+            const seat = s.seats && s.seats[other(s.you)];
+            return !seat ? "" : seat.kind === "ai" ? "ai" : "human";
+        }
+
+        function results(s, c) {
+            const sm = s.summary, role = s.you === "strategic" ? sm.strategic : sm.tactical;
+            const line = s.you === "strategic"
+                ? `You answered ${role.requestsAnswered} request${role.requestsAnswered === 1 ? "" : "s"}${role.meanRequestResponse != null ? `, in ${role.meanRequestResponse} s on average` : ""}.`
+                : `You deployed ${role.plansDeployed} plan${role.plansDeployed === 1 ? "" : "s"} and asked for help ${role.requests} time${role.requests === 1 ? "" : "s"}.`;
+            const versus = c.games === 0 ? "Yours is the first team on the board."
+                : `Your team scored higher than <b>${c.percentile}%</b> of the ${c.games} other game${c.games === 1 ? "" : "s"} played so far.`;
+            let top = "";
+            for (const t of c.top) top += `<tr class="${t.you ? "you" : ""}"><td>${t.rank}</td><td>${esc(t.name)}${t.you ? " (you)" : ""}</td><td class="st-dim">${esc(t.partner)}</td><td>${t.score}</td></tr>`;
+            if (c.rank && c.rank > c.top.length) top += `<tr class="you"><td>${c.rank}</td><td>${esc(c.name)} (you)</td><td></td><td>${c.score}</td></tr>`;
+            const ai = partnerKind(s) === "ai";
+            return `<h2>Game over</h2><p class="st-dim duo-team-name">Your team: <b>${esc(c.name)}</b></p>
+                <p class="duo-big">Team score <b>${c.score}</b></p>
+                <p>${versus}</p>
+                ${c.games ? histogramSvg(c.histogram) : ""}
+                <p class="duo-small">${sm.tasksCompleted} tasks done, ${sm.tasksFailed} unfinished; ${sm.missionsCompleted} of ${sm.missions} missions completed;
+                    ${sm.discovered} new tasks found, ${sm.discoveredOnTime} finished in time for the bonus. ${esc(line)}</p>
+                ${c.top.length ? `<table class="duo-board"><thead><tr><th>#</th><th>Team</th><th></th><th>Score</th></tr></thead><tbody>${top}</tbody></table>` : ""}
+                <div class="duo-choices">${ai
+                    ? `<button class="st-btn st-btn-primary" data-act="again-other">Play again as the ${esc(ROLE_NAME[other(s.you)].toLowerCase())} player</button>
+                       <button class="st-btn" data-act="again-same">Play again as the ${esc(ROLE_NAME[s.you].toLowerCase())} player</button>`
+                    : '<button class="st-btn st-btn-primary" data-act="leave">Back to the start</button>'}</div>`;
+        }
+
+        function render() {
+            const s = last;
+            if (!s) return;
+            let html = "";
+            if (s.phase === "lobby" || s.phase === "gone") {
+                html = `<h2>Relay Rescue</h2>
+                    <p>Drone search and rescue for two. The <b>strategic</b> player sends teams of drones from the hub to new missions
+                    and answers calls for help. The <b>tactical</b> player plans each team through its tasks. Missions often
+                    uncover a new task that needs a drone the team does not have, so you will need each other.</p>
+                    <p class="st-dim duo-small">A game lasts ${fmtClock((ctx.config.rules || {}).duration || 360)}, after a short how-to-play. At the end you answer three quick questions
+                    and see how your team compares with others. Nothing that identifies you is kept.</p>
+                    ${s.phase === "gone" ? '<p class="duo-err">That game has finished or expired.</p>' : '<p class="duo-err"></p>'}
+                    <div class="duo-choices">
+                      <button class="st-btn st-btn-primary" data-act="solo-strategic">Play strategic with an AI partner</button>
+                      <button class="st-btn st-btn-primary" data-act="solo-tactical">Play tactical with an AI partner</button>
+                      <button class="st-btn" data-act="pair">Two players on this computer (opens a second tab)</button>
+                    </div>`;
+            } else if (s.phase === "setup") {
+                const pages = (TUTORIAL[s.you] || TUTORIAL.strategic)(ctx.config.rules || {});
+                tut = Math.min(tut, pages.length);
+                if (tut < pages.length) {
+                    const [head, text] = pages[tut];
+                    html = `<p class="duo-kicker">How to play · the ${esc((ROLE_NAME[s.you] || "").toLowerCase())} player · ${tut + 1} of ${pages.length}</p>
+                        <h2>${esc(head)}</h2><p>${text}</p>
+                        <div class="duo-dots">${pages.map((_, i) => `<i class="${i === tut ? "on" : ""}"></i>`).join("")}</div>
+                        <div class="duo-nav">${tut ? '<button class="st-btn" data-act="back">Back</button>' : "<span></span>"}
+                          <button class="st-link" data-act="start">Skip and start</button>
+                          <button class="st-btn st-btn-primary" data-act="next">Next</button></div>`;
+                } else {
+                    const partner = partnerKind(s) === "ai" ? "an AI" : partnerKind(s) ? "another player" : "";
+                    html = `<h2>Ready?</h2>
+                        <p>You are the <b>${esc((ROLE_NAME[s.you] || "").toLowerCase())}</b> player. Your partner is <b>${esc(partner)}</b>. The game lasts ${fmtClock(s.duration)}.</p>
+                        <div class="duo-nav"><button class="st-btn" data-act="back">Back</button><span></span>
+                          <button class="st-btn st-btn-primary" data-act="start">Start the game</button></div>`;
                 }
-                el.hidden = !html;
-                if (html !== shown) { shown = html; card.innerHTML = html; }
-            },
-        };
+            } else if (s.phase === "ended" && s.summary) {
+                const c = compare || s.compare;
+                if (c) html = results(s, c);
+                else {
+                    const p = partnerKind(s) === "ai" ? "your AI partner" : "your partner";
+                    html = `<h2>Game over</h2><p>Three quick questions before your results. Answer from 1 to 7.</p>`;
+                    for (const [k, q, lo, hi] of QUESTIONS) {
+                        let scale = "";
+                        for (let v = 1; v <= 7; v++) scale += `<button class="duo-lk${picks[k] === v ? " on" : ""}" data-act="pick" data-q="${k}" data-v="${v}">${v}</button>`;
+                        html += `<div class="duo-q"><p>${esc(q(p))}</p><div class="duo-scale">${scale}</div><div class="duo-anchors"><span>${lo}</span><span>${hi}</span></div></div>`;
+                    }
+                    const all = QUESTIONS.every(([k]) => picks[k]);
+                    html += `<div class="duo-nav"><span></span><button class="st-link" data-act="skip">Skip</button>
+                        <button class="st-btn st-btn-primary" data-act="submit" ${all ? "" : "disabled"}>See results</button></div>`;
+                }
+            }
+            el.hidden = !html;
+            if (html !== shown) { shown = html; card.innerHTML = html; }
+        }
+        return { update(s) { last = s; render(); } };
     },
 });
 
