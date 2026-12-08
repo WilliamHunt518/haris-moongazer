@@ -28,7 +28,8 @@ import java.util.function.Consumer;
 public class DuoEngine {
 
     public static final double TICK = 0.1;
-    public static final String[] PINGS = {"On it", "Can't spare one", "Hurry please", "Thanks"};
+    public static final String PING_SEND_HOME = "Send drones home when free", PING_SENDING_HOME = "Sending drones home";
+    public static final String[] PINGS = {"On it", "Can't spare one", "Hurry please", "Thanks", PING_SEND_HOME, PING_SENDING_HOME};
     private static final long DISCOVERY_SALT = 0xd15c;
 
     public final DuoRules rules;
@@ -278,6 +279,24 @@ public class DuoEngine {
         score.discovered++;
         log("task_discovered", null, "missionId", m.id, "taskId", task.id, "taskType", type, "need", task.need,
                 "needsMissingType", task.need.getOrDefault(m.missingType, 0) > 0, "fromTaskId", done.id);
+        // Often more turns up with it: one or two tasks of the types the team already has, so drones sent home early
+        // can be missed (Will, 8 Dec)
+        double extraRoll = discoveryRng.next();
+        int extra = extraRoll < rules.pDiscoverTwoMore ? 2 : extraRoll < rules.pDiscoverTwoMore + rules.pDiscoverOneMore ? 1 : 0;
+        List<Integer> own = new ArrayList<>();
+        for (DuoRules.TaskType tt : DuoRules.TASKS) if (tt.fitsWithin(m.types)) own.add(tt.id);
+        for (int i = 0; i < extra; i++) {
+            int et = own.get(discoveryRng.randInt(0, own.size()));
+            existing.add(task.waypoint);
+            Pt ewp = DuoGen.placeWaypoint(discoveryRng, done.waypoint, rules.zoneRadius * 0.7, existing);
+            double ex = ewp.x - m.center.x, ey = ewp.y - m.center.y, er = Math.hypot(ex, ey);
+            if (er > max) ewp = new Pt(Math.round(m.center.x + ex / er * max), Math.round(m.center.y + ey / er * max));
+            task = newTask(m, et, ewp, true);
+            m.tasks.add(task);
+            score.discovered++;
+            log("task_discovered", null, "missionId", m.id, "taskId", task.id, "taskType", et, "need", task.need,
+                    "needsMissingType", false, "fromTaskId", done.id, "extra", true);
+        }
     }
 
     private void completeMission(Mission m) {
@@ -621,6 +640,7 @@ public class DuoEngine {
     public List<Mission> missions() { return missions; }
     public Map<String, Drone> drones() { return drones; }
     public List<Request> requests() { return requests; }
+    public List<DuoModel.Ping> pings() { return pings; }
 
     // ---- Helpers ---------------------------------------------------------------------------------------------
 

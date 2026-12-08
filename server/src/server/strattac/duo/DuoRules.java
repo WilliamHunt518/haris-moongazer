@@ -62,6 +62,8 @@ public final class DuoRules {
     public double zoneRadius = 95;
     public double pDiscoverUncover = 0.33;   // chance a finished Recce/search/survey uncovers a task
     public double pDiscoverOther = 0.17;     // chance any other finished task does
+    public double pDiscoverOneMore = 0.4;    // a discovery brings one more task of the team's own types...
+    public double pDiscoverTwoMore = 0.2;    // ...or two more
     public double pNeedsMissingType = 0.75;  // share of discovered tasks that need the mission's missing type
     public double penaltyScale = 0.015;       // waiting penalty per second = size rate x task points x this
     public double discoveredPenaltyFactor = 2;
@@ -97,6 +99,8 @@ public final class DuoRules {
         r.pDiscoverUncover = num(o, "pDiscoverUncover", r.pDiscoverUncover);
         r.pDiscoverOther = num(o, "pDiscoverOther", r.pDiscoverOther);
         r.pNeedsMissingType = num(o, "pNeedsMissingType", r.pNeedsMissingType);
+        r.pDiscoverOneMore = num(o, "pDiscoverOneMore", r.pDiscoverOneMore);
+        r.pDiscoverTwoMore = num(o, "pDiscoverTwoMore", r.pDiscoverTwoMore);
         r.penaltyScale = num(o, "penaltyScale", r.penaltyScale);
         r.discoveredPenaltyFactor = num(o, "discoveredPenaltyFactor", r.discoveredPenaltyFactor);
         r.discoveredBonusWindow = num(o, "discoveredBonusWindow", r.discoveredBonusWindow);

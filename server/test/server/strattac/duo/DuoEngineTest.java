@@ -50,7 +50,9 @@ class DuoEngineTest {
                 missions++;
                 boolean found = false;
                 for (Task t : m.tasks) {
-                    if (t.discovered) { found = true; discoveries++; if (t.need.getOrDefault(m.missingType, 0) > 0) needingMissing++; }
+                    // The first task a discovery adds is the one that usually needs the missing type; any more are of the team's types
+                    if (t.discovered && !found) { discoveries++; if (t.need.getOrDefault(m.missingType, 0) > 0) needingMissing++; }
+                    if (t.discovered) found = true;
                     if ("completed".equals(t.status)) completed++; else failed++;
                 }
                 if (found) discoveredMissions++;

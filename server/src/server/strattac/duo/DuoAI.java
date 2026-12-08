@@ -94,7 +94,11 @@ public final class DuoAI {
     public static class Strategic extends Base {
         private final Set<String> cantSparePinged = new HashSet<>();
 
-        public Strategic(long seed) { this(seed, 1); }
+        /** Delays are this many times the data-collection values (Will, 8 Dec: a little slower, so players can follow). */
+        public static final double PACE = 1.3;
+        private double askedHomeAt = -1e9;
+
+        public Strategic(long seed) { this(seed, PACE); }
         public Strategic(long seed, double pace) { super(seed ^ 0x57a7, pace); }
 
         @Override
@@ -104,6 +108,11 @@ public final class DuoAI {
                 if (!"waiting".equals(m.status) || !ready("send:" + m.id, now, 3, 6)) continue;
                 Map<String, Integer> team = team(e, m);
                 if (team != null) send(e, role, "type", "DUO_DISPATCH", "missionId", m.id, "counts", team);
+                else if (now - askedHomeAt > 30) {
+                    // The hub is short of a type this mission needs: ask the tactical player for spare drones back
+                    askedHomeAt = now;
+                    send(e, role, "type", "DUO_PING", "text", DuoEngine.PING_SEND_HOME);
+                }
             }
             for (Request r : e.requests()) {
                 if (!"open".equals(r.status) || !ready("req:" + r.id + ":" + r.sent, now, 2, 5)) continue;
@@ -223,7 +232,9 @@ public final class DuoAI {
     public static class Tactical extends Base {
         private final Map<String, String> planned = new HashMap<>();
 
-        public Tactical(long seed) { this(seed, 1); }
+        public static final double PACE = 1.7;
+
+        public Tactical(long seed) { this(seed, PACE); }
         public Tactical(long seed, double pace) { super(seed ^ 0x7ac7, pace); }
 
         @Override
@@ -233,11 +244,11 @@ public final class DuoAI {
                 if (!"active".equals(m.status)) continue;
                 List<Drone> team = team(e, m);
                 if (team.isEmpty()) continue;
-                String sig = signature(m, team);
+                String sig = signature(m, team) + "|home" + homeAsks(e);
                 if (sig.equals(planned.get(m.id))) continue;
                 // About a second per drone to work out a plan, at most five
                 if (!ready("plan:" + m.id + ":" + sig, now, Math.min(5, 0.6 * team.size()), Math.min(6, 1.2 * team.size()))) continue;
-                Plan p = plan(e, m, team, now);
+                Plan p = plan(e, m, team, now, askedHome(e, now));
                 send(e, role, "type", "DUO_PLAN", "missionId", m.id, "chains", p.chains);
                 planned.put(m.id, sig);
                 for (Map.Entry<String, Integer> s : p.shortfall.entrySet()) {
@@ -247,8 +258,25 @@ public final class DuoAI {
                     int need = s.getValue() - open;
                     if (need > 0) send(e, role, "type", "DUO_REQUEST", "missionId", m.id, "droneType", s.getKey(), "count", need);
                 }
-                if (!p.spare.isEmpty()) send(e, role, "type", "DUO_RELEASE", "droneIds", p.spare);
+                if (!p.spare.isEmpty()) {
+                    send(e, role, "type", "DUO_RELEASE", "droneIds", p.spare);
+                    if (askedHome(e, now)) send(e, role, "type", "DUO_PING", "text", DuoEngine.PING_SENDING_HOME);
+                }
             }
+        }
+
+        /** How many times the strategic player has asked for drones home (a new ask is a reason to look again). */
+        private static int homeAsks(DuoEngine e) {
+            int n = 0;
+            for (DuoModel.Ping p : e.pings()) if (DuoRules.STRATEGIC.equals(p.role) && DuoEngine.PING_SEND_HOME.equals(p.text)) n++;
+            return n;
+        }
+
+        /** The strategic player asked for drones home in the last 40 s. */
+        static boolean askedHome(DuoEngine e, double now) {
+            for (DuoModel.Ping p : e.pings())
+                if (DuoRules.STRATEGIC.equals(p.role) && DuoEngine.PING_SEND_HOME.equals(p.text) && now - p.t <= 40) return true;
+            return false;
         }
 
         @Override
@@ -263,7 +291,7 @@ public final class DuoAI {
                 if (!"active".equals(m.status)) continue;
                 List<Drone> team = team(e, m);
                 if (team.isEmpty()) continue;
-                String sig = signature(m, team);
+                String sig = signature(m, team) + "|home" + homeAsks(e);
                 if (sig.equals(planned.get(m.id))) continue;
                 String k = "plan:" + m.id + ":" + sig;
                 Double d = dueAt(k);
@@ -280,7 +308,7 @@ public final class DuoAI {
             if (p < 0.25) out.put("status", "looking");
             else {
                 // The plan builds up one assignment at a time, in the order the planner made them
-                Plan plan = plan(e, best, team, now);
+                Plan plan = plan(e, best, team, now, askedHome(e, now));
                 List<String[]> steps = new ArrayList<>();
                 int longest = 0;
                 for (List<String> c : plan.chains.values()) longest = Math.max(longest, c.size());
@@ -326,7 +354,10 @@ public final class DuoAI {
          * Greedy chaining: tasks in priority order (discovered first, then the most points per second of work); for
          * each, the drones of each needed type that could get there soonest given what they already have to do.
          */
-        public static Plan plan(DuoEngine e, Mission m, List<Drone> team, double now) {
+        public static Plan plan(DuoEngine e, Mission m, List<Drone> team, double now) { return plan(e, m, team, now, false); }
+
+        /** As above; {@code giveBack}: the strategic player asked for drones home, so no spare is kept. */
+        public static Plan plan(DuoEngine e, Mission m, List<Drone> team, double now, boolean giveBack) {
             DuoRules rules = e.rules;
             Plan p = new Plan();
             Map<String, Double> ready = new HashMap<>();
@@ -377,12 +408,23 @@ public final class DuoAI {
                     used.add(id);
                 }
             }
-            // Drones with nothing to do, whose type no unfinished task here uses, go back to the strategic player
+            // Drones with nothing to do, whose type no unfinished task here uses, go back to the strategic player.
+            // One of each such type stays as a spare in case a new task turns up, unless the strategic player asked
+            // for drones home or another drone of that type is still busy here.
+            Map<String, List<Drone>> idleOf = new LinkedHashMap<>();
             for (Drone d : team) {
                 if (used.contains(d.id) || "working".equals(d.state)) continue;
                 boolean wanted = false;
                 for (Task t : pending) if (t.need.getOrDefault(d.type, 0) > 0) wanted = true;
-                if (!wanted) { p.spare.add(d.id); p.chains.remove(d.id); }
+                if (!wanted) idleOf.computeIfAbsent(d.type, k -> new ArrayList<>()).add(d);
+            }
+            for (Map.Entry<String, List<Drone>> en : idleOf.entrySet()) {
+                List<Drone> idle = en.getValue();
+                idle.sort(Comparator.comparing(d -> d.id));
+                boolean busyOfType = false;
+                for (Drone d : team) if (d.type.equals(en.getKey()) && !idle.contains(d)) busyOfType = true;
+                int keep = giveBack || busyOfType ? 0 : 1;
+                for (int i = keep; i < idle.size(); i++) { p.spare.add(idle.get(i).id); p.chains.remove(idle.get(i).id); }
             }
             return p;
         }

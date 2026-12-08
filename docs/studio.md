@@ -171,7 +171,12 @@ The rules live in `server/src/server/strattac/duo/` and leave the study engine u
   strategic screen shows the partner's screen over its map.
 - **Discovered tasks.** A finished task can uncover one new task per mission (more likely after Recce, Thermal search
   and Area survey). Most need the missing type, so the tactical player has to ask for it. Their waiting penalty runs
-  at double rate, and finishing one within 75 s earns a bonus.
+  at double rate, and finishing one within 75 s earns a bonus. A discovery can bring one or two more tasks with it
+  (`pDiscoverOneMore` 0.4, `pDiscoverTwoMore` 0.2), drawn from the mission's own three types, so a team that sent its
+  spares home early may be short.
+- **Sending drones home.** The tactical player can drag a drone from the dock (on the hub's side of the mission map) onto
+  "Return to hub" at any time. Spares sent back help the strategic player with new missions, but leave the team
+  exposed if more tasks turn up, so the two roles pull in slightly different directions.
 - **Chains, no lockouts.** The tactical player gives each drone an ordered list of tasks; a task starts once every
   drone chained to it has arrived. `DuoPlanner` projects a plan's timeline and finish time and finds tasks that can
   never start (understaffed, or two chains waiting on each other).
@@ -199,7 +204,9 @@ Actions: `DUO_START`; `DUO_HOLD` (`on`; practice rounds only: the game stands st
 at the hub or flying home; credits open requests for that mission); tactical `DUO_PLAN` (`missionId`, `chains`: drone id
 to task ids in order), `DUO_PREVIEW` (the same, projected but not applied), `DUO_RELEASE` (`droneIds`), `DUO_REQUEST`
 (`missionId`, `droneType`, `count`, `taskId`?), `DUO_CANCEL_REQUEST` (`requestId`); either role `DUO_PING` (`text`: one
-of "On it", "Can't spare one", "Hurry please", "Thanks") and `DUO_VIEW` (logs what a player looked at). A plan that gives
+of "On it", "Can't spare one", "Hurry please", "Thanks", "Send drones home when free", "Sending drones home"; the
+strategic quick bar shows "Send drones home when free", "Can't spare one", "Hurry please", "Thanks" and the tactical one
+"On it", "Sending drones home", "Hurry please", "Thanks") and `DUO_VIEW` (logs what a player looked at). A plan that gives
 a task more drones of a type than it needs, or a drone a task that does not use its type, is refused.
 
 Each room's events are written as it plays to `log/duo/<time>_<room>_<seed>.jsonl` (ignored by git); `"logDir"` in the
@@ -259,19 +266,24 @@ memory only. A hosted demo (`HARIS_HOSTED`) keeps them only when `HARIS_DUO_RESU
 ### The simple AI partners
 
 `DuoAI` holds one partner per role. Both act through the same actions a player sends, after human-like delays drawn
-from a generator seeded by the game, so an AI-with-AI game replays exactly.
+from a generator seeded by the game, so an AI-with-AI game replays exactly. Their delays are scaled by `PACE`
+(strategic 1.3, tactical 1.7) and by a further 1.3 in practice rounds. Both are reactive: neither plans ahead for the
+other's needs.
 
 - **Strategic.** 3 to 6 s after a mission arrives, it sends the most any one task needs of each type (chaining covers
   the rest), plus a spare of the type the hub can best afford on D and E missions. It waits while any type the mission
   uses is missing from the hub. It answers a request 2 to 5 s later with the nearest drone of that type (at the hub or
-  flying home), and pings "Can't spare one" if there is none.
+  flying home), and pings "Can't spare one" if there is none. When a waiting mission needs a type the hub has run out of,
+  it pings "Send drones home when free" (at most every 30 s).
 - **Tactical.** About a second per drone after its team or the mission's tasks change, it chains the drones greedily:
   discovered tasks first, then the most points per second of work, each with the drones that can get there soonest.
-  It asks for any type it lacks and releases drones no remaining task uses.
+  It asks for any type it lacks. Once no remaining task needs a type, it sends those drones home but keeps one spare
+  of each type (or all of them while another drone of that type is still working), unless the strategic partner asked
+  for drones home in the last 40 s; then it sends them all and pings "Sending drones home".
 
 `./gradlew -q duoBalance -Pgames=300 [-Pset="meanGap=30 pDiscoverUncover=0.5"]` plays AI-with-AI games headless and
 prints the numbers the defaults were tuned on. With the defaults (bigger missions, one every 50 s on average), the AI
-pair finishes about 69% of tasks (73% for missions that arrive at least 90 s before the end), about 56% of missions get
+pair finishes about 67% of tasks (71% for missions that arrive at least 90 s before the end), about 54% of missions get
 a discovered task, and three quarters of those need the missing type.
 
 ### The AI partner you can chat with

@@ -32,7 +32,8 @@ class DuoAITest {
             if (sent == null && "drones_dispatched".equals(ev.get("type"))) sent = (Double) ev.get("t");
         }
         assertNotNull(sent);
-        assertTrue(sent - arrived >= 3 - 1e-9 && sent - arrived <= 6 + 1e-9, "first team sent after " + (sent - arrived) + " s");
+        double k = DuoAI.Strategic.PACE;
+        assertTrue(sent - arrived >= 3 * k - 1e-9 && sent - arrived <= 6 * k + 0.1, "first team sent after " + (sent - arrived) + " s");
     }
 
     @Test
