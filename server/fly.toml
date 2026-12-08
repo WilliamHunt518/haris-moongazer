@@ -18,6 +18,10 @@ primary_region = "lhr"
   HARIS_CLAIM_SECONDS = "90"        # a seat taken but never played (a crawler, a closed tab) is freed after 90 s
   HARIS_SLOT_JAVA_OPTS = "-Xmx256m"
   HARIS_USAGE_FILE = "/data/usage.csv"   # anonymous counts only: hour, scenario, length, how it ended
+  # The two-player Relay Rescue runs in ONE shared simulator (not a slot) so visitors can be paired; "off" turns it off
+  HARIS_DUO_SCENARIO = "RelayRescue.json"
+  HARIS_DUO_PORT = "45000"
+  HARIS_DUO_RESULTS = "/data/relay-results.jsonl"   # anonymous scores and end answers, for the comparison and top 10
   # HARIS_MAPS_KEY is a Fly secret, set by the deploy workflow from the repository secret. Never put it here.
 
 [mounts]

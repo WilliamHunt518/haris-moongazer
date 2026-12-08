@@ -88,4 +88,18 @@ class SlotPoolTest {
         p.ready(0);
         assertNotNull(p.claim());
     }
+
+    @Test
+    void movingToTheSharedGameGivesTheSlotBack() {
+        SlotPool p = pool(1);
+        SlotPool.Slot a = p.claim();
+        String cookie = SlotPool.cookieValue(a);
+        SlotPool.Ended e = p.release(a);
+        assertEquals(SlotPool.EndReason.SWITCHED, e.reason());
+        assertNull(p.lookup(cookie));
+        assertNull(p.release(a), "only once");
+        assertNull(p.claim(), "not until its simulator has restarted");
+        p.ready(a.index);
+        assertNotNull(p.claim());
+    }
 }

@@ -58,6 +58,7 @@ public class DuoRooms {
         public final DuoEngine engine;
         public final Map<String, Seat> seats = new LinkedHashMap<>();
         public long createdMs;
+        long order;            // creation order, so the longest-waiting player is matched first
         /** When the first player pressed Start, while waiting for the other (0 until then). */
         long firstReadyMs;
         /** Counts changes to the seats, so pollers see a partner join, press Start or be replaced. */
@@ -98,6 +99,7 @@ public class DuoRooms {
     public int maxRooms = 300;
 
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
+    private long roomsCreated = 0;
     private final Map<String, Object> rulesJson;
     private final Map<String, Object> duoBlock;
     private final Path logDir;
@@ -141,6 +143,7 @@ public class DuoRooms {
         DuoEngine engine = new DuoEngine(DuoRules.from(duoBlock), s, e -> write(holder[0], e));
         Room room = new Room(id, engine);
         room.createdMs = clock.getAsLong();
+        room.order = ++roomsCreated;
         holder[0] = room;
         Map<String, String> tokens = new LinkedHashMap<>();
         for (String role : new String[]{DuoRules.STRATEGIC, DuoRules.TACTICAL}) {
@@ -388,7 +391,9 @@ public class DuoRooms {
      */
     public synchronized Map<String, Object> match(String want) {
         long now = clock.getAsLong();
-        for (Room r : rooms.values()) {
+        List<Room> waiting = new ArrayList<>(rooms.values());
+        waiting.sort(java.util.Comparator.comparingLong(r -> r.order));   // whoever has waited longest goes first
+        for (Room r : waiting) {
             if (!"setup".equals(r.engine.phase()) || now - r.createdMs >= partnerWaitMs - 5_000) continue;
             for (Seat s : r.seats.values()) {
                 if (!s.matchable || !(s.role.equals(want) || "either".equals(want))) continue;
