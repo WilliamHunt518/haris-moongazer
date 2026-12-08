@@ -159,6 +159,15 @@ tools/video/make_studies.sh /path/to/deliverables      # every clip, about 40 mi
 tools/video/make_studies.sh /path/to/deliverables paper-aamas-demo-overview   # one clip
 ```
 
+### Relay Rescue demo video
+
+`tools/video/make_relay.sh` records a two-minute demo of the two-player game: the lobby, the practice round, then one game played on both screens with "Both roles on this computer", cutting between the strategic and tactical player. `tools/video/relay.js` plays the on-screen moves through the real interface (choosing a team, dragging drones onto tasks, asking for and sending a drone, sending one home, quick messages, the end questions) and records only the screen in view; `tools/video/relay_bot.js` plays everything off screen through the same `/strattac/action` endpoint, so the game keeps moving. A run takes about nine minutes, because the game itself lasts six. The results screen compares the team with earlier games on the same server (`log/duo/results.jsonl`).
+
+```bash
+cd server && ./gradlew run                       # in one terminal
+HARIS_VIDEO_OUT=/tmp/relay tools/video/make_relay.sh   # relay-rescue-demo.mp4 and its poster
+```
+
 ### Publishing
 
 `.github/workflows/pages.yml` runs `tools/build_pages.sh` on every push to `moongazer` and deploys the result. The script copies `site/` to the root of `_site/` and `server/web/` to `_site/app/`, switches the launch page into demo mode, and fills in the Maps key.
