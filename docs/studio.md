@@ -160,13 +160,15 @@ Not yet ported: the tutorial actions (PR 7) and the reducer's older `ACCEPT_RECO
 
 `RelayRescue.json` runs the StratTac engine's two-role mode (`"strattac": {"mode": "duo"}`): the study's game split
 between a **strategic** player, who sends drone teams from the hub and answers requests, and a **tactical** player, who
-chains each mission's drones through its tasks. Each seat is a person or the simple AI partner run on the server. The
-screens come in later steps.
+chains each mission's drones through its tasks. Each seat is a person or the simple AI partner run on the server.
 
 The rules live in `server/src/server/strattac/duo/` and leave the study engine untouched:
 
 - **Four drone types** (Fast, Camera, Lifter, Medic) and six task types (`DuoRules.TASKS`). Every mission's tasks use
-  exactly three types; the fourth is its `missingType`.
+  exactly three types; the fourth is its `missingType`. Missions are bigger than the study's: 4 to 8 tasks by size
+  (`sizeTasks`), so a team is usually 3 to 5 drones.
+- **A clear corner.** Missions keep clear of the world's bottom right (`keepClear`, the corner from 860, 440), where the
+  strategic screen shows the partner's screen over its map.
 - **Discovered tasks.** A finished task can uncover one new task per mission (more likely after Recce, Thermal search
   and Area survey). Most need the missing type, so the tactical player has to ask for it. Their waiting penalty runs
   at double rate, and finishing one within 75 s earns a bonus.
@@ -189,11 +191,11 @@ by a random token for that game.
 
 | Call | Does |
 |---|---|
-| `POST /strattac/room` `{"seats": {"strategic": "human", "tactical": "ai"}, "seed"?}` | Opens a room (each seat `human` or `ai`); answers `roomId`, `seed` and a token per human seat |
+| `POST /strattac/room` `{"seats": {"strategic": "human", "tactical": "ai"}, "seed"?, "tutorial"?}` | Opens a room (each seat `human`, `ai` or `chat`); answers `roomId`, `seed` and a token per human seat. `tutorial: true` opens a practice round: one scripted mission, a slower AI, never recorded |
 | `GET /strattac/state?room=<id>&token=<token>` | The room's state: missions, drones, requests, pings, score, reserve, forecast, a feed of recent actions, and `you` (the caller's role) |
 | `POST /strattac/action` `{"room", "token", "type", ...}` | One action; the token decides the role, so a player can never act for the other seat |
 
-Actions: `DUO_START`; strategic `DUO_DISPATCH` (`missionId` with `counts` per type from the hub, or `droneIds` of drones
+Actions: `DUO_START`; `DUO_HOLD` (`on`; practice rounds only: the game stands still while the tour explains); strategic `DUO_DISPATCH` (`missionId` with `counts` per type from the hub, or `droneIds` of drones
 at the hub or flying home; credits open requests for that mission); tactical `DUO_PLAN` (`missionId`, `chains`: drone id
 to task ids in order), `DUO_PREVIEW` (the same, projected but not applied), `DUO_RELEASE` (`droneIds`), `DUO_REQUEST`
 (`missionId`, `droneType`, `count`, `taskId`?), `DUO_CANCEL_REQUEST` (`requestId`); either role `DUO_PING` (`text`: one
@@ -223,8 +225,22 @@ A visitor can play with the AI, be paired with a stranger, invite a friend, or p
 
 ### The visit: how-to-play, end questions and results
 
-The `duoFlow` overlay takes a visitor through the game: the start screen (pick a role and partner), four how-to-play
-cards for the chosen role, the game, three questions, then the results.
+The `duoFlow` overlay takes a visitor through the game: the start screen (pick a role and partner), a practice round
+(ticked by the first time; otherwise four how-to-play cards), the game, three questions, then the results. The top
+bar's **Menu** leaves the game for the start screen.
+
+- **Practice round** (`PRACTICE` in `panels/duo.js`): a short spotlight tour of the screen, like the study's tutorial,
+  then one mission played step by step. Explaining steps have Next and hold the game (`DUO_HOLD`); action steps keep
+  only the spotlit part usable and move on when the player has done it; watching steps move on when the AI partner
+  has done its part.
+- **The partner's screen** (`duoPartnerView`): the other role's map with what the partner is doing on it. The tactical
+  player sees the whole map on the right with the strategic partner choosing teams and answering requests; the
+  strategic player sees, over the bottom right of its map, the mission the tactical partner is planning, its plan
+  building one assignment at a time, and, with nothing to do, each mission in turn ("Monitoring M2. Nothing to do").
+  For an AI partner the state carries `partnerScreen` (from `DuoAI.activity`, read-only: it draws nothing from the
+  game's random numbers); for a person, the view follows their latest move.
+- **The tactical screen** has the drag-and-drop mission map above the planner (drone rows with their timelines, then
+  the tasks): drag a drone onto a task to add it to the drone's chain.
 
 - **Questions** (`DUO_ANSWERS` with `trust`, `understanding` and `demand`, each a whole number from 1 to 7, or
   `{"skip": true}`), once per player after the game: how much they trusted their partner, how well they understood
@@ -254,9 +270,9 @@ from a generator seeded by the game, so an AI-with-AI game replays exactly.
   It asks for any type it lacks and releases drones no remaining task uses.
 
 `./gradlew -q duoBalance -Pgames=300 [-Pset="meanGap=30 pDiscoverUncover=0.5"]` plays AI-with-AI games headless and
-prints the numbers the defaults were tuned on. With the defaults, the AI pair finishes about 73% of tasks (77% for
-missions that arrive at least 90 s before the end), about half of missions get a discovered task, and three quarters
-of those need the missing type.
+prints the numbers the defaults were tuned on. With the defaults (bigger missions, one every 50 s on average), the AI
+pair finishes about 69% of tasks (73% for missions that arrive at least 90 s before the end), about 56% of missions get
+a discovered task, and three quarters of those need the missing type.
 
 ### The AI partner you can chat with
 

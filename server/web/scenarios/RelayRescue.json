@@ -65,6 +65,12 @@
         "frame": 4,
         "overlays": [
           {
+            "panel": "duoPartnerView",
+            "options": {
+              "float": true
+            }
+          },
+          {
             "panel": "duoFlow"
           }
         ],
@@ -88,16 +94,7 @@
                   "width": 420
                 },
                 {
-                  "column": [
-                    {
-                      "panel": "duoMap",
-                      "flex": 1
-                    },
-                    {
-                      "panel": "duoPartner",
-                      "height": 112
-                    }
-                  ],
+                  "panel": "duoMap",
                   "flex": 1
                 }
               ],
@@ -125,29 +122,24 @@
               "row": [
                 {
                   "panel": "duoMissions",
-                  "width": 300
+                  "width": 250
                 },
                 {
                   "column": [
                     {
-                      "row": [
-                        {
-                          "panel": "duoPlanner",
-                          "flex": 1
-                        },
-                        {
-                          "panel": "duoMissionMap",
-                          "width": 520
-                        }
-                      ],
-                      "flex": 1
+                      "panel": "duoMissionMap",
+                      "flex": 1.15
                     },
                     {
-                      "panel": "duoPartner",
-                      "height": 112
+                      "panel": "duoPlanner",
+                      "flex": 1
                     }
                   ],
                   "flex": 1
+                },
+                {
+                  "panel": "duoPartnerView",
+                  "width": 600
                 }
               ],
               "flex": 1

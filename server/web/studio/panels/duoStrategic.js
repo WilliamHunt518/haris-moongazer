@@ -168,10 +168,13 @@ registerPanel("duoQueue", {
 const HALO = 'paint-order="stroke" stroke="#0b1220" stroke-linejoin="round"';
 function setSvg(g, html) { if (g._html !== html) { g._html = html; g.innerHTML = html; } }
 
+// options.partner: a store of its own ({selected, pick, focus}), set by the partner's screen to show what the
+// strategic partner is doing; the map is then only looked at, never clicked.
 registerPanel("duoMap", {
-    create(el, ctx) {
-        const store = duoStore(ctx);
-        const map = createWorldMap(el, ctx, {});
+    create(el, ctx, options = {}) {
+        const partner = options.partner || null;
+        const store = partner || duoStore(ctx);
+        const map = createWorldMap(el, ctx, partner ? { gestures: "none" } : { zoomTop: true });
         const zones = map.layer("zones"), routes = map.layer("routes"), tasks = map.layer("tasks"), hubL = map.layer("hub"), dronesL = map.layer("drones");
         routes.style.pointerEvents = tasks.style.pointerEvents = "none";
         const hint = document.createElement("div");
@@ -179,14 +182,16 @@ registerPanel("duoMap", {
         el.appendChild(hint);
         let last = null;
 
+        if (partner) hint.style.display = "none";
         zones.addEventListener("click", (e) => {
+            if (partner) return;
             const g = e.target.closest("[data-mission]");
             if (g) store.set({ selected: store.selected === g.dataset.mission ? null : g.dataset.mission });
         });
         // pointerdown, not click: the drone layer is redrawn every tick, which would swallow a click
         dronesL.addEventListener("pointerdown", (e) => {
             const g = e.target.closest("[data-drone]");
-            if (!g || !store.pick || !last) return;
+            if (partner || !g || !store.pick || !last) return;
             const d = last.drones.find((x) => x.id === g.dataset.drone);
             if (!d || d.type !== store.pick.type || d.owner !== "strategic") return;
             ctx.send({ type: "DUO_DISPATCH", missionId: store.pick.missionId, droneIds: [d.id], requestId: store.pick.requestId });
@@ -194,15 +199,17 @@ registerPanel("duoMap", {
         });
         // While choosing for a request, the hub itself can be clicked to send one of its drones of that type
         hubL.addEventListener("pointerdown", () => {
-            if (!store.pick || !last) return;
+            if (partner || !store.pick || !last) return;
             const d = last.drones.find((x) => x.state === "hub" && x.type === store.pick.type);
             if (!d) return;
             ctx.send({ type: "DUO_DISPATCH", missionId: store.pick.missionId, droneIds: [d.id], requestId: store.pick.requestId });
             store.set({ pick: null });
         });
-        store.on(() => last && draw(last));
+        if (!partner) store.on(() => last && draw(last));
 
         function draw(s) {
+            // The partner's screen shows the whole map small, so its labels and drones are drawn larger
+            const k = partner ? 1.9 : 1;
             const hub = (ctx.config.strattac.world || {}).hub || [700, 400];
             const openReq = new Set(s.requests.filter((r) => r.status === "open").map((r) => r.missionId));
             let z = "";
@@ -214,17 +221,18 @@ registerPanel("duoMap", {
                 const fill = m.status === "waiting" ? "rgba(120,53,15,.35)" : m.status === "active" ? "rgba(11,18,32,.35)" : "rgba(17,24,39,.25)";
                 z += `<g data-mission="${esc(m.id)}" style="cursor:pointer" opacity="${m.status === "completed" ? 0.5 : 1}">`
                     + `<circle cx="${x}" cy="${y}" r="${m.radius}" fill="${fill}" stroke="${stroke}" stroke-width="${sel ? 3.5 : 1.8}"${m.status === "waiting" ? ' stroke-dasharray="7 4"' : ""}/>`
+                    + (partner && sel ? `<circle cx="${x}" cy="${y}" r="${m.radius + 12}" fill="none" stroke="#fff" stroke-width="3" class="duo-pulse"/>` : "")
                     + (openReq.has(m.id) ? `<circle cx="${x}" cy="${y}" r="${m.radius + 6}" fill="none" stroke="#ef4444" stroke-width="1.5" class="duo-pulse"/>` : "")
-                    + `<text x="${x}" y="${y - m.radius - 8}" text-anchor="middle" fill="#fff" font-size="15" font-weight="700" font-family="monospace" ${HALO} stroke-width="3">${esc(m.id)} · ${m.size}</text>`;
+                    + `<text x="${x}" y="${y - m.radius - 8 * k}" text-anchor="middle" fill="#fff" font-size="${15 * k}" font-weight="700" font-family="monospace" ${HALO} stroke-width="3">${esc(m.id)} · ${m.size}</text>`;
                 // The three types the mission uses, and the one it does not (hollow)
                 let i = 0;
                 for (const t of DUO_TYPES) {
-                    const used = m.types.includes(t), cx = x - 27 + i * 18, cy = y + m.radius + 12;
-                    z += `<circle cx="${cx}" cy="${cy}" r="5.5" fill="${used ? dtype(ctx, t).colour : "none"}" stroke="${dtype(ctx, t).colour}" stroke-width="1.5" ${used ? "" : 'stroke-dasharray="2 2"'}/>`;
+                    const used = m.types.includes(t), cx = x - 27 * k + i * 18 * k, cy = y + m.radius + 12 * k;
+                    z += `<circle cx="${cx}" cy="${cy}" r="${5.5 * k}" fill="${used ? dtype(ctx, t).colour : "none"}" stroke="${dtype(ctx, t).colour}" stroke-width="1.5" ${used ? "" : 'stroke-dasharray="2 2"'}/>`;
                     i++;
                 }
-                if (m.status === "waiting") z += `<text x="${x}" y="${y - m.radius + 22}" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="700" font-family="sans-serif" ${HALO} stroke-width="3">needs a team</text>`;
-                if (m.status === "completed") z += `<text x="${x}" y="${y + 5}" text-anchor="middle" fill="#86efac" font-size="13" font-family="sans-serif" ${HALO} stroke-width="3">done</text>`;
+                if (m.status === "waiting") z += `<text x="${x}" y="${y - m.radius + 22}" text-anchor="middle" fill="#fbbf24" font-size="${13 * k}" font-weight="700" font-family="sans-serif" ${HALO} stroke-width="3">needs a team</text>`;
+                if (m.status === "completed") z += `<text x="${x}" y="${y + 5}" text-anchor="middle" fill="#86efac" font-size="${13 * k}" font-family="sans-serif" ${HALO} stroke-width="3">done</text>`;
                 z += "</g>";
             }
             setSvg(zones, z);
@@ -235,7 +243,7 @@ registerPanel("duoMap", {
                 for (const t of m.tasks) {
                     const { x, y } = t.waypoint;
                     const c = t.status === "completed" ? "#4ade80" : t.status === "working" ? "#f59e0b" : t.discovered ? "#f87171" : "#94a3b8";
-                    w += `<circle cx="${x}" cy="${y}" r="7" fill="rgba(15,23,42,.85)" stroke="${c}" stroke-width="1.4"/><image href="${TASK_ICON[t.type]}" x="${x - 5}" y="${y - 5}" width="10" height="10" opacity="${t.status === "completed" ? 0.4 : 1}"/>`;
+                    w += `<circle cx="${x}" cy="${y}" r="${7 * k}" fill="rgba(15,23,42,.85)" stroke="${c}" stroke-width="1.4"/><image href="${TASK_ICON[t.type]}" x="${x - 5 * k}" y="${y - 5 * k}" width="${10 * k}" height="${10 * k}" opacity="${t.status === "completed" ? 0.4 : 1}"/>`;
                 }
             }
             setSvg(tasks, w);
@@ -249,9 +257,9 @@ registerPanel("duoMap", {
                 const can = picking && x.type === picking.type && x.owner === "strategic";
                 const home = x.purpose === "to_hub";
                 d += `<g data-drone="${esc(x.id)}" style="cursor:${can ? "pointer" : "default"}" opacity="${home && !can ? 0.55 : 1}">`
-                    + (can ? `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="13" fill="none" stroke="#fff" stroke-width="2" class="duo-pulse"/>` : "")
-                    + `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="8" fill="${t.colour}" fill-opacity="0.22" stroke="${t.colour}" stroke-width="1"/>`
-                    + `<image href="${esc(t.icon)}" x="${x.pos.x - 6}" y="${x.pos.y - 6}" width="12" height="12"/></g>`;
+                    + (can ? `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${13 * k}" fill="none" stroke="#fff" stroke-width="2" class="duo-pulse"/>` : "")
+                    + `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${8 * k}" fill="${t.colour}" fill-opacity="0.22" stroke="${t.colour}" stroke-width="1"/>`
+                    + `<image href="${esc(t.icon)}" x="${x.pos.x - 6 * k}" y="${x.pos.y - 6 * k}" width="${12 * k}" height="${12 * k}"/></g>`;
             }
             setSvg(routes, r);
             dronesL.innerHTML = d;
@@ -259,11 +267,11 @@ registerPanel("duoMap", {
             const counts = DUO_TYPES.map((t) => `<tspan fill="${dtype(ctx, t).text}">${dtype(ctx, t).short}${s.reserve.hub[t]}</tspan>`).join(" ");
             const hubPick = picking && s.reserve.hub[picking.type] > 0;
             hubL.style.cursor = hubPick ? "pointer" : "default";
-            setSvg(hubL, (hubPick ? `<circle cx="${hub[0]}" cy="${hub[1]}" r="22" fill="none" stroke="#fff" stroke-width="2" class="duo-pulse"/>` : "")
-                + `<circle cx="${hub[0]}" cy="${hub[1]}" r="14" fill="#1e3a8a" stroke="#60a5fa" stroke-width="2"/>`
-                + `<text x="${hub[0]}" y="${hub[1] + 5}" text-anchor="middle" fill="#bfdbfe" font-size="11" font-weight="700" font-family="monospace">HUB</text>`
-                + `<text x="${hub[0]}" y="${hub[1] + 32}" text-anchor="middle" font-size="12" font-weight="700" font-family="monospace" ${HALO} stroke-width="3">${counts}</text>`);
-            patch(hint, `<span>${picking ? `Click a highlighted ${esc(dtype(ctx, picking.type).label)} drone${hubPick ? " or the hub" : ""} to send it to ${esc(picking.missionId)}` : "Click a mission to find it in the list · scroll or drag to move the map"}</span>`);
+            setSvg(hubL, (hubPick ? `<circle cx="${hub[0]}" cy="${hub[1]}" r="${22 * k}" fill="none" stroke="#fff" stroke-width="2" class="duo-pulse"/>` : "")
+                + `<circle cx="${hub[0]}" cy="${hub[1]}" r="${14 * k}" fill="#1e3a8a" stroke="#60a5fa" stroke-width="2"/>`
+                + `<text x="${hub[0]}" y="${hub[1] + 5 * k}" text-anchor="middle" fill="#bfdbfe" font-size="${11 * k}" font-weight="700" font-family="monospace">HUB</text>`
+                + `<text x="${hub[0]}" y="${hub[1] + 32 * k}" text-anchor="middle" font-size="${12 * k}" font-weight="700" font-family="monospace" ${HALO} stroke-width="3">${counts}</text>`);
+            if (!partner) patch(hint, `<span>${picking ? `Click a highlighted ${esc(dtype(ctx, picking.type).label)} drone${hubPick ? " or the hub" : ""} to send it to ${esc(picking.missionId)}` : "Click a mission to find it in the list · scroll or drag to move the map"}</span>`);
         }
         return { update(s) { if (!s.missions) return; last = s; draw(s); }, destroy() { map.destroy(); } };
     },

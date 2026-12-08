@@ -530,6 +530,7 @@ html, body { margin: 0; height: 100%; background: var(--st-bg); color: var(--st-
 .duo-deploy.duo-dirty:hover { background: #22c55e; }
 .duo-note { font-size: 12px; color: #fde68a; min-height: 16px; }
 .duo-tlist, .duo-dlist { display: flex; flex-direction: column; gap: 4px; }
+.duo-tlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
 .duo-trow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 8px; border-radius: 6px; border: 1px solid #374151; background: rgba(17,24,39,.6); font-size: 13px; }
 .duo-trow[data-act] { cursor: pointer; }
 .duo-trow[data-act]:hover { border-color: #6b7280; }
@@ -599,7 +600,7 @@ html, body { margin: 0; height: 100%; background: var(--st-bg); color: var(--st-
 .duo-wait { color: #fde68a; }
 
 /* Chat with the AI partner (Relay Rescue, chatting partner only) */
-.duo-chat { position: fixed; right: 16px; bottom: 132px; width: 340px; max-height: 340px; display: flex; flex-direction: column; z-index: 40;
+.duo-chat { position: fixed; right: 16px; bottom: 16px; width: 340px; max-height: 340px; display: flex; flex-direction: column; z-index: 40;
     background: rgba(15,23,42,.96); border: 1px solid rgba(139,92,246,.55); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 13px; }
 .duo-chat.min .duo-chat-lines, .duo-chat.min form, .duo-chat.min .duo-chat-note { display: none; }
 .duo-chat-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.08); color: #c4b5fd; }
@@ -615,12 +616,24 @@ html, body { margin: 0; height: 100%; background: var(--st-bg); color: var(--st-
 .duo-chat-form input { flex: 1; min-width: 0; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); border-radius: 6px; color: var(--st-text); padding: 5px 8px; font: inherit; }
 p.duo-chat-note { margin: 0; padding: 0 10px 8px; font-size: 11px; color: var(--st-muted); }
 
-/* The AI partner's screen in miniature (Relay Rescue) */
-.duo-buddy { position: fixed; right: 16px; top: 64px; width: 360px; z-index: 39; background: rgba(15,23,42,.96);
-    border: 1px solid rgba(34,211,238,.5); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 12px; overflow: hidden; }
-.duo-buddy.min .duo-buddy-body, .duo-buddy.min .duo-buddy-queue { display: none; }
-.duo-buddy-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; color: #67e8f9; font-weight: 600; font-size: 13px; }
-.duo-buddy-head .st-dim { font-weight: 400; }
+/* The partner's screen (Relay Rescue): the other role's map with what the partner is doing */
+.duo-pv { display: flex; flex-direction: column; height: 100%; background: #0b1220; border-left: 1px solid rgba(34,211,238,.35); font-size: 12px; overflow: hidden; }
+.duo-pv-float { position: fixed; z-index: 30; height: auto; border: 1px solid rgba(34,211,238,.55); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
+.duo-pv-float[hidden] { display: none; }
+.duo-pv.min .duo-pv-map, .duo-pv.min .duo-pv-feed { display: none; }
+.duo-pv-head { display: flex; align-items: center; padding: 6px 10px; color: #67e8f9; font-weight: 600; font-size: 13px; }
+.duo-pv-head .st-dim { font-weight: 400; }
+.duo-pv-status { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: rgba(34,211,238,.08); font-size: 14px; font-weight: 600; color: #fff; min-height: 24px; }
+.duo-pv-map { position: relative; flex: 1; min-height: 0; }
+.duo-pv-map > .st-map { position: absolute; inset: 0; }
+.duo-pv-card { position: absolute; left: 8px; top: 8px; width: min(330px, 70%); z-index: 3; zoom: .88; pointer-events: none; }
+.duo-pv-card[hidden], .duo-pv-empty[hidden] { display: none; }
+.duo-pv-card .duo-card { margin: 0; background: rgba(15,23,42,.94); }
+.duo-pv-card .duo-buddy-short { background: rgba(15,23,42,.94); padding: 6px 8px; border-radius: 6px; font-size: 13px; }
+.duo-pv-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--st-muted); z-index: 2; background: rgba(11,18,32,.6); }
+.duo-pv-feed { list-style: none; margin: 0; padding: 5px 10px 7px; display: flex; flex-direction: column; gap: 2px; color: var(--st-text-2); border-top: 1px solid rgba(255,255,255,.06); }
+.duo-pv-feed .st-dim { display: inline-block; min-width: 52px; }
+.duo-pv, .duo-chat-head { user-select: none; }
 .duo-buddy-status { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,.04); font-size: 13px; color: var(--st-text); min-height: 22px; }
 .duo-buddy-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: none; }
 .duo-buddy-dot.busy { background: #22d3ee; animation: duo-pulse 1s infinite; }
@@ -646,14 +659,22 @@ p.duo-chat-note { margin: 0; padding: 0 10px 8px; font-size: 11px; color: var(--
 .duo-chat[hidden], .duo-buddy[hidden] { display: none; }
 .duo-buddy, .duo-chat-head, [data-panel="duoMissionMap"], .st-map-chrome { user-select: none; }
 
-/* Practice round coach (Relay Rescue) */
-.duo-coach { position: fixed; left: 50%; bottom: 136px; transform: translateX(-50%); width: 460px; z-index: 41; padding: 12px 16px;
-    background: #f8fafc; color: #0f172a; border-radius: 12px; box-shadow: 0 10px 34px rgba(0,0,0,.55); font-size: 14px; line-height: 1.45; }
-.duo-coach[hidden] { display: none; }
-.duo-coach h3 { margin: 2px 0 6px; font-size: 17px; }
-.duo-coach p { margin: 0 0 8px; }
-.duo-coach .duo-kicker { color: #0891b2; }
-.duo-coach .st-link { color: #475569; }
-.duo-coach-target { outline: 3px solid #fbbf24 !important; outline-offset: 2px; border-radius: 8px; animation: duo-coach-glow 1.4s infinite; }
-@keyframes duo-coach-glow { 50% { outline-color: rgba(251,191,36,.35); } }
+/* Practice round tour (Relay Rescue): a spotlight on one part of the screen and a card */
+.duo-tut-block { position: fixed; z-index: 45; background: rgba(2,6,23,.68); }
+.duo-tut-block.light { background: rgba(2,6,23,.32); }
+.duo-tut-lid { background: transparent !important; }
+.duo-tut-ring { position: fixed; z-index: 46; pointer-events: none; border: 3px solid #fbbf24; border-radius: 10px; box-shadow: 0 0 18px rgba(251,191,36,.45); }
+.duo-tut-card { position: fixed; z-index: 47; width: 400px; padding: 14px 18px; background: #f8fafc; color: #0f172a; border-radius: 12px;
+    box-shadow: 0 10px 34px rgba(0,0,0,.55); font-size: 14px; line-height: 1.5; }
+.duo-tut-block[hidden], .duo-tut-ring[hidden], .duo-tut-card[hidden] { display: none; }
+.duo-tut-card h3 { margin: 2px 0 6px; font-size: 18px; }
+.duo-tut-card p { margin: 0 0 10px; }
+.duo-tut-card .duo-kicker { color: #0891b2; }
+.duo-tut-card .st-link { color: #475569; }
+.duo-tut-wait { font-size: 13px; font-weight: 600; color: #b45309; }
 .duo-practice { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 10px; font-size: 13px; color: var(--st-text-2); cursor: pointer; }
+
+/* Header menu: leave the game */
+.duo-menu { display: flex; align-items: center; gap: 6px; margin-left: 10px; font-size: 13px; color: var(--st-text-2); }
+.duo-menu-confirm { display: flex; align-items: center; gap: 6px; }
+.duo-menu [hidden] { display: none; }

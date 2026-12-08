@@ -216,6 +216,37 @@ registerPanel("duoPlanner", {
                 + `<button class="st-deploy duo-deploy${dirty ? " duo-dirty" : ""}" data-act="deploy" ${dirty ? "" : "disabled"}>${dirty ? "Deploy plan" : "Plan deployed"}</button></div>`;
             h += `<div class="duo-note">${esc(store.note || (sel ? `Click tasks in the order ${droneName(ctx, sel.id)} should do them.` : "Click a drone, then the tasks it should do in order. Drones on the same task start together."))}</div>`;
 
+            // Drones and their chains, with the projected timeline
+            const horizon = Math.max(60, ...Object.values((pr && pr.drones) || {}).flat().map((x) => x.end - s.t));
+            h += `<div class="duo-label">Drones <span class="st-dim">· timeline to ${fmtClock(horizon)}</span></div><div class="duo-dlist">`;
+            for (const d of team) {
+                const t = dtype(ctx, d.type);
+                const chain = chains[d.id] || [];
+                const head = d.state === "working" && d.taskId ? m.tasks.find((x) => x.id === d.taskId) : null;
+                const state = d.state === "flying" ? (d.purpose === "to_mission" ? "flying in" : "moving") : d.state === "working" ? "working" : d.state === "waiting" ? "waiting for team" : "idle";
+                let chips = head ? `<span class="duo-chip-t locked" title="Working on it now">${esc(head.name)}</span>` : "";
+                chain.forEach((id, i) => {
+                    const task = m.tasks.find((x) => x.id === id);
+                    chips += `<span class="duo-chip-t">${i > 0 || head ? `<button data-act="earlier" data-drone="${esc(d.id)}" data-task="${esc(id)}" title="Do this one earlier">‹</button>` : ""}`
+                        + `${esc(task ? task.name : id)}<button data-act="unchain" data-drone="${esc(d.id)}" data-task="${esc(id)}" title="Take it off this drone">×</button></span>`;
+                });
+                if (!chips) chips = '<span class="st-xs st-dim">nothing planned</span>';
+                let bar = "";
+                for (const sl of (pr && pr.drones[d.id]) || []) {
+                    const x = (v) => Math.max(0, Math.min(100, (v - s.t) / horizon * 100));
+                    bar += `<i class="tl-wait" style="left:${x(sl.arrive)}%;width:${x(sl.start) - x(sl.arrive)}%"></i>`
+                        + `<i class="tl-work" style="left:${x(sl.start)}%;width:${Math.max(0.5, x(sl.end) - x(sl.start))}%;--c:${t.colour}" title="${esc((m.tasks.find((k) => k.id === sl.taskId) || {}).name || "")}"></i>`;
+                }
+                h += `<div class="duo-drow${store.drone === d.id ? " sel" : ""}" data-act="drone" data-drone="${esc(d.id)}" style="--c:${t.colour}">`
+                    + `<span class="duo-dname">${icon(ctx, d.type, 18)}<b>${esc(droneName(ctx, d.id))}</b><small>${state}</small></span>`
+                    + `<span class="duo-chain">${chips}</span>`
+                    + (d.state !== "working" && !m.tasks.some((k) => k.status === "pending" && k.need[d.type] > 0)
+                        ? `<button class="duo-ask duo-release-now" data-act="release" data-drone="${esc(d.id)}" title="No task left here uses this drone: send it back to the hub for your partner">Not needed: release</button>`
+                        : d.state !== "working" ? `<button class="st-link duo-release" data-act="release" data-drone="${esc(d.id)}" title="Send it back to the hub for your partner to use">Release</button>` : "<span></span>")
+                    + `<span class="duo-tl">${bar}</span></div>`;
+            }
+            h += "</div>";
+
             // Tasks
             h += '<div class="duo-label">Tasks</div><div class="duo-tlist">';
             const order = { working: 0, pending: 1, completed: 2, failed: 3 };
@@ -250,36 +281,6 @@ registerPanel("duoPlanner", {
             }
             h += "</div>";
 
-            // Drones and their chains, with the projected timeline
-            const horizon = Math.max(60, ...Object.values((pr && pr.drones) || {}).flat().map((x) => x.end - s.t));
-            h += `<div class="duo-label">Drones <span class="st-dim">· timeline to ${fmtClock(horizon)}</span></div><div class="duo-dlist">`;
-            for (const d of team) {
-                const t = dtype(ctx, d.type);
-                const chain = chains[d.id] || [];
-                const head = d.state === "working" && d.taskId ? m.tasks.find((x) => x.id === d.taskId) : null;
-                const state = d.state === "flying" ? (d.purpose === "to_mission" ? "flying in" : "moving") : d.state === "working" ? "working" : d.state === "waiting" ? "waiting for team" : "idle";
-                let chips = head ? `<span class="duo-chip-t locked" title="Working on it now">${esc(head.name)}</span>` : "";
-                chain.forEach((id, i) => {
-                    const task = m.tasks.find((x) => x.id === id);
-                    chips += `<span class="duo-chip-t">${i > 0 || head ? `<button data-act="earlier" data-drone="${esc(d.id)}" data-task="${esc(id)}" title="Do this one earlier">‹</button>` : ""}`
-                        + `${esc(task ? task.name : id)}<button data-act="unchain" data-drone="${esc(d.id)}" data-task="${esc(id)}" title="Take it off this drone">×</button></span>`;
-                });
-                if (!chips) chips = '<span class="st-xs st-dim">nothing planned</span>';
-                let bar = "";
-                for (const sl of (pr && pr.drones[d.id]) || []) {
-                    const x = (v) => Math.max(0, Math.min(100, (v - s.t) / horizon * 100));
-                    bar += `<i class="tl-wait" style="left:${x(sl.arrive)}%;width:${x(sl.start) - x(sl.arrive)}%"></i>`
-                        + `<i class="tl-work" style="left:${x(sl.start)}%;width:${Math.max(0.5, x(sl.end) - x(sl.start))}%;--c:${t.colour}" title="${esc((m.tasks.find((k) => k.id === sl.taskId) || {}).name || "")}"></i>`;
-                }
-                h += `<div class="duo-drow${store.drone === d.id ? " sel" : ""}" data-act="drone" data-drone="${esc(d.id)}" style="--c:${t.colour}">`
-                    + `<span class="duo-dname">${icon(ctx, d.type, 18)}<b>${esc(droneName(ctx, d.id))}</b><small>${state}</small></span>`
-                    + `<span class="duo-chain">${chips}</span>`
-                    + (d.state !== "working" && !m.tasks.some((k) => k.status === "pending" && k.need[d.type] > 0)
-                        ? `<button class="duo-ask duo-release-now" data-act="release" data-drone="${esc(d.id)}" title="No task left here uses this drone: send it back to the hub for your partner">Not needed: release</button>`
-                        : d.state !== "working" ? `<button class="st-link duo-release" data-act="release" data-drone="${esc(d.id)}" title="Send it back to the hub for your partner to use">Release</button>` : "<span></span>")
-                    + `<span class="duo-tl">${bar}</span></div>`;
-            }
-            h += "</div>";
 
             // Requests for this mission
             if (reqs.length) {
@@ -298,9 +299,12 @@ registerPanel("duoPlanner", {
 const HALO = 'paint-order="stroke" stroke="#0b1220" stroke-linejoin="round"';
 function setSvg(g, html) { if (g._html !== html) { g._html = html; g.innerHTML = html; } }
 
+// options.partner: a store of its own ({selected, drone, drafts}), set by the partner's screen to show the tactical
+// partner's plan taking shape; the map is then only looked at, never dragged.
 registerPanel("duoMissionMap", {
-    create(el, ctx) {
-        const store = duoStore(ctx);
+    create(el, ctx, options = {}) {
+        const partner = options.partner || null;
+        const store = partner || duoStore(ctx);
         if (!store.drafts) store.drafts = {};
         const map = createWorldMap(el, ctx, { gestures: "none" })   // no panning: dragging is for drones;
         const zones = map.layer("zones"), routes = map.layer("routes"), tasksL = map.layer("tasks"), dragL = map.layer("drag"), dronesL = map.layer("drones");
@@ -312,7 +316,9 @@ registerPanel("duoMissionMap", {
         let last = null, fitted = null;
 
         // pointerdown, not click: these layers are redrawn every tick, which would swallow a click
+        if (partner) hint.style.display = "none";
         tasksL.addEventListener("pointerdown", (e) => {
+            if (partner) return;
             const g = e.target.closest("[data-task]");
             const m = last && selectedMission(store, last);
             if (!g || !m) return;
@@ -322,7 +328,7 @@ registerPanel("duoMissionMap", {
         // Drag a drone onto a task to add that task to its chain; a click without dragging selects the drone instead
         dronesL.addEventListener("pointerdown", (e) => {
             const g = e.target.closest("[data-drone]");
-            if (!g) return;
+            if (!g || partner) return;
             map.svg.setPointerCapture(e.pointerId);
             const p = map.clientToWorld(e.clientX, e.clientY);
             drag = { droneId: g.dataset.drone, x: p.x, y: p.y, startX: e.clientX, startY: e.clientY, moved: false, target: null };
@@ -375,7 +381,7 @@ registerPanel("duoMissionMap", {
                 + (t ? `<circle cx="${to.x}" cy="${to.y}" r="${20 * u}" fill="none" stroke="#fff" stroke-width="${2.5 * u}"/>` : "")
                 + `<image href="${esc(dtype(ctx, dr.type).icon)}" x="${drag.x - 9 * u}" y="${drag.y - 9 * u}" width="${18 * u}" height="${18 * u}" opacity="0.8"/>`);
         }
-        store.on(() => last && draw(last));
+        if (!partner) store.on(() => last && draw(last));
 
         function draw(s) {
             const m = selectedMission(store, s);
@@ -423,13 +429,13 @@ registerPanel("duoMissionMap", {
             let d = "";
             for (const x of teamOf(s, m.id)) {
                 const t = dtype(ctx, x.type), on = x.id === store.drone;
-                d += `<g data-drone="${esc(x.id)}" style="cursor:grab">`
-                    + (on ? `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${n(14)}" fill="none" stroke="#fff" stroke-width="${n(2)}"/>` : "")
-                    + `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${n(10)}" fill="${t.colour}" fill-opacity="0.25" stroke="${t.colour}" stroke-width="${n(1)}"/>`
-                    + `<image href="${esc(t.icon)}" x="${x.pos.x - n(8)}" y="${x.pos.y - n(8)}" width="${n(16)}" height="${n(16)}"/></g>`;
+                d += `<g data-drone="${esc(x.id)}" style="cursor:${partner ? "default" : "grab"}">`
+                    + (on ? `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${n(17)}" fill="none" stroke="#fff" stroke-width="${n(2)}"/>` : "")
+                    + `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${n(13)}" fill="${t.colour}" fill-opacity="0.25" stroke="${t.colour}" stroke-width="${n(1.2)}"/>`
+                    + `<image href="${esc(t.icon)}" x="${x.pos.x - n(10)}" y="${x.pos.y - n(10)}" width="${n(20)}" height="${n(20)}"/></g>`;
             }
             dronesL.innerHTML = d;
-            patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: drag it onto its next task, or click its tasks in order (numbers show its chain)` : "Drag a drone onto a task to add it to the drone's chain, or click a drone, then its tasks"}</span>`);
+            if (!partner) patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: drag it onto its next task, or click its tasks in order (numbers show its chain)` : "Drag a drone onto a task to add it to the drone's chain, or click a drone, then its tasks"}</span>`);
         }
         return { update(s) { if (!s.missions) return; last = s; draw(s); }, destroy() { map.destroy(); } };
     },

@@ -5,6 +5,7 @@
 // into one SVG whose user units are world units, so the drawing code never deals with latitude and longitude.
 const SVG_NS = "http://www.w3.org/2000/svg";
 let mapsPromise = null;
+let mapsRefused = false;   // Google refused the key: maps made later go straight to the grid
 const liveMaps = new Set();
 
 export function svgEl(tag, attrs, parent) {
@@ -21,7 +22,7 @@ function loadGoogleMaps() {
     mapsPromise = new Promise((resolve) => {
         window.__stMapsReady = () => resolve(window.google && window.google.maps ? window.google.maps : null);
         // Called by Google when the key is refused: every live map falls back to the grid
-        window.gm_authFailure = () => { for (const m of liveMaps) m.toGrid("Map key refused"); };
+        window.gm_authFailure = () => { mapsRefused = true; for (const m of liveMaps) m.toGrid("Map key refused"); };
         const s = document.createElement("script");
         s.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(key) + "&v=3.64&callback=__stMapsReady";
         s.async = true;
@@ -34,6 +35,7 @@ function loadGoogleMaps() {
 /**
  * createWorldMap(el, ctx, options)
  *   options.gestures: "greedy" (pan and zoom with the mouse, default) or "none" (fixed; for drag-heavy views)
+ *   options.zoomTop: put Google's zoom buttons at the top right (something covers the bottom right)
  *   options.cover: on the grid, zoom out only as far as the area still fills the panel (the original strategic map)
  * Returns { svg, layer(name), fit(rect, paddingPx), clientToWorld(x, y), onRedraw(fn), destroy() }.
  */
@@ -159,7 +161,7 @@ export function createWorldMap(el, ctx, options = {}) {
 
     async function start() {
         const maps = bbox ? await loadGoogleMaps() : null;
-        if (!maps || mode === "grid") { toGrid(bbox && !maps ? "No map key" : null); return; }
+        if (!maps || mode === "grid" || mapsRefused) { toGrid(bbox && !maps ? "No map key" : mapsRefused ? "Map key refused" : null); return; }
         mode = "google";
         const mapDiv = document.createElement("div");
         mapDiv.style.cssText = "position:absolute;inset:0";
@@ -169,8 +171,10 @@ export function createWorldMap(el, ctx, options = {}) {
             mapTypeId: (st.map && st.map.type) || "terrain",
             disableDefaultUI: true,
             zoomControl: options.gestures !== "none",
+            zoomControlOptions: options.zoomTop ? { position: maps.ControlPosition.RIGHT_TOP } : undefined,
             gestureHandling: options.gestures || "greedy",
             clickableIcons: false,
+            isFractionalZoomEnabled: true,   // so fitting a rectangle fills the panel, not the nearest whole zoom level
             keyboardShortcuts: false,
             isFractionalZoomEnabled: true,
             backgroundColor: "#0b1220",
