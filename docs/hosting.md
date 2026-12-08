@@ -14,9 +14,20 @@ The HARIS server holds one mission at a time, so two visitors on one server woul
 - Each simulator runs in [hosted mode](getting-started.md#hosted-mode-online-demo): no real-drone or file-writing endpoints, speed capped at ×4, and no participant or study logs.
 - Pages get a small strip at the bottom: "Online demo: nothing personal is recorded", with the time left.
 - Text responses are gzipped by the gateway, which cuts the state polls from about 30 KB to 4 KB.
-- `GET /gateway/status` returns `{"slots", "free", "sessionsSinceStart"}`.
+- `GET /gateway/status` returns `{"slots", "free", "sessionsSinceStart", "twoPlayer", "twoPlayerVisitsSinceStart"}`.
 
-The only data kept is an anonymous usage count per session, in `/data/usage.csv` on the machine's volume: the hour (UTC), the scenario, the length in seconds, and how it ended. No IP addresses, names or game actions are stored.
+### The two-player game (Relay Rescue)
+
+Relay Rescue has to put two strangers in the same game, which private slots cannot do. So the gateway also starts **one shared simulator** (`HARIS_DUO_SCENARIO`, on `HARIS_DUO_PORT`) with `RelayRescue.json` loaded and running; it holds many games (rooms) at once.
+
+- `/play?scenario=RelayRescue.json`, or the Relay Rescue tile on the launch page, moves the visitor to the shared simulator: they get a `haris_duo` cookie, and any private slot they held is given back straight away (usage reason `switched`).
+- For such a visitor, the game's page (`studio.html`), static files and only `/strattac/config|room|match|state|action`, `/mode/in-progress` and `/mode/page` go to the shared simulator. Nothing that loads, starts or resets a mission reaches it. Opening any other page drops the cookie and the visitor is back on the normal slots.
+- It needs no slot, so the busy page offers it when every slot is taken. There is no 30-minute limit: the game itself ends rooms, and hands a quiet player's seat to the AI.
+- Its results (`HARIS_DUO_RESULTS`, `/data/relay-results.jsonl` on the volume) keep each game's team name, score and the three end answers, with the date only, so the percentile and top 10 survive the machine sleeping. Private slots never get this variable, so a Relay Rescue loaded in a slot some other way keeps nothing.
+- If the shared simulator stops, the reaper restarts it within 5 seconds; games in progress are lost, the results file is not.
+- The usage file gets one line per visit, with reason `shared` and length 0.
+
+The data kept is an anonymous usage count per session, in `/data/usage.csv` on the machine's volume: the hour (UTC), the scenario, the length in seconds, and how it ended; plus Relay Rescue's anonymous results (below). No IP addresses or names are stored.
 
 ## Settings
 
@@ -33,6 +44,9 @@ Environment variables of the gateway, set in `server/fly.toml`:
 | `HARIS_SLOT_CMD` | `/opt/haris/bin/haris-moongazer` | How to start a simulator (the port is appended) |
 | `HARIS_SLOT_JAVA_OPTS` | `-Xmx256m` | Added to each simulator's `JAVA_OPTS` |
 | `HARIS_USAGE_FILE` | `log/usage.csv` | Where the anonymous usage counts go |
+| `HARIS_DUO_SCENARIO` | (off) | The two-player scenario run in the shared simulator; empty or `off` turns it off |
+| `HARIS_DUO_PORT` | 45000 | The shared simulator's port, on localhost only |
+| `HARIS_DUO_RESULTS` | | Relay Rescue's results file; passed only to the shared simulator |
 | `HARIS_MAPS_KEY` | | The Google Maps key, passed through to the simulators. A Fly secret, never a file. |
 
 The Docker image bundles PRISM 4.8.1 so the PFM estimates work, with `JAVA_OPTS=-Dprism.home=/opt/prism`.
@@ -44,7 +58,7 @@ HARIS_SLOT_CMD="$PWD/build/install/haris-moongazer/bin/haris-moongazer" \
   java -cp 'build/install/haris-moongazer/lib/*' gateway.Gateway
 ```
 
-then open <http://localhost:8080>. Use two browsers (or a private window) to get two slots.
+then open <http://localhost:8080>. Use two browsers (or a private window) to get two slots. Add `HARIS_DUO_SCENARIO=RelayRescue.json` to try pairing two browsers in Relay Rescue.
 
 ## Deployment
 
@@ -66,11 +80,11 @@ The machine is a `shared-cpu-2x` with 2 GB, billed per second only while awake (
 
 ## Scaling up
 
-- **More players on one machine:** raise `HARIS_SLOTS` and the `[[vm]]` memory in `fly.toml` together. 8 GB holds about 20 slots.
+- **More players on one machine:** raise `HARIS_SLOTS` and the `[[vm]]` memory in `fly.toml` together. 8 GB holds about 20 slots. The shared Relay Rescue simulator is one more process of about 300 MB, whatever the number of games.
 - **More machines:** Fly can run several copies, but a visitor must stay on the machine holding their game. That needs a small gateway change to pin sessions with Fly's `fly-replay` header, and the usage counts moved off the single volume.
 
 ## Operations
 
 - `flyctl logs --app <app>` shows the gateway's log, including one `USAGE` line per finished session.
-- `flyctl ssh console --app <app>` then `cat /data/usage.csv` reads the usage counts.
+- `flyctl ssh console --app <app>` then `cat /data/usage.csv` reads the usage counts, and `cat /data/relay-results.jsonl` the Relay Rescue results.
 - A simulator that stops unexpectedly is restarted within 5 seconds; only that visitor's session is lost.

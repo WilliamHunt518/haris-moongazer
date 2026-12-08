@@ -16,7 +16,7 @@ import java.util.function.LongSupplier;
 public class SlotPool {
 
     /** Why a session ended, for the anonymous usage counts. */
-    public enum EndReason { IDLE, TIME_LIMIT, NEVER_PLAYED }
+    public enum EndReason { IDLE, TIME_LIMIT, NEVER_PLAYED, SWITCHED }
 
     public static final class Slot {
         public final int index;
@@ -134,6 +134,20 @@ public class SlotPool {
             }
         }
         return out;
+    }
+
+    /**
+     * Ends a visitor's session at once (they moved to the shared two-player game), so the slot can be restarted
+     * for someone else. Returns null when the slot is no longer theirs.
+     */
+    public synchronized Ended release(Slot s) {
+        if (s.token == null)
+            return null;
+        long now = clock.getAsLong();
+        Ended e = new Ended(s.index, EndReason.SWITCHED, (now - s.claimedAt) / 1000, s.scenario);
+        s.token = null;
+        s.restarting = true;   // until the caller has a fresh simulator running: see ready()
+        return e;
     }
 
     /** Marks a slot as unavailable while its simulator (re)starts. */

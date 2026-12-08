@@ -115,12 +115,21 @@ jobs:
           print("duo ok", rid, m["id"], counts)
           PY
           ls log/duo/*.jsonl
-      - name: Online-demo gateway (2 private simulators in hosted mode)
+      - name: Online-demo gateway (2 private simulators in hosted mode, plus the shared Relay Rescue one)
         run: |
           pkill -f 'bin/haris-moongazer' || true
-          PORT=8090 HARIS_SLOTS=2 HARIS_SLOT_BASE_PORT=45101 HARIS_SLOT_CMD="$PWD/build/install/haris-moongazer/bin/haris-moongazer" \
+          PORT=8090 HARIS_SLOTS=2 HARIS_SLOT_BASE_PORT=45101 HARIS_DUO_SCENARIO=RelayRescue.json HARIS_DUO_PORT=45100 \
+            HARIS_DUO_RESULTS="$PWD/gw-relay.jsonl" HARIS_SLOT_CMD="$PWD/build/install/haris-moongazer/bin/haris-moongazer" \
             java -cp 'build/install/haris-moongazer/lib/*' gateway.Gateway > gateway.out 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8090/gateway/status | grep -q '"free":2' && break; sleep 1; done
+          curl -sf localhost:8090/gateway/status | grep -q '"free":2'
+          for i in $(seq 1 30); do curl -sf localhost:8090/gateway/status | grep -q '"twoPlayer":"ready"' && break; sleep 1; done
+          # Two strangers on Relay Rescue meet in one game on the shared simulator, without taking a slot
+          for v in x y; do test "$(curl -s -c $v.txt -o /dev/null -w '%{http_code}' 'localhost:8090/play?scenario=RelayRescue.json')" = 303; done
+          curl -sf -b x.txt -H 'Content-Type: application/json' -d '{"role":"strategic"}' localhost:8090/strattac/match > x.json
+          curl -sf -b y.txt -H 'Content-Type: application/json' -d '{"role":"either"}' localhost:8090/strattac/match > y.json
+          python3 -c "import json; a,b=json.load(open('x.json')),json.load(open('y.json')); assert a['roomId']==b['roomId'] and b['matched'], (a,b)"
+          test "$(curl -s -b x.txt -o /dev/null -w '%{http_code}' -X POST localhost:8090/mode/scenario/start)" = 410
           curl -sf localhost:8090/gateway/status | grep -q '"free":2'
           # Visitor A plays a study through /play, visitor B opens the launch page, visitor C finds it busy
           code=$(curl -s -c a.txt -o /dev/null -w '%{http_code}' 'localhost:8090/play?scenario=ScoutingDemo.json'); test "$code" = 303
