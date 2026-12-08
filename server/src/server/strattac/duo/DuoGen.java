@@ -160,6 +160,7 @@ public final class DuoGen {
             Pt p = new Pt(Math.round(rng.randFloat(margin, Params.MAP_W - margin)), Math.round(rng.randFloat(margin, Params.MAP_H - margin)));
             double hub = JsMath.dist(p, Params.HUB);
             if (hub < 150) continue;
+            if (p.x + rules.zoneRadius + 20 > rules.keepClear[0] && p.y + rules.zoneRadius + 20 > rules.keepClear[1]) continue;
             double clear = Double.POSITIVE_INFINITY;
             for (Pt r : recent) clear = Math.min(clear, JsMath.dist(p, r));
             if (clear >= rules.zoneRadius * 2.5) return p;

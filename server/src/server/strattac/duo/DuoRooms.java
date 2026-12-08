@@ -71,6 +71,8 @@ public class DuoRooms {
         boolean recorded;
         /** A practice round: scripted, not scored or kept, and the AI moves a little slower so it can be watched. */
         public boolean tutorial;
+        /** Practice rounds only: the game stands still while the tutorial explains part of the screen. */
+        public volatile boolean held;
         // How human tactical plans compare with the simple AI's plan for the same team at the same moment
         int planCompares, bothComplete, humanOnlyIncomplete, aiOnlyIncomplete;
         double finishDiffSum;
@@ -204,6 +206,7 @@ public class DuoRooms {
         long now = clock.getAsLong();
         for (Room r : rooms.values()) {
             supervise(r, now);
+            if (r.held) continue;
             r.engine.step(dt);
             if ("playing".equals(r.engine.phase()))
                 for (Seat s : r.seats.values()) if (s.agent != null) {
@@ -231,6 +234,12 @@ public class DuoRooms {
             DuoChat chat = chatPartner(r, seat);
             if (chat == null) return DuoEngine.map("ok", false, "error", "Your partner can't chat");
             return chat.say(r.engine, action.get("text") instanceof String t ? t : "");
+        }
+        if ("DUO_HOLD".equals(type)) {
+            if (!r.tutorial) return DuoEngine.map("ok", false, "error", "Only a practice round can be paused");
+            r.held = Boolean.TRUE.equals(action.get("on"));
+            r.rev++;
+            return DuoEngine.map("ok", true);
         }
         if ("DUO_START".equals(type)) {
             synchronized (r) {
@@ -348,7 +357,7 @@ public class DuoRooms {
         extra.put("seats", seatSummary(r));
         extra.put("team", r.name);
         extra.put("rev", r.rev);
-        if (r.tutorial) extra.put("tutorial", true);
+        if (r.tutorial) { extra.put("tutorial", true); extra.put("held", r.held); }
         if ("setup".equals(r.engine.phase())) extra.put("waitLeft", waitLeft(r, clock.getAsLong()));
         if (seat != null && "playing".equals(r.engine.phase())) {
             Seat other = r.seats.get(DuoRules.STRATEGIC.equals(seat.role) ? DuoRules.TACTICAL : DuoRules.STRATEGIC);

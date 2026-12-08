@@ -50,18 +50,18 @@ public final class DuoRules {
 
     public static TaskType task(int id) { return TASKS[id - 1]; }
 
-    // ---- Tunable values (defaults tuned with DuoBalance: AI pair finishes ~73% of tasks, ~50% of missions get a discovery) ------------------------------------------------------------------------------------------
+    // ---- Tunable values (defaults tuned with DuoBalance (8 Dec, bigger missions): AI pair finishes ~69% of tasks, ~56% of missions get a discovery) ------------------------------------------------------------------------------------------
 
     public double duration = 360;            // seconds of play
     public double arrivalsStopAt = 295;      // no new missions after this
-    public double meanGap = 33;              // mean seconds between missions at intensity 1
+    public double meanGap = 50;              // mean seconds between missions at intensity 1
     public double phaseLength = 60;          // the forecast's phases
     public double forecastWindow = 120;      // how far ahead the forecast looks
     public Map<String, Integer> fleet = counts(6, 6, 6, 6);
     public Map<String, Double> speed = new LinkedHashMap<>();
-    public double zoneRadius = 80;
-    public double pDiscoverUncover = 0.45;   // chance a finished Recce/search/survey uncovers a task
-    public double pDiscoverOther = 0.25;     // chance any other finished task does
+    public double zoneRadius = 95;
+    public double pDiscoverUncover = 0.33;   // chance a finished Recce/search/survey uncovers a task
+    public double pDiscoverOther = 0.17;     // chance any other finished task does
     public double pNeedsMissingType = 0.75;  // share of discovered tasks that need the mission's missing type
     public double penaltyScale = 0.015;       // waiting penalty per second = size rate x task points x this
     public double discoveredPenaltyFactor = 2;
@@ -69,12 +69,16 @@ public final class DuoRules {
     public int discoveredBonus = 25;
     public Map<String, Double> sizeRate = new LinkedHashMap<>();
     public Map<String, int[]> sizeTasks = new LinkedHashMap<>();   // min and max task count per size
+    /** World corner {x, y} from which missions keep clear down to the bottom right: the strategic screen shows the
+     *  partner's screen over that corner of its map. */
+    public double[] keepClear = {860, 440};
 
     public DuoRules() {
         speed.put("Fast", 12.0); speed.put("Camera", 10.0); speed.put("Lifter", 10.0); speed.put("Medic", 8.0);
         sizeRate.put("A", 0.05); sizeRate.put("B", 0.10); sizeRate.put("C", 0.15); sizeRate.put("D", 0.25); sizeRate.put("E", 0.40);
-        sizeTasks.put("A", new int[]{2, 2}); sizeTasks.put("B", new int[]{2, 3}); sizeTasks.put("C", new int[]{3, 3});
-        sizeTasks.put("D", new int[]{4, 4}); sizeTasks.put("E", new int[]{5, 5});
+        // Bigger missions than the study's, so the tactical player has a real plan to make (Will, 8 Dec: 3-5 drones, 5+ tasks)
+        sizeTasks.put("A", new int[]{4, 4}); sizeTasks.put("B", new int[]{5, 5}); sizeTasks.put("C", new int[]{5, 6});
+        sizeTasks.put("D", new int[]{6, 7}); sizeTasks.put("E", new int[]{7, 8});
     }
 
     /** Defaults overridden by a scenario's {@code strattac.duo} block (numbers, and maps keyed by type or size). */
@@ -88,6 +92,8 @@ public final class DuoRules {
         r.phaseLength = num(o, "phaseLength", r.phaseLength);
         r.forecastWindow = num(o, "forecastWindow", r.forecastWindow);
         r.zoneRadius = num(o, "zoneRadius", r.zoneRadius);
+        if (o.get("keepClear") instanceof List<?> k && k.size() == 2 && k.get(0) instanceof Number x && k.get(1) instanceof Number y)
+            r.keepClear = new double[]{x.doubleValue(), y.doubleValue()};
         r.pDiscoverUncover = num(o, "pDiscoverUncover", r.pDiscoverUncover);
         r.pDiscoverOther = num(o, "pDiscoverOther", r.pDiscoverOther);
         r.pNeedsMissingType = num(o, "pNeedsMissingType", r.pNeedsMissingType);
@@ -117,6 +123,7 @@ public final class DuoRules {
         out.put("types", TYPES);
         out.put("tasks", tasks);
         out.put("duration", duration);
+        out.put("keepClear", keepClear);
         out.put("fleet", fleet);
         out.put("speed", speed);
         out.put("sizeRate", sizeRate);
