@@ -16,12 +16,16 @@ import java.util.Map;
  *   GET  /strattac/state   a snapshot of the engine state (polled by every view)
  *   GET  /strattac/results  the participant file so far (study_<participant>_<condition>_<seed>.json), as a download
  *   GET  /strattac/snapshot a mid-session snapshot with the live state and all events so far, as a download
+ *   POST /strattac/match   {"role": "strategic"|"tactical"|"either"}: join a waiting game whose open seat fits, or
+ *                          open one for the next player; answers like /room, with "matched"
  *   POST /strattac/action  one operator action, as a JSON object with a "type" field
  *
  * In duo mode (a scenario with "strattac": {"mode": "duo"}) many games run at once, each in a room:
  *   POST /strattac/room    open a room: {"seats": {"strategic": "human"|"ai", "tactical": ...}, "seed"?}
  *                          answers {"roomId", "seed", "tokens": {role: token}}
  *   GET  /strattac/state?room=<id>&token=<token>   the room's state, with the caller's role as "you"
+ *   POST /strattac/match   {"role": "strategic"|"tactical"|"either"}: join a waiting game whose open seat fits, or
+ *                          open one for the next player; answers like /room, with "matched"
  *   POST /strattac/action  {"room", "token", "type", ...}; the token decides the role. DUO_START starts the game.
  */
 public class StratTacHandler extends RestHandler {
@@ -73,7 +77,7 @@ public class StratTacHandler extends RestHandler {
     public void handlePost(Request req, Response resp) throws IOException, UnregisteredPathException {
         String rPath = parseRemainingPath(req.getPath());
         DuoRooms rooms = simulator.getStratTacController().getDuoRooms();
-        if (rooms != null && ("/room".equals(rPath) || "/action".equals(rPath))) {
+        if (rooms != null && ("/room".equals(rPath) || "/match".equals(rPath) || "/action".equals(rPath))) {
             handleDuoPost(rooms, rPath, req, resp);
             return;
         }
@@ -124,6 +128,15 @@ public class StratTacHandler extends RestHandler {
             Long seed = body.get("seed") instanceof Number n ? n.longValue() : null;
             try {
                 sendJson(resp, GsonUtils.toJson(rooms.create(seats, seed, null)));
+            } catch (IllegalStateException e) {
+                resp.send(503, e.getMessage());
+            }
+            return;
+        }
+        if ("/match".equals(rPath)) {
+            String role = body.get("role") instanceof String r && (r.equals("strategic") || r.equals("tactical")) ? r : "either";
+            try {
+                sendJson(resp, GsonUtils.toJson(rooms.match(role)));
             } catch (IllegalStateException e) {
                 resp.send(503, e.getMessage());
             }

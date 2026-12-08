@@ -166,6 +166,8 @@ class DuoEngineTest {
         assertEquals(2, tokens.size());
         assertFalse(ok(rooms.action(id, "nope", Map.of("type", "DUO_START"))));
         assertTrue(ok(rooms.action(id, tokens.get("tactical"), Map.of("type", "DUO_START"))));
+        assertEquals("setup", rooms.room(id).engine.phase(), "with two players the game waits for both to press Start");
+        assertTrue(ok(rooms.action(id, tokens.get("strategic"), Map.of("type", "DUO_START"))));
         rooms.step(6);
         String mission = rooms.room(id).engine.missions().get(0).id;
         // The tactical player's token cannot dispatch, even if the action claims the strategic role

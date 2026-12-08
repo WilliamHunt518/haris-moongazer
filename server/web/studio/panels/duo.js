@@ -28,7 +28,7 @@ registerPanel("duoHeader", {
             b.onclick = () => ctx.send({ type: "DUO_PING", text });
             pingBox.appendChild(b);
         }
-        let seenPings = null, toastTimer = null;
+        let seenPings = null, toastTimer = null, lastPartner = null;
         return {
             update(s) {
                 const playing = s.phase === "playing";
@@ -40,7 +40,17 @@ registerPanel("duoHeader", {
                 if (s.you && s.seats) {
                     const seat = s.seats[other(s.you)];
                     const kind = !seat ? "" : seat.kind === "human" ? "another player" : seat.kind === "ai" ? "the AI" : "nobody yet";
-                    patch(partner, `Partner: <b>${esc(kind)}</b>${seat && seat.takenOver ? ' <span class="st-dim">(took over)</span>' : ""}`);
+                    const why = !seat || !seat.takenOver ? "" : seat.reason === "left" ? "your partner left" : "no one else was free";
+                    patch(partner, `Partner: <b>${esc(kind)}</b>${why ? ` <span class="st-dim">(${why})</span>` : ""}`);
+                    // Say so when the AI takes over from a partner during the game
+                    const was = lastPartner;
+                    lastPartner = seat ? seat.kind : null;
+                    if (playing && was === "human" && seat && seat.kind === "ai") {
+                        toast.textContent = "Your partner left. The AI has taken over their role.";
+                        toast.hidden = false;
+                        clearTimeout(toastTimer);
+                        toastTimer = setTimeout(() => { toast.hidden = true; }, 8000);
+                    }
                 }
                 // A partner's new ping shows for four seconds
                 const theirs = (s.pings || []).filter((p) => p.role !== s.you);
@@ -129,16 +139,36 @@ function histogramSvg(h) {
 registerPanel("duoFlow", {
     create(el, ctx) {
         const card = div("duo-flow", el);
-        let shown = "", last = null, tut = 0, picks = {}, compare = null, sending = false;
-        async function newGame(seats, role) {
-            const r = await fetch("/strattac/room", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seats }) });
+        let shown = "", last = null, tut = 0, picks = {}, compare = null, sending = false, receivedAt = Date.now();
+        // Before the game, count down to the AI joining or the forced start
+        // (only the numbers change, so a click on a button is never lost to a redraw)
+        function countdown() {
+            if (!last || last.waitLeft == null) return;
+            const left = String(Math.max(0, Math.ceil(last.waitLeft - (Date.now() - receivedAt) / 1000)));
+            for (const sp of card.querySelectorAll("[data-left]")) if (sp.textContent !== left) sp.textContent = left;
+        }
+        setInterval(countdown, 1000);
+        // Opens a game and moves this tab into it. how: "tab" opens the partner's seat in a second tab on this computer,
+        // "invite" keeps a link to it to send to a friend. With url "/strattac/match" the server finds the partner.
+        async function newGame(seats, role, how, url = "/strattac/room", body = { seats }) {
+            const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
             if (!r.ok) { const e = card.querySelector(".duo-err"); if (e) e.textContent = (await r.text()) || "The server could not start a game."; return; }
             const room = await r.json();
+            role = role || Object.keys(room.tokens)[0];
             const open = (asRole) => "studio.html?" + new URLSearchParams({ view: asRole, room: room.roomId, token: room.tokens[asRole] });
-            try { sessionStorage.setItem("relay-room", JSON.stringify({ room: room.roomId, token: room.tokens[role] })); } catch (e) { /* ignore */ }
-            if (seats.strategic === "human" && seats.tactical === "human") window.open(open(other(role)), "_blank");
+            try {
+                sessionStorage.setItem("relay-room", JSON.stringify({ room: room.roomId, token: room.tokens[role] }));
+                sessionStorage.removeItem("relay-invite");
+                if (how === "invite") sessionStorage.setItem("relay-invite", JSON.stringify({ room: room.roomId, url: new URL(open(other(role)), location.href).href }));
+            } catch (e) { /* ignore */ }
+            if (how === "tab") window.open(open(other(role)), "_blank");
             location.href = open(role);
         }
+        function invite(s) {
+            try { const i = JSON.parse(sessionStorage.getItem("relay-invite") || "null"); return i && i.room === s.room ? i.url : null; } catch (e) { return null; }
+        }
+        const both = { strategic: "human", tactical: "human" };
+        const myRole = () => (ctx.viewName === "tactical" ? "tactical" : "strategic");
         const solo = (role) => newGame(role === "strategic" ? { strategic: "human", tactical: "ai" } : { strategic: "ai", tactical: "human" }, role);
         function leave() {
             try { sessionStorage.removeItem("relay-room"); } catch (e) { /* ignore */ }
@@ -158,7 +188,10 @@ registerPanel("duoFlow", {
             const act = b.dataset.act;
             if (act === "solo-strategic") solo("strategic");
             else if (act === "solo-tactical") solo("tactical");
-            else if (act === "pair") newGame({ strategic: "human", tactical: "human" }, ctx.viewName === "tactical" ? "tactical" : "strategic");
+            else if (act === "match") newGame(null, null, null, "/strattac/match", { role: b.dataset.role });
+            else if (act === "friend") newGame(both, myRole(), "invite");
+            else if (act === "pair") newGame(both, myRole(), "tab");
+            else if (act === "copy") { const i = card.querySelector(".duo-invite input"); i.select(); navigator.clipboard && navigator.clipboard.writeText(i.value).catch(() => {}); b.textContent = "Copied"; }
             else if (act === "next") { tut++; render(); }
             else if (act === "back") { tut = Math.max(0, tut - 1); render(); }
             else if (act === "start") ctx.send({ type: "DUO_START" });
@@ -211,10 +244,21 @@ registerPanel("duoFlow", {
                     <p class="st-dim duo-small">A game lasts ${fmtClock((ctx.config.rules || {}).duration || 360)}, after a short how-to-play. At the end you answer three quick questions
                     and see how your team compares with others. Nothing that identifies you is kept.</p>
                     ${s.phase === "gone" ? '<p class="duo-err">That game has finished or expired.</p>' : '<p class="duo-err"></p>'}
-                    <div class="duo-choices">
-                      <button class="st-btn st-btn-primary" data-act="solo-strategic">Play strategic with an AI partner</button>
-                      <button class="st-btn st-btn-primary" data-act="solo-tactical">Play tactical with an AI partner</button>
-                      <button class="st-btn" data-act="pair">Two players on this computer (opens a second tab)</button>
+                    <p class="duo-label duo-choice-label">With the AI as your partner</p>
+                    <div class="duo-row2">
+                      <button class="st-btn st-btn-primary" data-act="solo-strategic">Play strategic</button>
+                      <button class="st-btn st-btn-primary" data-act="solo-tactical">Play tactical</button>
+                    </div>
+                    <p class="duo-label duo-choice-label">With another person</p>
+                    <div class="duo-row2">
+                      <button class="st-btn" data-act="match" data-role="strategic">Strategic</button>
+                      <button class="st-btn" data-act="match" data-role="tactical">Tactical</button>
+                      <button class="st-btn" data-act="match" data-role="either">Either role</button>
+                    </div>
+                    <p class="st-dim duo-small">We pair you with the next person who wants the other role. If nobody comes within a minute, the AI plays it, and you will be told.</p>
+                    <div class="duo-row2">
+                      <button class="st-btn" data-act="friend">Invite a friend (get a link to send)</button>
+                      <button class="st-btn" data-act="pair">Both roles on this computer</button>
                     </div>`;
             } else if (s.phase === "setup") {
                 const pages = (TUTORIAL[s.you] || TUTORIAL.strategic)(ctx.config.rules || {});
@@ -228,12 +272,24 @@ registerPanel("duoFlow", {
                           <button class="st-link" data-act="start">Skip and start</button>
                           <button class="st-btn st-btn-primary" data-act="next">Next</button></div>`;
                 } else {
-                    const partner = partnerKind(s) === "ai" ? "an AI" : partnerKind(s) ? "another player" : "";
+                    const seat = (s.seats || {})[other(s.you)] || {}, me = (s.seats || {})[s.you] || {};
+                    const left = s.waitLeft != null ? Math.max(0, Math.ceil(s.waitLeft - (Date.now() - receivedAt) / 1000)) : null;
+                    let partner;
+                    if (seat.kind === "ai") partner = seat.takenOver ? "<b>the AI</b>: no one else joined in time." : "<b>the AI</b>.";
+                    else if (seat.kind === "human" && seat.joined) partner = seat.ready ? "<b>another player</b>, who is ready." : "<b>another player</b>, who is reading how to play.";
+                    else partner = `not here yet. ${left != null ? `If nobody joins in <span data-left></span> s, the AI will play the ${esc(ROLE_NAME[other(s.you)].toLowerCase())} role.` : ""}`;
+                    const link = invite(s);
                     html = `<h2>Ready?</h2>
-                        <p>You are the <b>${esc((ROLE_NAME[s.you] || "").toLowerCase())}</b> player. Your partner is <b>${esc(partner)}</b>. The game lasts ${fmtClock(s.duration)}.</p>
+                        <p>You are the <b>${esc((ROLE_NAME[s.you] || "").toLowerCase())}</b> player. Your partner is ${partner} The game lasts ${fmtClock(s.duration)}.</p>
+                        ${link && seat.kind === "human" && !seat.joined ? `<p class="duo-small">Send this link to your friend:</p><div class="duo-invite"><input readonly value="${esc(link)}"><button class="st-btn" data-act="copy">Copy</button></div>` : ""}
+                        ${me.ready ? `<p class="duo-wait">Waiting for your partner to press Start${left != null ? `. The game starts in <span data-left></span> s anyway.` : "."}</p>` : ""}
                         <div class="duo-nav"><button class="st-btn" data-act="back">Back</button><span></span>
-                          <button class="st-btn st-btn-primary" data-act="start">Start the game</button></div>`;
+                          <button class="st-btn st-btn-primary" data-act="start" ${me.ready ? "disabled" : ""}>${me.ready ? "Ready" : "Start the game"}</button></div>`;
                 }
+            } else if (s.phase === "playing" && s.you && s.seats && s.seats[s.you] && s.seats[s.you].takenOver) {
+                html = `<h2>The AI has taken your seat</h2>
+                    <p>We did not hear from this page for a while, so the AI took over the ${esc(ROLE_NAME[s.you].toLowerCase())} role to keep the game going for your partner.</p>
+                    <div class="duo-choices"><button class="st-btn st-btn-primary" data-act="leave">Back to the start</button></div>`;
             } else if (s.phase === "ended" && s.summary) {
                 const c = compare || s.compare;
                 if (c) html = results(s, c);
@@ -252,8 +308,9 @@ registerPanel("duoFlow", {
             }
             el.hidden = !html;
             if (html !== shown) { shown = html; card.innerHTML = html; }
+            countdown();
         }
-        return { update(s) { last = s; render(); } };
+        return { update(s) { last = s; receivedAt = Date.now(); render(); } };
     },
 });
 
