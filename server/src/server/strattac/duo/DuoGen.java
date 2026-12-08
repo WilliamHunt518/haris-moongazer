@@ -76,6 +76,26 @@ public final class DuoGen {
         return plan;
     }
 
+    /**
+     * The practice round: one small mission near the hub (Recce, then Casualty care: Fast, Camera and Medic, no
+     * Lifter) and nothing else, so a new player can learn each step without time pressure. Its Recce always uncovers
+     * an Evacuate, which needs the Lifter the team lacks (see DuoEngine.maybeDiscover).
+     */
+    public static Plan tutorialPlan(DuoRules rules) {
+        Plan plan = generate(1, rules);
+        plan.missions.clear();
+        Blueprint b = new Blueprint();
+        b.id = "M1";
+        b.arrivalTime = 3;
+        b.size = "B";
+        b.missingType = "Lifter";
+        b.center = new Pt(Params.HUB.x + 170, Params.HUB.y - 80);
+        b.taskTypes = new ArrayList<>(List.of(1, 5));
+        b.waypoints = new ArrayList<>(List.of(new Pt(b.center.x - 45, b.center.y - 20), new Pt(b.center.x + 40, b.center.y + 30)));
+        plan.missions.add(b);
+        return plan;
+    }
+
     public static Phase phaseAt(List<Phase> phases, double t) {
         for (Phase p : phases) if (t >= p.start && t < p.end) return p;
         return phases.get(phases.size() - 1);

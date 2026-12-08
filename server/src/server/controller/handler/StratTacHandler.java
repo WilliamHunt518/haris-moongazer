@@ -21,7 +21,7 @@ import java.util.Map;
  *   POST /strattac/action  one operator action, as a JSON object with a "type" field
  *
  * In duo mode (a scenario with "strattac": {"mode": "duo"}) many games run at once, each in a room:
- *   POST /strattac/room    open a room: {"seats": {"strategic": "human"|"ai"|"chat", "tactical": ...}, "seed"?}
+ *   POST /strattac/room    open a room: {"seats": {"strategic": "human"|"ai"|"chat", "tactical": ...}, "tutorial"?: true}, "seed"?}
  *                          answers {"roomId", "seed", "tokens": {role: token}}
  *   GET  /strattac/state?room=<id>&token=<token>   the room's state, with the caller's role as "you"
  *   POST /strattac/match   {"role": "strategic"|"tactical"|"either"}: join a waiting game whose open seat fits, or
@@ -127,7 +127,7 @@ public class StratTacHandler extends RestHandler {
                 }
             Long seed = body.get("seed") instanceof Number n ? n.longValue() : null;
             try {
-                sendJson(resp, GsonUtils.toJson(rooms.create(seats, seed, null)));
+                sendJson(resp, GsonUtils.toJson(rooms.create(seats, seed, null, Boolean.TRUE.equals(body.get("tutorial")))));
             } catch (IllegalStateException e) {
                 resp.send(503, e.getMessage());
             }

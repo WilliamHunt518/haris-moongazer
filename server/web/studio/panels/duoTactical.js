@@ -17,7 +17,9 @@ function teamOf(s, missionId) {
 function liveChains(s, m) {
     const pending = new Set(m.tasks.filter((t) => t.status === "pending").map((t) => t.id));
     const out = {};
-    for (const d of teamOf(s, m.id)) out[d.id] = (d.chain || []).filter((id) => pending.has(id) && id !== d.taskId);
+    // A working drone's current task is not in the draft (the server keeps it at the head); a drone still flying to
+    // or waiting at its next task keeps that task in the draft, so a later deploy does not take it away
+    for (const d of teamOf(s, m.id)) out[d.id] = (d.chain || []).filter((id) => pending.has(id) && !(d.state === "working" && id === d.taskId));
     return out;
 }
 
@@ -35,7 +37,7 @@ function draftOf(store, s, m) {
 /** How many drones of each type a task would have under a draft (working drones count for their current task). */
 function staffing(s, m, chains, task) {
     const have = { Fast: 0, Camera: 0, Lifter: 0, Medic: 0 };
-    for (const d of teamOf(s, m.id)) if ((chains[d.id] || []).includes(task.id) || d.taskId === task.id) have[d.type]++;
+    for (const d of teamOf(s, m.id)) if ((chains[d.id] || []).includes(task.id) || (d.state === "working" && d.taskId === task.id)) have[d.type]++;
     return have;
 }
 
@@ -300,9 +302,10 @@ registerPanel("duoMissionMap", {
     create(el, ctx) {
         const store = duoStore(ctx);
         if (!store.drafts) store.drafts = {};
-        const map = createWorldMap(el, ctx, {});
-        const zones = map.layer("zones"), routes = map.layer("routes"), tasksL = map.layer("tasks"), dronesL = map.layer("drones");
-        zones.style.pointerEvents = routes.style.pointerEvents = "none";
+        const map = createWorldMap(el, ctx, { gestures: "none" })   // no panning: dragging is for drones;
+        const zones = map.layer("zones"), routes = map.layer("routes"), tasksL = map.layer("tasks"), dragL = map.layer("drag"), dronesL = map.layer("drones");
+        zones.style.pointerEvents = routes.style.pointerEvents = dragL.style.pointerEvents = "none";
+        let drag = null;   // { droneId, x, y, startX, startY, moved, target }
         const hint = document.createElement("div");
         hint.className = "st-map-chrome";
         el.appendChild(hint);
@@ -316,10 +319,62 @@ registerPanel("duoMissionMap", {
             const msg = toggleTask(store, last, m, g.dataset.task);
             if (msg) store.set({ note: msg });
         });
+        // Drag a drone onto a task to add that task to its chain; a click without dragging selects the drone instead
         dronesL.addEventListener("pointerdown", (e) => {
             const g = e.target.closest("[data-drone]");
-            if (g) store.set({ drone: store.drone === g.dataset.drone ? null : g.dataset.drone, note: "" });
+            if (!g) return;
+            map.svg.setPointerCapture(e.pointerId);
+            const p = map.clientToWorld(e.clientX, e.clientY);
+            drag = { droneId: g.dataset.drone, x: p.x, y: p.y, startX: e.clientX, startY: e.clientY, moved: false, target: null };
+            e.preventDefault();
         });
+        map.svg.addEventListener("pointermove", (e) => {
+            if (!drag || !last) return;
+            if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 5) drag.moved = true;
+            const p = map.clientToWorld(e.clientX, e.clientY);
+            drag.x = p.x; drag.y = p.y;
+            drag.target = drag.moved ? nearestUsable(last, drag.droneId, p) : null;
+            drawDrag(last);
+        });
+        map.svg.addEventListener("pointerup", () => {
+            if (!drag) return;
+            const d = drag;
+            drag = null;
+            setSvg(dragL, "");
+            if (!d.moved) { store.set({ drone: store.drone === d.droneId ? null : d.droneId, note: "" }); return; }
+            const m = last && selectedMission(store, last);
+            if (!m || !d.target) return;
+            const { chains } = draftOf(store, last, m);
+            if ((chains[d.droneId] || []).includes(d.target)) { store.set({ drone: d.droneId }); return; }
+            store.drone = d.droneId;
+            const msg = toggleTask(store, last, m, d.target);
+            store.set({ drone: d.droneId, note: msg });
+        });
+        /** The pending task nearest the pointer that this drone's type can do, within snapping distance. */
+        function nearestUsable(s, droneId, p) {
+            const m = selectedMission(store, s);
+            const dr = s.drones.find((x) => x.id === droneId);
+            if (!m || !dr) return null;
+            let best = null, bd = m.radius * 0.35;
+            for (const t of m.tasks) {
+                if (t.status !== "pending" || !(t.need[dr.type] > 0)) continue;
+                const dd = Math.hypot(t.waypoint.x - p.x, t.waypoint.y - p.y);
+                if (dd < bd) { bd = dd; best = t.id; }
+            }
+            return best;
+        }
+        function drawDrag(s) {
+            const m = selectedMission(store, s);
+            const dr = m && s.drones.find((x) => x.id === drag.droneId);
+            if (!dr || !drag.moved) { setSvg(dragL, ""); return; }
+            const t = drag.target && m.tasks.find((x) => x.id === drag.target);
+            const to = t ? t.waypoint : { x: drag.x, y: drag.y };
+            const u = (2 * m.radius * 1.35) / Math.max(150, Math.min(el.clientWidth, el.clientHeight) - 40);
+            const col = dtype(ctx, dr.type).colour;
+            setSvg(dragL, `<line x1="${dr.pos.x}" y1="${dr.pos.y}" x2="${to.x}" y2="${to.y}" stroke="${col}" stroke-width="${2 * u}" stroke-dasharray="${5 * u} ${3 * u}"/>`
+                + (t ? `<circle cx="${to.x}" cy="${to.y}" r="${20 * u}" fill="none" stroke="#fff" stroke-width="${2.5 * u}"/>` : "")
+                + `<image href="${esc(dtype(ctx, dr.type).icon)}" x="${drag.x - 9 * u}" y="${drag.y - 9 * u}" width="${18 * u}" height="${18 * u}" opacity="0.8"/>`);
+        }
         store.on(() => last && draw(last));
 
         function draw(s) {
@@ -368,13 +423,13 @@ registerPanel("duoMissionMap", {
             let d = "";
             for (const x of teamOf(s, m.id)) {
                 const t = dtype(ctx, x.type), on = x.id === store.drone;
-                d += `<g data-drone="${esc(x.id)}" style="cursor:pointer">`
+                d += `<g data-drone="${esc(x.id)}" style="cursor:grab">`
                     + (on ? `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${n(14)}" fill="none" stroke="#fff" stroke-width="${n(2)}"/>` : "")
                     + `<circle cx="${x.pos.x}" cy="${x.pos.y}" r="${n(10)}" fill="${t.colour}" fill-opacity="0.25" stroke="${t.colour}" stroke-width="${n(1)}"/>`
                     + `<image href="${esc(t.icon)}" x="${x.pos.x - n(8)}" y="${x.pos.y - n(8)}" width="${n(16)}" height="${n(16)}"/></g>`;
             }
             dronesL.innerHTML = d;
-            patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: click its tasks in order (numbers show its chain)` : "Click a drone, then its tasks in order"}</span>`);
+            patch(hint, `<span>${sel ? `${esc(droneName(ctx, sel.id))}: drag it onto its next task, or click its tasks in order (numbers show its chain)` : "Drag a drone onto a task to add it to the drone's chain, or click a drone, then its tasks"}</span>`);
         }
         return { update(s) { if (!s.missions) return; last = s; draw(s); }, destroy() { map.destroy(); } };
     },

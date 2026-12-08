@@ -28,6 +28,8 @@ public class DuoRooms {
     public interface Agent {
         String kind();
         void act(DuoEngine engine, String role);
+        /** What it is doing now, for the partner's view of its screen; null if it has nothing to show. */
+        default Map<String, Object> activity(DuoEngine engine) { return null; }
     }
 
     public static final class Seat {
@@ -67,6 +69,8 @@ public class DuoRooms {
         /** The generated team name shown on the leaderboard. */
         public final String name = DuoResults.teamName();
         boolean recorded;
+        /** A practice round: scripted, not scored or kept, and the AI moves a little slower so it can be watched. */
+        public boolean tutorial;
         // How human tactical plans compare with the simple AI's plan for the same team at the same moment
         int planCompares, bothComplete, humanOnlyIncomplete, aiOnlyIncomplete;
         double finishDiffSum;
@@ -145,13 +149,22 @@ public class DuoRooms {
      * Returns the room and the tokens, by role.
      */
     public synchronized Map<String, Object> create(Map<String, String> seatKinds, Long seed, Map<String, Agent> agents) {
+        return create(seatKinds, seed, agents, false);
+    }
+
+    /** As above; {@code tutorial} opens a practice round (see DuoGen.tutorialPlan). */
+    public synchronized Map<String, Object> create(Map<String, String> seatKinds, Long seed, Map<String, Agent> agents, boolean tutorial) {
         cleanup();
         if (rooms.size() >= maxRooms) throw new IllegalStateException("The server is full; please try again in a few minutes");
         String id = randomId(10);
         long s = seed != null ? seed : (RANDOM.nextInt() & 0x7fffffffL);
         Room[] holder = new Room[1];
-        DuoEngine engine = new DuoEngine(DuoRules.from(duoBlock), s, e -> write(holder[0], e));
+        DuoRules rules = DuoRules.from(duoBlock);
+        if (tutorial) rules.duration = 900;   // no clock pressure: the player finishes the steps, then leaves
+        DuoEngine engine = new DuoEngine(rules, s, e -> write(holder[0], e), tutorial);
         Room room = new Room(id, engine);
+        room.tutorial = tutorial;
+        double pace = tutorial ? 1.6 : 1;
         room.createdMs = clock.getAsLong();
         room.order = ++roomsCreated;
         holder[0] = room;
@@ -167,7 +180,7 @@ public class DuoRooms {
                 seat.agent = c;
                 seat.kind = c.kind();
             }
-            else if ("ai".equals(kind) || "chat".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s) : new DuoAI.Tactical(s);
+            else if ("ai".equals(kind) || "chat".equals(kind)) seat.agent = DuoRules.STRATEGIC.equals(role) ? new DuoAI.Strategic(s, pace) : new DuoAI.Tactical(s, pace);
             if (seat.agent != null) seat.ready = seat.joined = true;
             room.seats.put(role, seat);
         }
@@ -274,7 +287,7 @@ public class DuoRooms {
     /** Writes a finished game's result once (when the game ends, or earlier if a player answers first). */
     private void record(Room r) {
         synchronized (r) {
-            if (r.recorded) return;
+            if (r.recorded || r.tutorial) return;
             r.recorded = true;
         }
         Map<String, String> kinds = new LinkedHashMap<>();
@@ -335,7 +348,16 @@ public class DuoRooms {
         extra.put("seats", seatSummary(r));
         extra.put("team", r.name);
         extra.put("rev", r.rev);
+        if (r.tutorial) extra.put("tutorial", true);
         if ("setup".equals(r.engine.phase())) extra.put("waitLeft", waitLeft(r, clock.getAsLong()));
+        if (seat != null && "playing".equals(r.engine.phase())) {
+            Seat other = r.seats.get(DuoRules.STRATEGIC.equals(seat.role) ? DuoRules.TACTICAL : DuoRules.STRATEGIC);
+            if (other != null && other.agent != null) {
+                Map<String, Object> act;
+                synchronized (r.engine) { act = other.agent.activity(r.engine); }
+                if (act != null) extra.put("partnerScreen", act);
+            }
+        }
         DuoChat chat = seat == null ? null : chatPartner(r, seat);
         if (chat != null) extra.put("chat", chat.stateJson());
         if (seat != null && "ended".equals(r.engine.phase())) {
@@ -389,7 +411,7 @@ public class DuoRooms {
         if (!"setup".equals(phase) && !"playing".equals(phase)) return;
         synchronized (r) {
             for (Seat s : r.seats.values()) {
-                if (s.agent != null) continue;
+                if (s.agent != null || r.tutorial) continue;   // practice rounds have no partner to keep waiting
                 boolean empty = "open".equals(s.kind) || !s.joined;
                 if (empty && "setup".equals(phase) && now - r.createdMs >= partnerWaitMs) handOver(r, s.role, aiFor(r, s.role), "no_partner");
                 else if (!empty && now - s.lastSeenMs >= silenceMs) handOver(r, s.role, aiFor(r, s.role), "left");

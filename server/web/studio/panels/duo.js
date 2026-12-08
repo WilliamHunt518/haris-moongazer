@@ -2,7 +2,7 @@
 // that runs the game's flow (choose a game, start, end). See docs/studio.md, "Duo mode".
 import { registerPanel } from "../core/registry.js";
 import { esc, patch, div } from "../core/study.js";
-import { DUO_TYPES, PINGS, ROLE_NAME, dtype, icon, fmtClock, ago, describe } from "../core/duo.js";
+import { DUO_TYPES, PINGS, ROLE_NAME, SIZE_NAME, TASK_ICON, dtype, icon, needDots, fmtClock, ago, describe, droneName } from "../core/duo.js";
 
 const other = (role) => (role === "strategic" ? "tactical" : "strategic");
 
@@ -74,9 +74,11 @@ registerPanel("duoPartner", {
     create(el, ctx) {
         const box = div("duo-partner", el);
         const chat = chatBox(ctx);
+        const screen = partnerScreen(ctx);
         return {
             update(s) {
                 chat.update(s);
+                screen.update(s);
                 if (!s.missions || !s.you) { patch(box, ""); return; }
                 const them = other(s.you);
                 let status = "";
@@ -103,6 +105,108 @@ registerPanel("duoPartner", {
         };
     },
 });
+
+// ── The AI partner's screen, in miniature: what it is looking at and its decision taking shape ──────────────────
+// The server sends "partnerScreen" for an AI partner: the decision due soonest, how far through its thinking time it
+// is, and the part of the decision made so far (a team filling up, a plan building one assignment at a time).
+function partnerScreen(ctx) {
+    const box = document.createElement("div");
+    box.className = "duo-buddy";
+    box.hidden = true;
+    box.innerHTML = `<div class="duo-buddy-head"><span class="duo-buddy-title"></span><button class="st-link duo-buddy-min" title="Hide">–</button></div>
+        <div class="duo-buddy-status"><i class="duo-buddy-dot"></i><span class="duo-buddy-text"></span></div>
+        <div class="duo-buddy-bar"><i></i></div><div class="duo-buddy-body"></div><div class="duo-buddy-queue"></div>`;
+    document.body.appendChild(box);
+    const title = box.querySelector(".duo-buddy-title"), text = box.querySelector(".duo-buddy-text"), bar = box.querySelector(".duo-buddy-bar i");
+    const body = box.querySelector(".duo-buddy-body"), queue = box.querySelector(".duo-buddy-queue"), dot = box.querySelector(".duo-buddy-dot");
+    let minimised = false;
+    box.querySelector(".duo-buddy-min").onclick = () => { minimised = !minimised; box.classList.toggle("min", minimised); };
+    const typeName = (t) => dtype(ctx, t).label;
+    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+    function taskName(m, id) { const t = m && m.tasks.find((x) => x.id === id); return t ? t.name : id; }
+    function didText(s, a) {
+        const n = (a.droneIds || []).length;
+        switch (a.type) {
+            case "DUO_DISPATCH": return a.requestId ? `Sent ${(a.droneIds || []).map((id) => droneName(ctx, id)).join(", ")} to ${a.missionId} for your request`
+                : `Sent a team of ${plural(n, "drone")} to ${a.missionId}`;
+            case "DUO_PLAN": return `Deployed the plan for ${a.missionId}`;
+            case "DUO_REQUEST": return `Asked you for ${a.count} ${typeName(a.droneType)} for ${a.missionId}`;
+            case "DUO_RELEASE": return `Released ${plural(n, "drone")} back to you`;
+            default: return "Done";
+        }
+    }
+    function statusText(s, a, role) {
+        const m = a.missionId;
+        switch (a.status) {
+            case "looking": return `Looking at ${m}…`;
+            case "choosing": return `Choosing a team for ${m}…`;
+            case "waitingForDrones": return `${m} needs a type that isn't at the hub; waiting for drones to come home`;
+            case "reading": return `Reading your request: ${m} needs ${a.count} ${typeName(a.droneType)}`;
+            case "answering": return `Sending ${(a.droneIds || []).map((id) => droneName(ctx, id)).join(", ") || "a drone"} to ${m}…`;
+            case "planning": {
+                const mi = s.missions.find((x) => x.id === m);
+                return a.droneId ? `Planning ${m}: ${droneName(ctx, a.droneId)} → ${taskName(mi, a.taskId)}` : `Planning ${m}…`;
+            }
+            case "done": return didText(s, a.did);
+            default: return role === "strategic" ? "Idle: watching for new missions and requests" : "Idle: waiting for a team to plan";
+        }
+    }
+    function missionHead(m) {
+        return `<div class="duo-card-head"><span class="st-mid">${esc(m.id)}</span><span class="st-cat st-cat-${m.size}">${m.size} · ${SIZE_NAME[m.size]}</span></div>
+            <div class="duo-tasks">${m.tasks.filter((t) => t.status !== "completed").map((t) => `<span class="duo-task"><img src="${TASK_ICON[t.type]}" alt="">${esc(t.name)}<span class="dots">${needDots(ctx, t.need)}</span></span>`).join("")}</div>`;
+    }
+    function strategicBody(s, a) {
+        const m = s.missions.find((x) => x.id === a.missionId);
+        if (a.status === "done" && a.did) return "";
+        if (!m) {
+            const hub = s.reserve.hub;
+            return `<div class="duo-buddy-hub">At the hub ${DUO_TYPES.map((t) => `<span class="duo-chip" style="color:${dtype(ctx, t).text}">${icon(ctx, t, 14)}<b>${hub[t]}</b></span>`).join("")}</div>`;
+        }
+        if (a.status === "reading" || a.status === "answering") {
+            const r = s.requests.find((x) => x.id === a.requestId);
+            const picks = a.droneIds || [];
+            return `<div class="duo-card duo-request"><div class="duo-card-head"><span class="st-mid">${esc(m.id)}</span> needs <b style="color:${dtype(ctx, a.droneType).text}">${a.count} ${esc(typeName(a.droneType))}</b>${icon(ctx, a.droneType, 16)}</div>`
+                + (picks.length ? `<div class="duo-cands">${picks.map((id) => `<span class="duo-cand on">${icon(ctx, a.droneType, 14)}<b>${esc(droneName(ctx, id))}</b><span>nearest</span></span>`).join("")}</div>` : "")
+                + "</div>";
+        }
+        const c = a.counts || {};
+        let total = 0;
+        for (const t of DUO_TYPES) total += c[t] || 0;
+        return `<div class="duo-card duo-new">${missionHead(m)}<div class="duo-picker">`
+            + DUO_TYPES.map((t) => `<span class="duo-pick${m.types.includes(t) ? "" : " unused"}" style="--c:${dtype(ctx, t).colour}">${icon(ctx, t, 14)}<b>${c[t] || 0}</b></span>`).join("")
+            + `</div><span class="st-deploy duo-buddy-btn${a.status === "choosing" && a.progress > 0.9 ? " press" : ""}">Send ${plural(total, "drone")}</span></div>`;
+    }
+    function tacticalBody(s, a) {
+        const m = s.missions.find((x) => x.id === a.missionId);
+        if (!m || !(a.status === "looking" || a.status === "planning")) return "";
+        const chains = a.chains || {};
+        const rows = (a.team || []).map((id) => {
+            const chain = chains[id] || [];
+            const latest = id === a.droneId;
+            return `<div class="duo-buddy-row${latest ? " latest" : ""}">${icon(ctx, s.drones.find((d) => d.id === id)?.type || "Fast", 14)}<b>${esc(droneName(ctx, id))}</b>`
+                + `<span class="duo-buddy-chain">${chain.length ? chain.map((t, i) => `<span class="duo-task${latest && i === chain.length - 1 ? " new" : ""}"><img src="${TASK_ICON[m.tasks.find((x) => x.id === t)?.type] || ""}" alt="">${esc(taskName(m, t))}</span>`).join("<i>→</i>") : '<span class="st-dim">nothing yet</span>'}</span></div>`;
+        }).join("");
+        const short = a.short ? Object.entries(a.short).map(([t, n]) => `${n} ${typeName(t)}`).join(", ") : "";
+        return `<div class="duo-card">${missionHead(m)}${rows}${short ? `<div class="duo-buddy-short">Missing ${esc(short)}: will ask you</div>` : ""}</div>`;
+    }
+    function update(s) {
+        const a = s.partnerScreen;
+        box.hidden = !a || s.phase !== "playing";
+        if (box.hidden) return;
+        const role = s.you === "strategic" ? "tactical" : "strategic";
+        const seat = (s.seats || {})[role] || {};
+        patch(title, `Your partner's screen <span class="st-dim">· ${seat.kind === "chat" ? "AI (Claude)" : "AI"}, ${ROLE_NAME[role].toLowerCase()}</span>`);
+        const busy = a.status !== "idle" && a.status !== "done";
+        dot.className = "duo-buddy-dot" + (busy ? " busy" : a.status === "done" ? " done" : "");
+        const t = statusText(s, a, role);
+        if (text.textContent !== t) text.textContent = t;
+        bar.style.width = (busy && a.progress != null ? Math.round(a.progress * 100) : a.status === "done" ? 100 : 0) + "%";
+        patch(body, role === "strategic" ? strategicBody(s, a) : tacticalBody(s, a));
+        patch(queue, a.queue && a.queue.length ? `Next: ${a.queue.map(esc).join(", ")}` : "");
+    }
+    return { update };
+}
 
 // ── Chat with the AI partner (only when the partner is the chatting AI) ─────────────────────────────────────────
 // The partner's moves come from the same simple rules as the plain AI; lines marked "move" are its own explanations of
@@ -154,7 +258,7 @@ function chatBox(ctx) {
 const TUTORIAL = {
     strategic: (r) => [
         ["You run the hub", "Search and rescue missions appear on the map and in the list on the left. Each one needs a team of drones from the hub. Your partner, the tactical player, plans what each drone in the team does."],
-        ["Send a team", "Every mission uses three of the four drone types: Fast, Camera, Lifter and Medic. The picker starts at the smallest team that can do every task (the most any single task needs of each type). Press Send. Missions lose points while they wait, faster for big ones."],
+        ["Send a team", "Every mission uses three of the four drone types: Fast, Camera, Lifter and Medic. Choose how many of each type to send with + and −, then press Send. Drones on a team chain from task to task, so a team needs the most any single task needs of each type. Missions lose points while they wait, faster for big ones."],
         ["Answer requests", `About half of all missions uncover a new task, usually one that needs the type the team does not have. Your partner then asks you for it, and the request appears at the top of your list in red. Send one of the nearest drones, or click one on the map. A new task finished within ${Math.round(r.discoveredBonusWindow)} s earns a bonus.`],
         ["Plan ahead", "The forecast shows how busy the next two minutes look and which types missions will lack, so keep some of each type at the hub. Drones your partner releases fly home to you. The four buttons in the top bar send your partner a quick message."],
     ],
@@ -187,10 +291,98 @@ function histogramSvg(h) {
         + `<text x="${W}" y="${H}" fill="#6b7280" font-size="10" text-anchor="end">${h.start + h.width * n}</text></svg>`;
 }
 
+// ── The practice round's coach: one instruction at a time, each step done by the player (or watched, for the AI) ──
+// Each step has a check on the game state; the coach moves on as soon as it is true.
+const lifterRequest = (s) => s.requests.find((r) => r.type === "Lifter");
+const found = (s) => { const m = s.missions[0]; return m && m.tasks.find((t) => t.discovered); };
+const PRACTICE = {
+    strategic: [
+        { head: "Send a team", target: ".duo-new",
+          text: "M1 has arrived and needs a team. Its tasks use <b>Fast</b>, <b>Camera</b> and <b>Medic</b> drones (the coloured dots on each task). Press + to choose 1 Fast, 1 Camera and 1 Medic, then press <b>Send</b>.",
+          done: (s) => s.missions[0] && s.missions[0].status === "active" },
+        { head: "Watch your partner plan", target: ".duo-buddy",
+          text: "Your partner, the tactical player, now plans what each drone does at M1. Watch it work in the top right corner: it picks a drone, then its tasks, then deploys the plan.",
+          done: (s) => s.drones.some((d) => d.missionId === "M1" && (d.chain || []).length) },
+        { head: "The drones go to work", target: "[data-panel=duoMap]",
+          text: "The team flies out. Drones on the same task wait for each other and start together. Finished tasks often uncover new ones, so keep an eye on M1.",
+          done: (s) => !!found(s) },
+        { head: "A new task", target: ".duo-buddy",
+          text: "The Recce found a casualty to <b>evacuate</b>. That needs a <b>Lifter</b>, and the team has none. Your partner will ask you for one.",
+          done: (s) => !!lifterRequest(s) },
+        { head: "Answer the request", target: ".duo-request",
+          text: "The request is at the top of your list, in red. Press the nearest Lifter to send it. (You can also choose one on the map.)",
+          done: (s) => { const r = lifterRequest(s); return r && r.status !== "open"; } },
+        { head: "That's the game", final: true,
+          text: "Send teams to new missions, answer your partner's requests, and keep some of each type at the hub: the forecast on the left shows what is coming. The four buttons at the top send your partner a quick message." },
+    ],
+    tactical: [
+        { head: "Your partner sends a team", target: ".duo-buddy",
+          text: "A mission, M1, has arrived. Your partner, the strategic player, chooses a team for it. Watch its screen in the top right corner.",
+          done: (s) => s.missions[0] && s.missions[0].status === "active" },
+        { head: "Plan the team", target: "[data-panel=duoMissionMap]",
+          text: "Drag each drone on the map onto the task it should do: the <b>Fast</b> drone to the Recce, the <b>Camera</b> and the <b>Medic</b> to Casualty care. (Or click a drone in the list, then its tasks.) Then press <b>Deploy plan</b>.",
+          done: (s) => { const m = s.missions[0]; return m && m.projectedFinish != null; } },
+        { head: "The drones go to work", target: "[data-panel=duoMissionMap]",
+          text: "Drones on the same task wait for each other and start together. Finished tasks often uncover new ones: watch the Recce.",
+          done: (s) => !!found(s) },
+        { head: "Ask for what you lack", target: ".duo-ask",
+          text: "The Recce found a casualty to <b>evacuate</b>. That needs a Lifter and a Medic, and your team has no <b>Lifter</b>. Press <b>Ask for 1 Lifter</b> in the planner.",
+          done: (s) => !!lifterRequest(s) },
+        { head: "Your partner answers", target: ".duo-buddy",
+          text: "Watch your partner read your request and send the nearest Lifter.",
+          done: (s) => { const r = lifterRequest(s); return r && r.status !== "open"; } },
+        { head: "Plan the new task", target: "[data-panel=duoMissionMap]",
+          text: "When the Lifter joins the team, drag it and the Medic onto Evacuate (the Medic after Casualty care), then press <b>Deploy plan</b>.",
+          done: (s) => { const t = found(s); return t && Object.keys(t.need).every((ty) => !t.need[ty]
+              || s.drones.some((d) => d.type === ty && ((d.chain || []).includes(t.id) || d.taskId === t.id))); } },
+        { head: "That's the game", final: true,
+          text: "Plan each team so tasks start as soon as their drones arrive, ask for types you lack, and release drones you no longer need so your partner can use them elsewhere. The four buttons at the top send a quick message." },
+    ],
+};
+
+function practiceCoach(ctx, finish) {
+    const box = document.createElement("div");
+    box.className = "duo-coach";
+    box.hidden = true;
+    document.body.appendChild(box);
+    let step = 0, shownStep = -1, role = null;
+    box.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-act]");
+        if (b && (b.dataset.act === "coach-finish" || b.dataset.act === "coach-skip")) finish();
+    });
+    function mark(sel) {
+        for (const x of document.querySelectorAll(".duo-coach-target")) if (!sel || !x.matches(sel)) x.classList.remove("duo-coach-target");
+        if (sel) for (const x of document.querySelectorAll(sel)) x.classList.add("duo-coach-target");
+    }
+    return {
+        update(s) {
+            const on = s.tutorial && s.phase === "playing";
+            box.hidden = !on;
+            if (!on) { mark(null); return; }
+            role = s.you;
+            const steps = PRACTICE[role] || PRACTICE.strategic;
+            while (step < steps.length - 1 && steps[step].done(s)) step++;
+            const st = steps[step];
+            mark(st.target || null);
+            if (shownStep === step) return;
+            shownStep = step;
+            box.innerHTML = `<p class="duo-kicker">Practice · step ${step + 1} of ${steps.length}</p><h3>${esc(st.head)}</h3><p>${st.text}</p>`
+                + `<div class="duo-nav">${st.final ? '<span></span><button class="st-btn st-btn-primary" data-act="coach-finish">Start the real game</button>'
+                    : '<button class="st-link" data-act="coach-skip">Skip the rest</button><span></span>'}</div>`;
+        },
+    };
+}
+
 registerPanel("duoFlow", {
     create(el, ctx) {
         const card = div("duo-flow", el);
         let shown = "", last = null, tut = 0, picks = {}, compare = null, sending = false, receivedAt = Date.now();
+        const coach = practiceCoach(ctx, () => {
+            try { sessionStorage.setItem("relay-practised", (sessionStorage.getItem("relay-practised") || "") + " " + (last && last.you)); } catch (e) { /* ignore */ }
+            const next = pendingPlay();
+            clearPending();
+            if (next) perform(next); else leave();
+        });
         // Before the game, count down to the AI joining or the forced start
         // (only the numbers change, so a click on a button is never lost to a redraw)
         function countdown() {
@@ -237,13 +429,9 @@ registerPanel("duoFlow", {
             const b = e.target.closest("[data-act]");
             if (!b) return;
             const act = b.dataset.act;
-            if (act === "solo-strategic") solo("strategic");
-            else if (act === "solo-tactical") solo("tactical");
-            else if (act === "chat-strategic") solo("strategic", "chat");
-            else if (act === "chat-tactical") solo("tactical", "chat");
-            else if (act === "match") newGame(null, null, null, "/strattac/match", { role: b.dataset.role });
-            else if (act === "friend") newGame(both, myRole(), "invite");
-            else if (act === "pair") newGame(both, myRole(), "tab");
+            if (PLAY_ACTS.includes(act)) play({ act, role: b.dataset.role || null });
+            else if (act === "practice-done") { const next = pendingPlay(); clearPending(); if (next) perform(next); else leave(); }
+            else if (act === "practice-start") ctx.send({ type: "DUO_START" });
             else if (act === "copy") { const i = card.querySelector(".duo-invite input"); i.select(); navigator.clipboard && navigator.clipboard.writeText(i.value).catch(() => {}); b.textContent = "Copied"; }
             else if (act === "next") { tut++; render(); }
             else if (act === "back") { tut = Math.max(0, tut - 1); render(); }
@@ -255,6 +443,36 @@ registerPanel("duoFlow", {
             else if (act === "again-same") solo(last.you, partnerKind(last) === "chat" ? "chat" : "ai");
             else if (act === "leave") leave();
         });
+
+        // ── Practice round first (unless the player unticks it): the real choice waits in sessionStorage meanwhile
+        const PLAY_ACTS = ["solo-strategic", "solo-tactical", "chat-strategic", "chat-tactical", "match", "friend", "pair"];
+        function roleOf(a) {
+            if (a.act.endsWith("-strategic")) return "strategic";
+            if (a.act.endsWith("-tactical")) return "tactical";
+            if (a.act === "match") return a.role === "either" ? null : a.role;
+            return myRole();
+        }
+        function practised(role) { try { return (sessionStorage.getItem("relay-practised") || "").includes(role); } catch (e) { return false; } }
+        function pendingPlay() { try { return JSON.parse(sessionStorage.getItem("relay-next") || "null"); } catch (e) { return null; } }
+        function clearPending() { try { sessionStorage.removeItem("relay-next"); } catch (e) { /* ignore */ } }
+        function play(a) {
+            const box = card.querySelector("[data-practice]");
+            const role = roleOf(a) || "tactical";
+            if (box && box.checked && !practised(role)) {
+                try { sessionStorage.setItem("relay-next", JSON.stringify(a)); } catch (e) { /* ignore */ }
+                newGame(role === "strategic" ? { strategic: "human", tactical: "ai" } : { strategic: "ai", tactical: "human" }, role, null,
+                    "/strattac/room", { seats: role === "strategic" ? { strategic: "human", tactical: "ai" } : { strategic: "ai", tactical: "human" }, tutorial: true });
+            } else perform(a);
+        }
+        function perform(a) {
+            if (a.act === "solo-strategic") solo("strategic");
+            else if (a.act === "solo-tactical") solo("tactical");
+            else if (a.act === "chat-strategic") solo("strategic", "chat");
+            else if (a.act === "chat-tactical") solo("tactical", "chat");
+            else if (a.act === "match") newGame(null, null, null, "/strattac/match", { role: a.role });
+            else if (a.act === "friend") newGame(both, myRole(), "invite");
+            else if (a.act === "pair") newGame(both, myRole(), "tab");
+        }
 
         function partnerKind(s) {
             const seat = s.seats && s.seats[other(s.you)];
@@ -297,6 +515,8 @@ registerPanel("duoFlow", {
                     <p class="st-dim duo-small">A game lasts ${fmtClock((ctx.config.rules || {}).duration || 360)}, after a short how-to-play. At the end you answer three quick questions
                     and see how your team compares with others. Nothing that identifies you is kept.</p>
                     ${s.phase === "gone" ? '<p class="duo-err">That game has finished or expired.</p>' : '<p class="duo-err"></p>'}
+                    <label class="duo-practice"><input type="checkbox" data-practice ${practised("strategic") && practised("tactical") ? "" : "checked"}>
+                      Start with a practice round (about 2 minutes): you play one mission step by step, with the AI as your partner</label>
                     <p class="duo-label duo-choice-label">With the AI as your partner</p>
                     <div class="duo-row2">
                       <button class="st-btn st-btn-primary" data-act="solo-strategic">Play strategic</button>
@@ -319,7 +539,15 @@ registerPanel("duoFlow", {
                       <button class="st-btn" data-act="friend">Invite a friend (get a link to send)</button>
                       <button class="st-btn" data-act="pair">Both roles on this computer</button>
                     </div>`;
+            } else if (s.phase === "setup" && s.tutorial) {
+                html = `<p class="duo-kicker">Practice round · the ${esc((ROLE_NAME[s.you] || "").toLowerCase())} player</p>
+                    <h2>Learn by doing</h2>
+                    <p>One mission, no time pressure. A box at the bottom of the screen tells you what to do next, and you do it.
+                    Your partner here is the AI. Its screen is shown in the top right corner, so you can watch what it does.</p>
+                    <div class="duo-nav"><button class="st-link" data-act="practice-done">Skip the practice</button><span></span>
+                      <button class="st-btn st-btn-primary" data-act="practice-start">Start the practice</button></div>`;
             } else if (s.phase === "setup") {
+                if (practised(s.you) && tut === 0) tut = 99;
                 const pages = (TUTORIAL[s.you] || TUTORIAL.strategic)(ctx.config.rules || {});
                 tut = Math.min(tut, pages.length);
                 if (tut < pages.length) {
@@ -367,6 +595,7 @@ registerPanel("duoFlow", {
                         <button class="st-btn st-btn-primary" data-act="submit" ${all ? "" : "disabled"}>See results</button></div>`;
                 }
             }
+            coach.update(s);
             el.hidden = !html;
             if (html !== shown) { shown = html; card.innerHTML = html; }
             countdown();

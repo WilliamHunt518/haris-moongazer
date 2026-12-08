@@ -87,6 +87,8 @@ public final class DuoChat implements DuoRooms.Agent {
 
     private DuoEngine engine;
 
+    @Override public Map<String, Object> activity(DuoEngine e) { return inner.activity(e); }
+
     public String modelName() { return model.name(); }
 
     // ---- What the player sees -------------------------------------------------------------------------------
