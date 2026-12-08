@@ -47,6 +47,8 @@ Environment variables of the gateway, set in `server/fly.toml`:
 | `HARIS_DUO_SCENARIO` | (off) | The two-player scenario run in the shared simulator; empty or `off` turns it off |
 | `HARIS_DUO_PORT` | 45000 | The shared simulator's port, on localhost only |
 | `HARIS_DUO_RESULTS` | | Relay Rescue's results file; passed only to the shared simulator |
+| `ANTHROPIC_API_KEY` | | Turns on Relay Rescue's chatting AI partner. A Fly secret copied by the deploy workflow from the repository secret of the same name; given only to the shared Relay Rescue simulator. |
+| `HARIS_LLM_MODEL`, `HARIS_LLM_GAME_LIMIT`, `HARIS_LLM_DAILY_LIMIT` | `claude-opus-5-5`, 20, 400 | The chatting partner's model and message limits (see docs/studio.md) |
 | `HARIS_MAPS_KEY` | | The Google Maps key, passed through to the simulators. A Fly secret, never a file. |
 
 The Docker image bundles PRISM 4.8.1 so the PFM estimates work, with `JAVA_OPTS=-Dprism.home=/opt/prism`.

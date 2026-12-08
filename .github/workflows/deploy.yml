@@ -56,6 +56,16 @@ jobs:
             printf 'HARIS_MAPS_KEY=%s\n' "$MAPS_KEY" | flyctl secrets import --app "$FLY_APP" --stage
           fi
 
+      - name: Pass the Claude API key (Relay Rescue's chatting partner) to the app as a Fly secret
+        if: steps.ready.outputs.go == 'true'
+        env:
+          CLAUDE_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          # Without this repository secret the chatting partner is simply not offered
+          if [ -n "$CLAUDE_KEY" ]; then
+            printf 'ANTHROPIC_API_KEY=%s\n' "$CLAUDE_KEY" | flyctl secrets import --app "$FLY_APP" --stage
+          fi
+
       - name: Deploy
         if: steps.ready.outputs.go == 'true'
         run: flyctl deploy --remote-only --app "$FLY_APP" --primary-region "$FLY_REGION" --ha=false

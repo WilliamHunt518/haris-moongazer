@@ -48,11 +48,19 @@ public class DuoEngine {
     private final Score score = new Score();
     private double lastProjection = -1;
 
+    /** The practice round: one scripted mission whose first finished task always uncovers a task needing its missing type. */
+    public final boolean tutorial;
+
     public DuoEngine(DuoRules rules, long seed, Consumer<Map<String, Object>> sink) {
+        this(rules, seed, sink, false);
+    }
+
+    public DuoEngine(DuoRules rules, long seed, Consumer<Map<String, Object>> sink, boolean tutorial) {
         this.rules = rules;
         this.seed = seed;
         this.sink = sink;
-        this.plan = DuoGen.generate(seed, rules);
+        this.tutorial = tutorial;
+        this.plan = tutorial ? DuoGen.tutorialPlan(rules) : DuoGen.generate(seed, rules);
         this.discoveryRng = new Rng(seed ^ DISCOVERY_SALT);
         for (String type : DuoRules.TYPES) {
             for (int i = 1; i <= rules.fleet.get(type); i++) {
@@ -237,6 +245,17 @@ public class DuoEngine {
 
     private void maybeDiscover(Mission m, Task done) {
         if (m.discoveryRolled) return;
+        if (tutorial) {
+            if (!DuoRules.task(done.type).uncovers) return;
+            m.discoveryRolled = true;
+            Pt wp = new Pt(done.waypoint.x + 30, done.waypoint.y + 45);
+            Task task = newTask(m, 6, wp, true);   // Evacuate: Lifter + Medic
+            m.tasks.add(task);
+            score.discovered++;
+            log("task_discovered", null, "missionId", m.id, "taskId", task.id, "taskType", 6, "need", task.need,
+                    "needsMissingType", true, "fromTaskId", done.id);
+            return;
+        }
         double p = DuoRules.task(done.type).uncovers ? rules.pDiscoverUncover : rules.pDiscoverOther;
         double roll = discoveryRng.next();
         // Every finished task rolls until the mission has had its one discovery

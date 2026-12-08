@@ -145,6 +145,8 @@ export function createWorldMap(el, ctx, options = {}) {
             const g = window.google.maps;
             const nw = worldToLatLng(fitRect.x, fitRect.y), se = worldToLatLng(fitRect.x + fitRect.w, fitRect.y + fitRect.h);
             gmap.fitBounds(new g.LatLngBounds({ lat: se.lat, lng: nw.lng }, { lat: nw.lat, lng: se.lng }), fitPad);
+            // fitBounds can keep the old centre when it only needs to zoom (seen with the area restriction on), so centre it too
+            gmap.setCenter({ lat: (nw.lat + se.lat) / 2, lng: (nw.lng + se.lng) / 2 });
         }
     }
 

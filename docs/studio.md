@@ -258,6 +258,29 @@ prints the numbers the defaults were tuned on. With the defaults, the AI pair fi
 missions that arrive at least 90 s before the end), about half of missions get a discovered task, and three quarters
 of those need the missing type.
 
+### The AI partner you can chat with
+
+`DuoChat` is the simple AI with a voice. Its moves are made by the same `DuoAI` rules, unchanged, so any difference in
+trust or understanding comes from the conversation, not from a better partner. It is offered in the lobby ("With an AI
+you can chat with") only when the server has a Claude API key; the seat kind is `chat`, and the player is told it is an
+AI (Claude).
+
+- **Its moves, explained.** Each move gets a short line written from the rules ("Sent 1 Camera, 1 Lifter, 1 Medic to
+  M1: enough of each type for its biggest task"). These cost nothing and are always true.
+- **The player writes** (`DUO_CHAT {text}`, at most 300 characters). `ClaudeChat` sends Claude a short system prompt
+  with the rules and its role, a summary of the live game and the recent chat, and answers in a sentence or two. It
+  can act on a plain request with the tools its role has: `send_drones` (strategic), `request_drones` and
+  `release_drones` (tactical). These go through the engine as the AI's seat.
+- **Limits.** `HARIS_LLM_GAME_LIMIT` messages per game (default 20) and `HARIS_LLM_DAILY_LIMIT` per server per day
+  (default 400). Over the daily limit it says so and keeps playing. If the API fails it says "I can't chat right now"
+  once and keeps playing; the error goes to the room log only.
+- **Settings.** `ANTHROPIC_API_KEY` (environment only, never in a file), `HARIS_LLM_MODEL` (default
+  `claude-opus-5-5`; `claude-haiku-5-5` is the cheaper option), `HARIS_LLM_EFFORT` (default `low` for Opus, none for
+  Haiku).
+- **Data.** The chat goes in the room log, and with the results file a `chat` record per game keeps the conversation
+  (with the date only). A fourth end question asks how much the chat helped (`chatHelp`, 1 to 7). Players are told
+  that what they type goes to Anthropic and not to type personal details.
+
 ### Keeping the study safe
 
 `tools/strattac-golden/check.sh` recomputes the study engine's mission plans, assistant cards, tactical plans and 40

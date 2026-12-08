@@ -217,8 +217,10 @@ public class Gateway {
         command.add(String.valueOf(simPort));
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.environment().put("HARIS_HOSTED", "1");
-        if (!duo)
+        if (!duo) {
             pb.environment().remove("HARIS_DUO_RESULTS");   // a lone Relay Rescue in a private slot keeps none
+            pb.environment().remove("ANTHROPIC_API_KEY");   // and has no chatting partner: one process, one daily chat limit
+        }
         String opts = pb.environment().getOrDefault("JAVA_OPTS", "");
         pb.environment().put("JAVA_OPTS", (opts + " " + slotJavaOpts).trim());
         pb.redirectErrorStream(true);

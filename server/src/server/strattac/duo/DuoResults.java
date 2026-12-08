@@ -114,6 +114,26 @@ public class DuoResults {
         return counted;
     }
 
+    /** Keeps a chat-partner game's conversation for analysis: what the player wrote and what the partner said. */
+    public synchronized void recordChat(String room, String partnerRole, String model, List<DuoChat.Line> lines) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (DuoChat.Line l : lines) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("t", l.t());
+            x.put("who", l.who());
+            x.put("text", l.text());
+            out.add(x);
+        }
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("type", "chat");
+        e.put("date", LocalDate.now(ZoneOffset.UTC).toString());
+        e.put("room", room);
+        e.put("partnerRole", partnerRole);
+        e.put("model", model);
+        e.put("lines", out);
+        append(e);
+    }
+
     /** Records one player's end-of-game answers (each 1 to 7), with the role and what their partner was. */
     public synchronized void recordAnswers(String room, String role, String partnerKind, Map<String, Integer> answers) {
         Map<String, Object> e = new LinkedHashMap<>();

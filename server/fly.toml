@@ -22,6 +22,12 @@ primary_region = "lhr"
   HARIS_DUO_SCENARIO = "RelayRescue.json"
   HARIS_DUO_PORT = "45000"
   HARIS_DUO_RESULTS = "/data/relay-results.jsonl"   # anonymous scores and end answers, for the comparison and top 10
+  # Relay Rescue's chatting AI partner: only offered when the ANTHROPIC_API_KEY Fly secret is set (deploy.yml copies it
+  # from the repository secret of the same name). Model and limits:
+  HARIS_LLM_MODEL = "claude-opus-5-5"   # "claude-haiku-5-5" is the cheaper option (about $0.01 a game)
+  # HARIS_LLM_EFFORT: low for Opus by default; none (no effort setting) for Haiku by default
+  HARIS_LLM_GAME_LIMIT = "20"           # player messages per game
+  HARIS_LLM_DAILY_LIMIT = "400"         # player messages per day across all games, a hard stop on cost
   # HARIS_MAPS_KEY is a Fly secret, set by the deploy workflow from the repository secret. Never put it here.
 
 [mounts]

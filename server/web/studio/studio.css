@@ -597,3 +597,63 @@ html, body { margin: 0; height: 100%; background: var(--st-bg); color: var(--st-
 .duo-invite { display: flex; gap: 8px; margin-bottom: 10px; }
 .duo-invite input { flex: 1; font: inherit; font-size: 12px; font-family: var(--st-mono); padding: 6px 8px; border-radius: 5px; border: 1px solid var(--st-line-strong); background: #0b1220; color: var(--st-text); }
 .duo-wait { color: #fde68a; }
+
+/* Chat with the AI partner (Relay Rescue, chatting partner only) */
+.duo-chat { position: fixed; right: 16px; bottom: 132px; width: 340px; max-height: 340px; display: flex; flex-direction: column; z-index: 40;
+    background: rgba(15,23,42,.96); border: 1px solid rgba(139,92,246,.55); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 13px; }
+.duo-chat.min .duo-chat-lines, .duo-chat.min form, .duo-chat.min .duo-chat-note { display: none; }
+.duo-chat-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.08); color: #c4b5fd; }
+.duo-chat-lines { list-style: none; margin: 0; padding: 8px 10px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.duo-chat-lines li { line-height: 1.35; color: var(--st-text); }
+.duo-chat-who { display: block; font-size: 11px; color: var(--st-muted); }
+.duo-chat-you { align-self: flex-end; background: rgba(34,211,238,.12); border-radius: 8px; padding: 4px 8px; max-width: 85%; }
+.duo-chat-partner { background: rgba(139,92,246,.16); border-radius: 8px; padding: 4px 8px; max-width: 90%; }
+.duo-chat-note { color: var(--st-text-2); font-size: 12px; }
+.duo-chat-lines li.duo-chat-note { color: var(--st-text-2); }
+.duo-chat-typing { opacity: .7; }
+.duo-chat-form { display: flex; gap: 6px; padding: 6px 10px; }
+.duo-chat-form input { flex: 1; min-width: 0; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.15); border-radius: 6px; color: var(--st-text); padding: 5px 8px; font: inherit; }
+p.duo-chat-note { margin: 0; padding: 0 10px 8px; font-size: 11px; color: var(--st-muted); }
+
+/* The AI partner's screen in miniature (Relay Rescue) */
+.duo-buddy { position: fixed; right: 16px; top: 64px; width: 360px; z-index: 39; background: rgba(15,23,42,.96);
+    border: 1px solid rgba(34,211,238,.5); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 12px; overflow: hidden; }
+.duo-buddy.min .duo-buddy-body, .duo-buddy.min .duo-buddy-queue { display: none; }
+.duo-buddy-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; color: #67e8f9; font-weight: 600; font-size: 13px; }
+.duo-buddy-head .st-dim { font-weight: 400; }
+.duo-buddy-status { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(255,255,255,.04); font-size: 13px; color: var(--st-text); min-height: 22px; }
+.duo-buddy-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: none; }
+.duo-buddy-dot.busy { background: #22d3ee; animation: duo-pulse 1s infinite; }
+.duo-buddy-dot.done { background: #22c55e; }
+@keyframes duo-pulse { 50% { opacity: .3; } }
+.duo-buddy-bar { height: 2px; background: rgba(255,255,255,.06); }
+.duo-buddy-bar i { display: block; height: 100%; width: 0; background: #22d3ee; transition: width .25s linear; }
+.duo-buddy-body { padding: 8px 10px; zoom: .9; }
+.duo-buddy-body:empty { display: none; }
+.duo-buddy-body .duo-card { margin: 0; }
+.duo-buddy-btn { display: inline-block; margin-top: 6px; opacity: .8; }
+.duo-buddy-btn.press { opacity: 1; box-shadow: 0 0 0 2px #22d3ee; }
+.duo-buddy-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 5px; }
+.duo-buddy-row.latest { background: rgba(34,211,238,.12); }
+.duo-buddy-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-left: auto; }
+.duo-buddy-chain i { color: var(--st-muted); font-style: normal; }
+.duo-buddy-chain .duo-task.new { outline: 1px solid #22d3ee; }
+.duo-buddy-short { margin-top: 4px; color: #fca5a5; }
+.duo-buddy-queue { padding: 0 10px 6px; color: var(--st-muted); }
+.duo-buddy-queue:empty { display: none; }
+.duo-buddy-hub { display: flex; gap: 8px; align-items: center; }
+.duo-cand.on { outline: 1px solid #22d3ee; }
+.duo-chat[hidden], .duo-buddy[hidden] { display: none; }
+.duo-buddy, .duo-chat-head, [data-panel="duoMissionMap"], .st-map-chrome { user-select: none; }
+
+/* Practice round coach (Relay Rescue) */
+.duo-coach { position: fixed; left: 50%; bottom: 136px; transform: translateX(-50%); width: 460px; z-index: 41; padding: 12px 16px;
+    background: #f8fafc; color: #0f172a; border-radius: 12px; box-shadow: 0 10px 34px rgba(0,0,0,.55); font-size: 14px; line-height: 1.45; }
+.duo-coach[hidden] { display: none; }
+.duo-coach h3 { margin: 2px 0 6px; font-size: 17px; }
+.duo-coach p { margin: 0 0 8px; }
+.duo-coach .duo-kicker { color: #0891b2; }
+.duo-coach .st-link { color: #475569; }
+.duo-coach-target { outline: 3px solid #fbbf24 !important; outline-offset: 2px; border-radius: 8px; animation: duo-coach-glow 1.4s infinite; }
+@keyframes duo-coach-glow { 50% { outline-color: rgba(251,191,36,.35); } }
+.duo-practice { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 10px; font-size: 13px; color: var(--st-text-2); cursor: pointer; }

@@ -30,6 +30,13 @@ public final class DuoAI {
         /** Scales every delay; 1 is the data-collection setting. */
         protected final double pace;
         private final Map<String, Double> due = new HashMap<>();
+        /** When each delay started, so the partner's screen can show the decision being made over that time. */
+        private final Map<String, Double> began = new HashMap<>();
+        /** The last action taken and when, for the partner's screen ("Sent ...", "Deployed ..."). */
+        protected Map<String, Object> lastAction;
+        protected double lastActionAt = -1;
+        /** Told about each action this AI takes and the engine's answer (the chatting partner explains them). */
+        java.util.function.BiConsumer<Map<String, Object>, Map<String, Object>> observer;
 
         Base(long seed, double pace) { this.rng = new Rng(seed); this.pace = pace; }
 
@@ -38,16 +45,48 @@ public final class DuoAI {
         /** True once {@code key} has waited its delay (drawn the first time it is asked about). */
         protected boolean ready(String key, double now, double min, double max) {
             Double at = due.get(key);
-            if (at == null) { due.put(key, now + pace * rng.randFloat(min, max)); return false; }
+            if (at == null) { due.put(key, now + pace * rng.randFloat(min, max)); began.put(key, now); return false; }
             return now >= at - 1e-9;
         }
 
-        protected void forget(String key) { due.remove(key); }
+        protected void forget(String key) { due.remove(key); began.remove(key); }
+
+        /** How far through its delay a decision is (0 to 1), or -1 if it is not pending. Reads only: draws no numbers. */
+        protected double progress(String key, double now) {
+            Double at = due.get(key), from = began.get(key);
+            if (at == null || from == null || now >= at - 1e-9) return -1;
+            return at - from <= 0 ? 1 : Math.max(0, Math.min(1, (now - from) / (at - from)));
+        }
+
+        protected Double dueAt(String key) { return due.get(key); }
+
+        /**
+         * What this AI is doing now, for the player's view of its screen: the decision it is working on and how far
+         * it has got, or the last thing it did. Reads the game only; it does not change what the AI does.
+         */
+        public abstract Map<String, Object> activity(DuoEngine e);
+
+        protected Map<String, Object> recent(DuoEngine e, Map<String, Object> out) {
+            if (lastAction != null && e.time() - lastActionAt < 3) {
+                out.put("status", "done");
+                out.put("did", lastAction);
+            } else out.put("status", "idle");
+            return out;
+        }
 
         protected Map<String, Object> send(DuoEngine e, String role, Object... kv) {
             Map<String, Object> a = DuoEngine.map(kv);
             a.put("role", role);
-            return e.dispatch(a);
+            Map<String, Object> out = e.dispatch(a);
+            if (Boolean.TRUE.equals(out.get("ok")) && !"DUO_PING".equals(a.get("type"))) {
+                Map<String, Object> did = new LinkedHashMap<>(a);
+                did.remove("role");
+                if (out.get("droneIds") != null) did.put("droneIds", out.get("droneIds"));
+                lastAction = did;
+                lastActionAt = e.time();
+            }
+            if (observer != null) observer.accept(a, out);
+            return out;
         }
     }
 
@@ -76,6 +115,71 @@ public final class DuoAI {
                 }
                 send(e, role, "type", "DUO_DISPATCH", "missionId", r.missionId, "droneIds", picked, "requestId", r.id);
             }
+        }
+
+        @Override
+        public Map<String, Object> activity(DuoEngine e) {
+            double now = e.time();
+            Map<String, Object> out = new LinkedHashMap<>();
+            // The decision due soonest is the one "on screen"; the rest wait in line
+            String bestKey = null;
+            double bestDue = Double.MAX_VALUE;
+            List<String> queue = new ArrayList<>();
+            for (Request r : e.requests()) {
+                String k = "req:" + r.id + ":" + r.sent;
+                Double d = dueAt(k);
+                if ("open".equals(r.status) && d != null && progress(k, now) >= 0) { queue.add(r.missionId); if (d < bestDue) { bestDue = d; bestKey = k; } }
+            }
+            for (Mission m : e.missions()) {
+                String k = "send:" + m.id;
+                Double d = dueAt(k);
+                if (!"waiting".equals(m.status) || d == null) continue;
+                if (progress(k, now) < 0) {   // its time has come, but a type it uses is not at the hub
+                    if (bestKey == null) { out.put("status", "waitingForDrones"); out.put("missionId", m.id); }
+                    continue;
+                }
+                queue.add(m.id);
+                if (d < bestDue) { bestDue = d; bestKey = k; }
+            }
+            if (bestKey == null) return out.isEmpty() ? recent(e, out) : out;
+            double p = progress(bestKey, now);
+            out.put("progress", Math.round(p * 100) / 100.0);
+            if (bestKey.startsWith("send:")) {
+                Mission m = mission(e, bestKey.substring(5));
+                out.put("missionId", m.id);
+                Map<String, Integer> team = team(e, m);
+                if (p < 0.3 || team == null) out.put("status", "looking");
+                else {
+                    // The team fills in one drone at a time over the rest of the delay
+                    int total = 0;
+                    for (int n : team.values()) total += n;
+                    int shown = (int) Math.ceil((p - 0.3) / 0.7 * total);
+                    Map<String, Integer> draft = DuoRules.zero();
+                    for (String type : DuoRules.TYPES) {
+                        int n = Math.min(team.get(type), shown);
+                        draft.put(type, n);
+                        shown -= n;
+                    }
+                    out.put("status", "choosing");
+                    out.put("counts", draft);
+                }
+            } else {
+                String[] parts = bestKey.split(":");
+                Request r = null;
+                for (Request x : e.requests()) if (x.id.equals(parts[1])) r = x;
+                out.put("missionId", r.missionId);
+                out.put("requestId", r.id);
+                out.put("droneType", r.type);
+                out.put("count", r.count - r.sent);
+                if (p < 0.4) out.put("status", "reading");
+                else {
+                    out.put("status", "answering");
+                    out.put("droneIds", nearest(e, r.type, mission(e, r.missionId).center, r.count - r.sent));
+                }
+            }
+            queue.remove(out.get("missionId"));
+            out.put("queue", queue);
+            return out;
         }
 
         /** Per type, the most any single task needs (chaining covers the rest), plus one spare of the type the hub can best afford. */
@@ -145,6 +249,57 @@ public final class DuoAI {
                 }
                 if (!p.spare.isEmpty()) send(e, role, "type", "DUO_RELEASE", "droneIds", p.spare);
             }
+        }
+
+        @Override
+        public Map<String, Object> activity(DuoEngine e) {
+            double now = e.time();
+            Map<String, Object> out = new LinkedHashMap<>();
+            Mission best = null;
+            String bestKey = null;
+            double bestDue = Double.MAX_VALUE;
+            List<String> queue = new ArrayList<>();
+            for (Mission m : e.missions()) {
+                if (!"active".equals(m.status)) continue;
+                List<Drone> team = team(e, m);
+                if (team.isEmpty()) continue;
+                String sig = signature(m, team);
+                if (sig.equals(planned.get(m.id))) continue;
+                String k = "plan:" + m.id + ":" + sig;
+                Double d = dueAt(k);
+                if (d == null || progress(k, now) < 0) continue;
+                queue.add(m.id);
+                if (d < bestDue) { bestDue = d; bestKey = k; best = m; }
+            }
+            if (best == null) return recent(e, out);
+            double p = progress(bestKey, now);
+            out.put("missionId", best.id);
+            out.put("progress", Math.round(p * 100) / 100.0);
+            List<Drone> team = team(e, best);
+            out.put("team", team.stream().map(d -> d.id).toList());
+            if (p < 0.25) out.put("status", "looking");
+            else {
+                // The plan builds up one assignment at a time, in the order the planner made them
+                Plan plan = plan(e, best, team, now);
+                List<String[]> steps = new ArrayList<>();
+                int longest = 0;
+                for (List<String> c : plan.chains.values()) longest = Math.max(longest, c.size());
+                for (int i = 0; i < longest; i++)
+                    for (Map.Entry<String, List<String>> c : plan.chains.entrySet())
+                        if (i < c.getValue().size()) steps.add(new String[]{c.getKey(), c.getValue().get(i)});
+                int shown = (int) Math.ceil((p - 0.25) / 0.75 * steps.size());
+                Map<String, List<String>> draft = new LinkedHashMap<>();
+                for (Drone d : team) draft.put(d.id, new ArrayList<>());
+                String[] latest = null;
+                for (int i = 0; i < Math.min(shown, steps.size()); i++) { draft.get(steps.get(i)[0]).add(steps.get(i)[1]); latest = steps.get(i); }
+                out.put("status", "planning");
+                out.put("chains", draft);
+                if (latest != null) { out.put("droneId", latest[0]); out.put("taskId", latest[1]); }
+                if (!plan.shortfall.isEmpty()) out.put("short", plan.shortfall);
+            }
+            queue.remove(best.id);
+            out.put("queue", queue);
+            return out;
         }
 
         static List<Drone> team(DuoEngine e, Mission m) {

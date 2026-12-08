@@ -58,12 +58,13 @@ registerPanel("duoQueue", {
             const { act, mission, type, request, drone } = b.dataset;
             if (act === "inc" || act === "dec") {
                 const m = last.missions.find((x) => x.id === mission);
-                const p = pickers[mission] || (pickers[mission] = { ...minimumTeam(m) });
+                const p = pickers[mission] || (pickers[mission] = noTeam());
                 p[type] = Math.max(0, Math.min(last.reserve.hub[type], p[type] + (act === "inc" ? 1 : -1)));
                 draw(last);
             } else if (act === "send") {
                 const m = last.missions.find((x) => x.id === mission);
-                const counts = pickers[mission] || clampToHub(minimumTeam(m), last.reserve.hub);
+                const counts = pickers[mission];
+                if (!counts) return;
                 ctx.send({ type: "DUO_DISPATCH", missionId: mission, counts }).then((r) => { if (r.ok) delete pickers[mission]; });
             } else if (act === "answer") {
                 ctx.send({ type: "DUO_DISPATCH", missionId: mission, droneIds: drone.split(","), requestId: request });
@@ -76,9 +77,10 @@ registerPanel("duoQueue", {
         });
         store.on(() => last && draw(last));
 
-        function clampToHub(team, hub) {
+        // The player chooses the whole team: the picker starts empty
+        function noTeam() {
             const out = {};
-            for (const t of DUO_TYPES) out[t] = Math.min(team[t], hub[t]);
+            for (const t of DUO_TYPES) out[t] = 0;
             return out;
         }
 
@@ -123,7 +125,7 @@ registerPanel("duoQueue", {
             if (!waiting.length) h += '<div class="duo-empty">No missions waiting for a team.</div>';
             for (const m of waiting) {
                 const min = minimumTeam(m);
-                const pick = pickers[m.id] || clampToHub(min, s.reserve.hub);
+                const pick = pickers[m.id] || noTeam();
                 const rate = ctx.config.rules.sizeRate[m.size];
                 let total = 0;
                 for (const t of DUO_TYPES) total += pick[t];
@@ -134,9 +136,9 @@ registerPanel("duoQueue", {
                     + `<div class="duo-uses st-xs">Uses ${m.types.map((t) => `<b style="color:${dtype(ctx, t).text}">${esc(dtype(ctx, t).label)}</b>`).join(", ")} · no <b style="color:${dtype(ctx, m.missingType).text}">${esc(dtype(ctx, m.missingType).label)}</b> needed now</div>`
                     + '<div class="duo-picker">';
                 for (const t of DUO_TYPES) {
-                    const d = dtype(ctx, t), short = pick[t] < min[t];
-                    h += `<span class="duo-pick${min[t] ? "" : " unused"}" style="--c:${d.colour}" title="${esc(d.label)}: the biggest task needs ${min[t]}; ${s.reserve.hub[t]} at the hub">`
-                        + `<button data-act="dec" data-mission="${esc(m.id)}" data-type="${t}">−</button>${icon(ctx, t, 16)}<b class="${short ? "short" : ""}">${pick[t]}</b>`
+                    const d = dtype(ctx, t);
+                    h += `<span class="duo-pick${min[t] ? "" : " unused"}" style="--c:${d.colour}" title="${esc(d.label)}: ${s.reserve.hub[t]} at the hub">`
+                        + `<button data-act="dec" data-mission="${esc(m.id)}" data-type="${t}">−</button>${icon(ctx, t, 16)}<b>${pick[t]}</b>`
                         + `<button data-act="inc" data-mission="${esc(m.id)}" data-type="${t}">+</button></span>`;
                 }
                 h += `</div><button class="st-deploy" data-act="send" data-mission="${esc(m.id)}" ${total ? "" : "disabled"}>Send ${total} drone${total === 1 ? "" : "s"}</button></div>`;
