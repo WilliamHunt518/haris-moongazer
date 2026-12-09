@@ -2,7 +2,7 @@
 //   scan:     the AAMAS 2023 scouting demo in the CLASSIC look (plane icons): the scan pop-up for Target-Unknown-1, with
 //             its sentence, blurred aerial image and Casualty / No Casualty buttons, moved just below its target so
 //             that above it UAV-2 flies in from the right along its path line to that labelled target.
-//   delivery: the predictive formal modelling study with prediction (package delivery) in the MODERN look on satellite
+//   delivery: the predictive formal modelling study with prediction (package delivery, nine drones) in the MODERN look on satellite
 //             imagery: task pins, quadrotors with their paths, and the side panel's mission cost bar and buttons.
 // No cursor, time boxes or score overlay. Writes $HARIS_VIDEO_OUT/retake/<shot>_<map type>_<t>.png (1920x1080), t in
 // replay seconds. node banner_retake.js [scan] [delivery]
@@ -41,8 +41,10 @@ async function scan(b){
   }
   await s.close();}
 
-// The with-prediction delivery run: stills through the middle of the mission
-const DEL={id:'pfm-live-prism',from:Number(E.DEL_FROM||40),at:(E.DEL_AT||'45,70,95,120,145').split(',').map(Number)};
+// The with-prediction delivery run with five drones added from the hub early on (nine out delivering, one short of the limit so Add Agent stays enabled), recorded with live
+// PRISM estimates (record_replay.py --operator pfmadd). Stills when every estimate is in, so the Add Agent and Remove
+// Agent buttons show their time and cost
+const DEL={id:E.DEL_ID||'pfm-more-drones',from:Number(E.DEL_FROM||28),at:(E.DEL_AT||'30,36,60,66,90,96,120').split(',').map(Number)};
 async function delivery(b){
   const s=await replay(b,'retake_delivery',DEL.id,{speed:1,seek:DEL.from,opts:{look:'modern'}});await loaded(s);await clean(s);
   await s.fit({top:30,left:30,bottom:30,right:30},0,[0,1],['agents','tasks']);

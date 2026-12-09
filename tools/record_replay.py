@@ -22,6 +22,9 @@ allocated as it goes in, so the drones keep getting new work through the run (th
 --operator banner: the digital twin chapter figure (two patrol loops and three search regions, BANNER below), placed
 two seconds in and allocated, for the LinkedIn banner shot.
 
+--operator pfmadd: for the package delivery missions (PFM_*.json), adds --adds drones from the hub early on, as the
+operator's Add Agent button does, so more drones are out delivering (the LinkedIn banner shot).
+
 --operator teams: for the team heatmaps (heatmapUI "teams" or "lens"), every --allocate-every seconds each team with
 nothing to do is sent to the nearest mission (spawn batch) that no team is on, the way an operator drags it there.
 
@@ -192,10 +195,11 @@ def main():
     ap.add_argument("--seconds", type=float, default=120, help="simulated seconds to record")
     ap.add_argument("--hz", type=float, default=4, help="frames per simulated second")
     ap.add_argument("--speed", type=float, default=1, help="simulation speed while recording")
-    ap.add_argument("--operator", choices=["none", "targets", "spread", "teams", "triage", "banner"], default="none")
+    ap.add_argument("--operator", choices=["none", "targets", "spread", "teams", "triage", "banner", "pfmadd"], default="none")
     ap.add_argument("--hazard-every", type=float, default=15, help="sim seconds between hazard heatmap updates")
     ap.add_argument("--allocate-every", type=float, default=15)
     ap.add_argument("--triage-delay", type=float, default=4, help="seconds a scan waits before the operator triages it")
+    ap.add_argument("--adds", type=int, default=6, help="--operator pfmadd: drones to add from the hub")
     ap.add_argument("--out", default="server/web/replays")
     a = ap.parse_args()
 
@@ -212,6 +216,7 @@ def main():
     THROTTLE["hazardHits"] = a.hazard_every
     triage = Triage(a.triage_delay) if a.operator == "triage" else None
     placed = False
+    adds = 0
     last_sent = {}
     frames = [{"t": 0, "d": first}]
     prev = {k: json.dumps(v, sort_keys=True) for k, v in first.items()}
@@ -226,6 +231,10 @@ def main():
         if t >= next_alloc and a.operator == "teams":
             send_idle_teams(s)
             next_alloc = t + min(a.allocate_every, 5)
+        elif a.operator == "pfmadd":
+            if adds < a.adds and t >= 3 + 2 * adds:
+                post("/agents/hubspawn")
+                adds += 1
         elif a.operator in ("spread", "banner"):
             if not placed:
                 spread, placed = (banner_tasks(s) if a.operator == "banner" else spread_tasks(s)), True
