@@ -19,6 +19,9 @@ allocation every --allocate-every seconds. PFM missions allocate themselves and 
 --operator spread: large search areas, patrols and waypoints placed through the run at the times in SPREAD, each batch
 allocated as it goes in, so the drones keep getting new work through the run (the operator-lens loops use this).
 
+--operator banner: the digital twin chapter figure (two patrol loops and three search regions, BANNER below), placed
+two seconds in and allocated, for the LinkedIn banner shot.
+
 --operator teams: for the team heatmaps (heatmapUI "teams" or "lens"), every --allocate-every seconds each team with
 nothing to do is sent to the nearest mission (spawn batch) that no team is on, the way an operator drags it there.
 
@@ -67,6 +70,30 @@ def operator_tasks(s):
 SPREAD = [(2, "region", -195, 135, 170), (2, "region", 195, 165, 160), (2, "region", 135, -170, 170),
           (2, "patrol", -190, -150, 160), (2, "patrol", 30, 20, 200), (20, "region", -45, 250, 140), (26, "wp", 285, 0, 0),
           (32, "region", 300, -60, 130), (38, "wp", -300, 15, 0), (44, "patrol", -40, -280, 150)]
+
+
+# --operator banner: the digital twin chapter figure, staged on Demos/OperatorLenses.json for the LinkedIn banner shot.
+# Two closed patrol loops (the last point repeats the first) that share a middle leg and run through the fires, and three search regions; (sim second, kind,
+# points in metres east and north of the scenario centre), a region as (centre east, centre north, size).
+BANNER = [(2, "patrol", [(-290, 150), (-40, 200), (-40, -230), (-250, -160), (-290, 150)]),
+          (2, "patrol", [(-40, 200), (210, 200), (240, -110), (-40, -110), (-40, 200)]),
+          (2, "region", (-165, 10, 130)), (2, "region", (105, 60, 150)), (2, "region", (95, -210, 120))]
+
+
+def banner_tasks(s):
+    c = s.get("gameCentre") or (s.get("hub") or {}).get("coordinate") or {}
+    lat, lng = c.get("latitude"), c.get("longitude")
+    k = 111320.0 * math.cos(math.radians(lat))
+    pt = lambda e, n: (lat + n / 111320.0, lng + e / k)
+    out = []
+    for at, kind, geo in BANNER:
+        if kind == "patrol":
+            out.append((at, "/tasks/patrol", {"path": ",".join(str(v) for e, n in geo for v in pt(e, n))}))
+        else:
+            e, n, size = geo
+            corners = [pt(e - size / 2, n + size / 2), pt(e + size / 2, n + size / 2), pt(e + size / 2, n - size / 2), pt(e - size / 2, n - size / 2)]
+            out.append((at, "/tasks/region", {"corners": ",".join(str(v) for p in corners for v in p)}))
+    return out
 
 
 def spread_tasks(s):
@@ -165,7 +192,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=120, help="simulated seconds to record")
     ap.add_argument("--hz", type=float, default=4, help="frames per simulated second")
     ap.add_argument("--speed", type=float, default=1, help="simulation speed while recording")
-    ap.add_argument("--operator", choices=["none", "targets", "spread", "teams", "triage"], default="none")
+    ap.add_argument("--operator", choices=["none", "targets", "spread", "teams", "triage", "banner"], default="none")
     ap.add_argument("--hazard-every", type=float, default=15, help="sim seconds between hazard heatmap updates")
     ap.add_argument("--allocate-every", type=float, default=15)
     ap.add_argument("--triage-delay", type=float, default=4, help="seconds a scan waits before the operator triages it")
@@ -199,9 +226,9 @@ def main():
         if t >= next_alloc and a.operator == "teams":
             send_idle_teams(s)
             next_alloc = t + min(a.allocate_every, 5)
-        elif a.operator == "spread":
+        elif a.operator in ("spread", "banner"):
             if not placed:
-                spread, placed = spread_tasks(s), True
+                spread, placed = (banner_tasks(s) if a.operator == "banner" else spread_tasks(s)), True
             if spread and t >= spread[0][0]:
                 try:
                     while spread and t >= spread[0][0]:
