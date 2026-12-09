@@ -16,13 +16,14 @@ name: Record videos
 #   make_live_all.sh       make_studies.sh then make_feature_clips.sh, in one run so they share one seat
 #   make_banner.sh         the LinkedIn banner shot: stills and a short clip, modern look, satellite and road map,
 #                          Explored and Hazard overlays on (stills/banner/, outside the site)
+#   make_banner_retake.sh  LinkedIn banner stills: AAMAS scan pop-up (classic) and package delivery (modern, satellite)
 on:
   workflow_dispatch:
     inputs:
       script:
         description: Script in tools/video to run
         type: choice
-        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh, make_banner.sh]
+        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh, make_banner.sh, make_banner_retake.sh]
         default: make.sh
       args:
         description: Arguments for the script (for make_studies.sh, a folder and then clip names)
