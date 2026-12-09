@@ -19,6 +19,8 @@ async function film(s,type){
   return n0;}
 (async()=>{const b=await browser();
   const s=await replay(b,'banner',B.id,{speed:1,seek:B.from,opts:{look:'modern',viewport:{width:1280,height:720}}});
+  // Over the network the recording can still be loading; wait for it (the page clock is frozen, so advance it)
+  for(let i=0;i<60&&!await s.page.evaluate(()=>!!(window.MGReplay&&MGReplay.full&&MGReplay.full.length));i++)await s.settle(500);
   // In a replay the recorded uiOptions decide which overlays are drawn ([on, operator may toggle])
   await s.page.evaluate(()=>{const u=MGReplay.full[0].uiOptions;
     u.uncertainties=[false,true];u.ranges=[false,true];u.explored=[true,true];u.hazard=[true,true];
