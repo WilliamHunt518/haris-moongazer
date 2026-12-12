@@ -1,0 +1,4 @@
+# Scenarios that get a terrain file from OpenStreetMap (see .github/workflows/terrain.yml and docs/terrain.md).
+# One per line: scenario path, then optionally the margin in metres around its points.
+# The workflow only generates files that don't exist yet, so hand edits are kept.
+server/web/scenarios/Demos/DigitalTwin.json 400
