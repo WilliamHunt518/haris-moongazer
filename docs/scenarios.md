@@ -69,9 +69,32 @@ An array of the drones the operator starts with.
 |---|---|---|---|
 | `lat`, `lng` | number | required | Starting position. |
 | `battery` | number | 1.0 | Starting battery, from 0 to 1. |
-| `mkr` | string | `"UAV"` | Marker to draw: `"UAV"` (in the Modern look a quadrotor), `"UAVQuad"`, `"UAVFixedWing"`, `"UGV"`, or a team colour `"UAV-blue"` (also cyan, green, orange, pink, purple, red, yellow). The Classic look draws every UAV type with its original plane icon. Icons live in `server/web/icons/modern/`; see [tools/icons](../tools/icons/). |
+| `mkr` | string | `"UAV"` | Marker to draw: `"UAV"` (in the Modern look a quadrotor), `"UAVQuad"`, `"UAVFixedWing"`, `"UGV"`, `"BoatMarker"`, or a team colour `"UAV-blue"` (also cyan, green, orange, pink, purple, red, yellow). The Classic look draws every UAV type with its original plane icon. Icons live in `server/web/icons/modern/`; see [tools/icons](../tools/icons/). |
 | `programmed` | boolean | false | Run this agent's behaviour from a drone programmer policy instead of the central planner. Programmed agents need a `hub`. |
 | `policy` | string | `"GenericAgentPolicy"` | The policy class for a programmed agent: `GenericAgentPolicy` or `UseCasePolicy`. See [the drone programmer](architecture.md#the-drone-programmer). |
+| `movement` | string | `"air"` | How a programmed agent gets about: `"air"` (straight lines, as always), `"ground"` (follows roads and tracks over the scenario's [`terrain`](#terrain)) or `"water"` (a boat: stays on water and returns to where it started). `UseCasePolicy` draws ground agents as trucks and water agents as boats. |
+
+### `terrain`
+
+Roads, tracks, buildings and water for ground vehicles and boats, from a GeoJSON file made before the study with [tools/terrain](terrain.md). Without it, every agent moves in straight lines.
+
+```json
+"terrain": {
+  "file": "terrain/DigitalTwin.geojson",
+  "cellSize": 5,
+  "speeds": { "road": 10, "track": 4, "open": 1.5, "water": 6 },
+  "reach": 150
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `file` | required | Path under `server/web/`. `"terrain": "terrain/X.geojson"` is a shorthand for just this. |
+| `cellSize` | 5 | Grid cell size in metres. |
+| `speeds` | as above | Metres per second on roads, on tracks and paths, over open ground, and for boats on water. |
+| `reach` | 150 | How far, in metres, a destination may be from anywhere the vehicle can go (a casualty a little inland from the river, for a boat). Further than that, the vehicle leaves the task to others. |
+
+Add `{ "name": "terrain", "default": false, "toggleable": true }` to `uIOptions` to give the operator the "Roads and water" layer. See [Ground vehicles and boats](terrain.md).
 
 ### `hub`
 
@@ -156,6 +179,7 @@ Every optional part of the interface is declared here. Each entry has a `name`, 
 | `predictions` | Lens: predicted paths. |
 | `explored` | Lens: a heatmap of recently explored areas, which fades over time. |
 | `hazard` | Lens: the heatmap of detected hazards. |
+| `terrain` | Layer: the scenario's roads, tracks, buildings and water, and the routes ground vehicles and boats have planned (needs [`terrain`](#terrain)). |
 | `scans` | The scan button group. |
 | `scanButtons` | The buttons to request scans. |
 | `reviewPanel` | The scan review panel and image viewer. |

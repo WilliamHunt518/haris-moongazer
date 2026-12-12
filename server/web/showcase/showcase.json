@@ -35,9 +35,13 @@
       "id": "triage",
       "title": "Scan review and triage",
       "showcasing": "Human triage directing ground vehicles",
-      "description": "Drones scan the area and the images arrive for review. Triage each find as high, medium or low priority, and ground vehicles respond in that order.",
+      "description": "Drones scan the area and the images arrive for review. Triage each find as high, medium or low priority, and ground vehicles respond in that order, driving the roads and tracks. The air, sea and land version on the River Itchen adds rescue boats.",
       "image": "showcase/img/triaged.webp",
       "file": "usecase.json",
+      "variants": [
+        {"label": "Drones and trucks", "file": "usecase.json"},
+        {"label": "Air, sea and land", "file": "Demos/DigitalTwin_Coast.json"}
+      ],
       "papers": [
         {"cite": "Soorati, Naiseh, Hunt et al.", "venue": "Putting AI in the Critical Loop (book chapter)", "year": 2024}
       ]

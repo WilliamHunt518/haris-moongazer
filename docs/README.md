@@ -6,6 +6,7 @@
 | [Scenario reference](scenarios.md) | Every field a scenario file can set |
 | [Showcase and demo](showcase.md) | The launch page tiles and the papers behind them, adding a tile, the website and recorded replays |
 | [Architecture](architecture.md) | Server, simulation loop, allocation, agents, the drone programmer, predictive formal modelling, browser client |
+| [Ground vehicles and boats](terrain.md) | Making a scenario's road and water map at prep time, checking it, and how trucks and boats route over it |
 | [HARIS Studio](studio.md) | Building study interfaces from the scenario file: views, panels, world maps, drone types |
 | [REST API](api.md) | Every HTTP endpoint |
 | [Online demo hosting](hosting.md) | The Fly.io demo: the gateway, settings, deployment, cost |

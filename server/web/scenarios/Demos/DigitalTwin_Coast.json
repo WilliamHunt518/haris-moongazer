@@ -80,49 +80,49 @@
   },
   "agents": [
     {
-      "lat": 50.895422,
-      "lng": -1.388985
+      "lat": 50.8952,
+      "lng": -1.38885
     },
     {
-      "lat": 50.895422,
-      "lng": -1.387985
+      "lat": 50.89538,
+      "lng": -1.38885
     },
     {
-      "lat": 50.895422,
-      "lng": -1.386985
+      "lat": 50.89556,
+      "lng": -1.38885
     },
     {
-      "lat": 50.895422,
-      "lng": -1.385985
+      "lat": 50.89574,
+      "lng": -1.38885
     },
     {
-      "lat": 50.895422,
-      "lng": -1.384985
+      "lat": 50.89592,
+      "lng": -1.38885
     },
     {
-      "lat": 50.895422,
-      "lng": -1.389985,
+      "lat": 50.895674,
+      "lng": -1.388523,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
     },
     {
-      "lat": 50.895422,
-      "lng": -1.390985,
+      "lat": 50.895925,
+      "lng": -1.388638,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
     },
     {
       "lat": 50.896,
-      "lng": -1.387,
+      "lng": -1.3868,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
     },
     {
-      "lat": 50.896,
-      "lng": -1.386,
+      "lat": 50.895,
+      "lng": -1.3866,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
