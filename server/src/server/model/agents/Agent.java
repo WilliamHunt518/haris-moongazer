@@ -1,6 +1,7 @@
 package server.model.agents;
 
 import server.Simulator;
+import server.model.terrain.Movement;
 import server.model.Coordinate;
 import server.model.MObject;
 import server.model.hazard.Hazard;
@@ -48,6 +49,8 @@ public abstract class Agent extends MObject implements Serializable {
     protected double battery;
     protected double heading;
     private String marker;
+    // How the agent gets about (scenario "movement"); GROUND and WATER follow the scenario's terrain
+    protected Movement movement = Movement.AIR;
     private boolean manuallyControlled = false;
     protected final List<Coordinate> route;
     private final List<Coordinate> tempRoute;
@@ -471,6 +474,14 @@ public abstract class Agent extends MObject implements Serializable {
     /** Tasks this agent will take on after its current one (used by the team heatmap modes). */
     public List<Task> getQueuedTasks() {
         return taskQueue;
+    }
+
+    public Movement getMovement() {
+        return movement;
+    }
+
+    public void setMovement(Movement movement) {
+        this.movement = movement == null ? Movement.AIR : movement;
     }
 
     public List<String> getAgentTeam() {

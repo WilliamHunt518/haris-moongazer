@@ -5,6 +5,7 @@ import server.model.agents.AgentProgrammer;
 import server.model.agents.AgentVirtual;
 import server.model.agents.ProgrammerHandler;
 import server.model.task.Task;
+import server.model.terrain.Movement;
 
 import java.util.List;
 import java.util.logging.Logger;
@@ -36,8 +37,8 @@ public class UseCasePolicy extends AgentProgrammer {
             a.setLeader(true);
         } else {
             a.setLeader(true);
-            // For usecase, make them trucks
-            a.agent.setMarker("TruckMarker");
+            // For usecase, make them trucks (or boats, for agents that move on water)
+            a.agent.setMarker(a.agent.getMovement() == Movement.WATER ? "BoatMarker" : "TruckMarker");
         }
         // Sets a random wait interval from 5-15
         dupeLimit = (int) Math.floor((a.getNextRandomDouble() * 10) + 5);

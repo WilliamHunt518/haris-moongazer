@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the modern-look agent marker SVGs (top-down quadrotor, fixed wing, UGV, hub).
+"""Generate the modern-look agent marker SVGs (top-down quadrotor, fixed wing, UGV, boat, hub).
 
 They follow the classic icons' style: one colour per state, shaded from near-white at the
 front to the full colour at the back, with a dark outline in the same hue.
@@ -85,6 +85,17 @@ def ugv(style):
     return svg(wheels + body, style)
 
 
+def boat(style):
+    """Top-down rescue boat: pointed bow forward (north), square stern, a cabin and a rail."""
+    line = style[2]
+    hull = "M30 5 Q41 15 41 31 V50 Q41 54 37 54 H23 Q19 54 19 50 V31 Q19 15 30 5 Z"
+    body = shape([f'<path d="{hull}"/>'], style)
+    body += f'<path d="M30 11 Q37.5 18.5 37.5 31 V48.5 H22.5 V31 Q22.5 18.5 30 11 Z" fill="none" stroke="{line}" stroke-opacity=".45" stroke-width="1.2"/>'
+    body += f'<rect x="24.5" y="30" width="11" height="11" rx="2" fill="#fff" fill-opacity=".85" stroke="{line}" stroke-opacity=".7" stroke-width="1.2"/>'
+    body += f'<path d="M25.5 33 H34.5" stroke="{line}" stroke-opacity=".5" stroke-width="1.2"/>'
+    return svg(body, style, 5, 54)
+
+
 def hub(style):
     line = style[2]
     body = shape(['<circle cx="30" cy="30" r="20"/>'], style)
@@ -105,6 +116,8 @@ ICONS = {
     "fixedwing_selected": fixed_wing(SELECTED),
     "ugv": ugv(UAV),
     "ugv_selected": ugv(SELECTED),
+    "boat": boat(UAV),
+    "boat_selected": boat(SELECTED),
     "hub": hub(UAV),
 }
 for name, style in TEAM.items():

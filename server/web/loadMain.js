@@ -86,6 +86,7 @@ $LAB.setOptions({
     .script("app/views/map/HeatmapUI.js")
     .script("app/views/map/MapTaskController.js")
     .script("app/views/map/MapHazardController.js")
+    .script("app/views/map/MapTerrainController.js")
     .script("app/views/map/MapTargetController.js")
     .script("app/views/map/MapImageController.js")
 

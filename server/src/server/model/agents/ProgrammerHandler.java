@@ -994,8 +994,12 @@ public class ProgrammerHandler implements Serializable {
                         double prio = taskToCheck.getPriority();
 
                         if (prio == p) {
-                            // If at this prio, consider
-                            double dist = agent.getCoordinate().getDistance(entry.getKey().get(0));
+                            // If at this prio, consider. On terrain, "nearest" is the quickest to reach, and
+                            // tasks a truck or boat can't get to are left for others.
+                            double dist = agent.getTerrain() == null
+                                    ? agent.getCoordinate().getDistance(entry.getKey().get(0))
+                                    : agent.travelTimeTo(entry.getKey().get(0));
+                            if (Double.isInfinite(dist)) continue;
                             if (dist < shortestDist) {
                                 shortestDist = dist;
                                 bestTask = entry.getKey();
@@ -1082,7 +1086,7 @@ public class ProgrammerHandler implements Serializable {
             agent.setAllocatedTaskByCoords(taskCoords);
             currentTask = taskCoords;
             tasks.get(taskCoords).add(getId());  // must add ourselves
-            agent.setRoute(taskCoords);
+            agent.setRoute(routeFor(taskCoords));
             resume();
         } catch (Exception e) {
             // Failed to do this, probably due to incorrect information. We have to allow this mistake to happen,
@@ -1090,9 +1094,21 @@ public class ProgrammerHandler implements Serializable {
             tempPlaceNewTask(taskCoords);
             currentTask = taskCoords;
             tasks.get(taskCoords).add(getId());  // must add ourselves
-            agent.setRoute(taskCoords);
+            agent.setRoute(routeFor(taskCoords));
             resume();
         }
+    }
+
+    /**
+     * The route to drive for a task: a waypoint task on terrain (ground vehicles, boats) follows the planned route,
+     * anything else goes straight to the task's coordinates as before.
+     */
+    private List<Coordinate> routeFor(List<Coordinate> taskCoords) {
+        if (taskCoords.size() == 1 && agent.getTerrain() != null) {
+            List<Coordinate> planned = agent.planRouteTo(taskCoords.get(0));
+            if (planned != null && !planned.isEmpty()) return planned;
+        }
+        return taskCoords;
     }
 
     /***
@@ -1287,7 +1303,9 @@ public class ProgrammerHandler implements Serializable {
         currentTask = new ArrayList<>();
         // TODO this doesn't seem to update properly
         //setRoute(Collections.singletonList(calculateNearestHomeLocation()));
-        setRoute(Collections.singletonList(getHubPosition()));
+        Coordinate home = getHome();
+        List<Coordinate> planned = home == null ? null : agent.planRouteTo(home);
+        setRoute(planned != null && !planned.isEmpty() ? planned : Collections.singletonList(getHubPosition()));
         isGoingHome = true;
         resume();
     }
@@ -1346,6 +1364,8 @@ public class ProgrammerHandler implements Serializable {
      * @return The home location
      */
     public Coordinate getHome() {
+        // Boats can't reach a hub on land, so they go back to where they started
+        if (agent.getTerrain() != null && agent.getMovement() == server.model.terrain.Movement.WATER) return agent.getSpawn();
         return home;
     }
 
@@ -1416,7 +1436,7 @@ public class ProgrammerHandler implements Serializable {
     }
 
     public Coordinate getHubPosition() {
-        return home;
+        return getHome();
     }
 
     public double getNextRandomDouble() {
