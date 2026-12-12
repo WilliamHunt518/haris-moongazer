@@ -1,10 +1,10 @@
 {
-  "gameId": "DigitalTwinCoastDemo",
-  "gameDescription": "Air, sea and land: the hurricane response use case on the River Itchen. Drones search and scan, you triage, then rescue trucks drive the roads and rescue boats take the river to reach casualties.",
-  "comment": "Coastal variant of DigitalTwin.json with rescue boats (agents with \"movement\": \"water\"); terrain from terrain/DigitalTwin_Coast.geojson.",
+  "gameId": "Sea, air and land: Beachy Head cliffs",
+  "gameDescription": "Sea and air, with land on the clifftop. People are reported below the chalk cliffs at Beachy Head, on the shore and in the sea, and on the clifftop paths. Drones search and scan; triage each find. Rescue boats work the shore and the sea, and a clifftop truck uses the roads and paths but cannot go down the cliffs.",
+  "comment": "Sea, air and land demo; terrain from terrain/BeachyHead.geojson (tools/terrain/make_terrain.py).",
   "hub": {
-    "lat": 50.895577,
-    "lng": -1.388807
+    "lat": 50.7393,
+    "lng": 0.2468
   },
   "uIOptions": [
     {
@@ -59,7 +59,7 @@
     }
   ],
   "terrain": {
-    "file": "terrain/DigitalTwin_Coast.geojson",
+    "file": "terrain/BeachyHead.geojson",
     "speeds": {
       "road": 10,
       "track": 4,
@@ -72,57 +72,50 @@
   "deepAllowed": false,
   "reviewPanel": true,
   "gameCentre": {
-    "lat": 50.896,
-    "lng": -1.388
+    "lat": 50.736,
+    "lng": 0.243
   },
   "extendedUIOptions": {
     "predictions": true
   },
   "agents": [
     {
-      "lat": 50.8952,
-      "lng": -1.38885
+      "lat": 50.739,
+      "lng": 0.246
     },
     {
-      "lat": 50.89538,
-      "lng": -1.38885
+      "lat": 50.739149999999995,
+      "lng": 0.246
     },
     {
-      "lat": 50.89556,
-      "lng": -1.38885
+      "lat": 50.7393,
+      "lng": 0.246
     },
     {
-      "lat": 50.89574,
-      "lng": -1.38885
+      "lat": 50.73945,
+      "lng": 0.246
     },
     {
-      "lat": 50.89592,
-      "lng": -1.38885
+      "lat": 50.739599999999996,
+      "lng": 0.246
     },
     {
-      "lat": 50.895674,
-      "lng": -1.388523,
+      "lat": 50.7395,
+      "lng": 0.247,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
     },
     {
-      "lat": 50.895925,
-      "lng": -1.388638,
-      "programmed": true,
-      "policy": "UseCasePolicy",
-      "movement": "ground"
-    },
-    {
-      "lat": 50.896,
-      "lng": -1.3868,
+      "lat": 50.73,
+      "lng": 0.245,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
     },
     {
-      "lat": 50.895,
-      "lng": -1.3866,
+      "lat": 50.729,
+      "lng": 0.238,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
@@ -130,103 +123,103 @@
   ],
   "hazards": [
     {
-      "lat": 50.89892,
-      "lng": -1.389058,
+      "lat": 50.736,
+      "lng": 0.243,
       "type": 1
     }
   ],
   "targets": [
     {
-      "lat": 50.895704,
-      "lng": -1.392205,
+      "lat": 50.732375,
+      "lng": 0.234333,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
       "real": true
     },
     {
-      "lat": 50.899328,
-      "lng": -1.395745,
+      "lat": 50.735125,
+      "lng": 0.234333,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
       "real": true
     },
     {
-      "lat": 50.901059,
-      "lng": -1.386304,
+      "lat": 50.737875,
+      "lng": 0.234333,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
       "real": false
     },
     {
-      "lat": 50.901911,
-      "lng": -1.381669,
+      "lat": 50.740625,
+      "lng": 0.234333,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
       "real": true
     },
     {
-      "lat": 50.898287,
-      "lng": -1.38993,
+      "lat": 50.732375,
+      "lng": 0.243,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT4.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png ",
       "real": true
     },
     {
-      "lat": 50.900383,
-      "lng": -1.391325,
+      "lat": 50.735125,
+      "lng": 0.243,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT5.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT5.png",
       "real": true
     },
     {
-      "lat": 50.892756,
-      "lng": -1.392076,
+      "lat": 50.737875,
+      "lng": 0.243,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT1.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT1.png ",
       "real": false
     },
     {
-      "lat": 50.891417,
-      "lng": -1.387098,
+      "lat": 50.740625,
+      "lng": 0.243,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT1.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT1.png",
       "real": true
     },
     {
-      "lat": 50.890667,
-      "lng": -1.392956,
+      "lat": 50.732375,
+      "lng": 0.251667,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT2.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT2.png ",
       "real": false
     },
     {
-      "lat": 50.88857,
-      "lng": -1.392398,
+      "lat": 50.735125,
+      "lng": 0.251667,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT5.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT5.png ",
       "real": false
     },
     {
-      "lat": 50.893521,
-      "lng": -1.385574,
+      "lat": 50.737875,
+      "lng": 0.251667,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT7.png",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT7.png",
       "real": true
     },
     {
-      "lat": 50.899261,
-      "lng": -1.38685,
+      "lat": 50.740625,
+      "lng": 0.251667,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT4.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT4.png ",

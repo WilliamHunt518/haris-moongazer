@@ -31,17 +31,8 @@
       "name": "triageButtons",
       "default": true,
       "toggleable": true
-    },
-    {
-      "name": "terrain",
-      "default": false,
-      "toggleable": true
     }
   ],
-  "terrain": {
-    "file": "terrain/DigitalTwin.geojson",
-    "speeds": {"road": 10, "track": 4, "open": 1.5, "water": 6}
-  },
   "uncertaintyRadius": 20.0,
   "timeLimitSeconds": 300,
   "deepAllowed": false,
@@ -78,15 +69,13 @@
       "lat": 50.92880002299894,
       "lng": -1.410,
       "programmed": true,
-      "policy": "UseCasePolicy",
-      "movement": "ground"
+      "policy": "UseCasePolicy"
     },
     {
       "lat": 50.92880002299894,
       "lng": -1.411,
       "programmed": true,
-      "policy": "UseCasePolicy",
-      "movement": "ground"
+      "policy": "UseCasePolicy"
     }
   ],
   "hazards": [

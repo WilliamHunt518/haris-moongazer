@@ -1,0 +1,236 @@
+{
+  "gameId": "DigitalTwinCoastDemo",
+  "gameDescription": "Air, sea and land: the hurricane response use case on the River Itchen. Drones search and scan, you triage, then rescue trucks drive the roads and rescue boats take the river to reach casualties.",
+  "comment": "Coastal variant of DigitalTwin.json with rescue boats (agents with \"movement\": \"water\"); terrain from terrain/Itchen.geojson.",
+  "hub": {
+    "lat": 50.895577,
+    "lng": -1.388807
+  },
+  "uIOptions": [
+    {
+      "name": "monitor",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "editmode",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "scans",
+      "default": false,
+      "toggleable": false
+    },
+    {
+      "name": "reviewPanel",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "triageButtons",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "explored",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "hazard",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "uncertainties",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "ranges",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "terrain",
+      "default": false,
+      "toggleable": true
+    }
+  ],
+  "terrain": {
+    "file": "terrain/Itchen.geojson",
+    "speeds": {
+      "road": 10,
+      "track": 4,
+      "open": 1.5,
+      "water": 6
+    }
+  },
+  "uncertaintyRadius": 20.0,
+  "timeLimitSeconds": 300,
+  "deepAllowed": false,
+  "reviewPanel": true,
+  "gameCentre": {
+    "lat": 50.896,
+    "lng": -1.388
+  },
+  "extendedUIOptions": {
+    "predictions": true
+  },
+  "agents": [
+    {
+      "lat": 50.8952,
+      "lng": -1.38885
+    },
+    {
+      "lat": 50.89538,
+      "lng": -1.38885
+    },
+    {
+      "lat": 50.89556,
+      "lng": -1.38885
+    },
+    {
+      "lat": 50.89574,
+      "lng": -1.38885
+    },
+    {
+      "lat": 50.89592,
+      "lng": -1.38885
+    },
+    {
+      "lat": 50.895674,
+      "lng": -1.388523,
+      "programmed": true,
+      "policy": "UseCasePolicy",
+      "movement": "ground"
+    },
+    {
+      "lat": 50.895925,
+      "lng": -1.388638,
+      "programmed": true,
+      "policy": "UseCasePolicy",
+      "movement": "ground"
+    },
+    {
+      "lat": 50.896,
+      "lng": -1.3868,
+      "programmed": true,
+      "policy": "UseCasePolicy",
+      "movement": "water"
+    },
+    {
+      "lat": 50.895,
+      "lng": -1.3866,
+      "programmed": true,
+      "policy": "UseCasePolicy",
+      "movement": "water"
+    }
+  ],
+  "hazards": [
+    {
+      "lat": 50.89892,
+      "lng": -1.389058,
+      "type": 1
+    }
+  ],
+  "targets": [
+    {
+      "lat": 50.895704,
+      "lng": -1.392205,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
+      "real": true
+    },
+    {
+      "lat": 50.899328,
+      "lng": -1.395745,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
+      "real": true
+    },
+    {
+      "lat": 50.901059,
+      "lng": -1.386304,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
+      "real": false
+    },
+    {
+      "lat": 50.901911,
+      "lng": -1.381669,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
+      "real": true
+    },
+    {
+      "lat": 50.898287,
+      "lng": -1.38993,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT4.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png ",
+      "real": true
+    },
+    {
+      "lat": 50.900383,
+      "lng": -1.391325,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT5.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT5.png",
+      "real": true
+    },
+    {
+      "lat": 50.892756,
+      "lng": -1.392076,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT1.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT1.png ",
+      "real": false
+    },
+    {
+      "lat": 50.891417,
+      "lng": -1.387098,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT1.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT1.png",
+      "real": true
+    },
+    {
+      "lat": 50.890667,
+      "lng": -1.392956,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT2.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT2.png ",
+      "real": false
+    },
+    {
+      "lat": 50.88857,
+      "lng": -1.392398,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT5.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT5.png ",
+      "real": false
+    },
+    {
+      "lat": 50.893521,
+      "lng": -1.385574,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT7.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT7.png",
+      "real": true
+    },
+    {
+      "lat": 50.899261,
+      "lng": -1.38685,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT4.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT4.png ",
+      "real": false
+    }
+  ]
+}
