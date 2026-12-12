@@ -2,3 +2,4 @@
 # One per line: scenario path, then optionally the margin in metres around its points.
 # The workflow only generates files that don't exist yet, so hand edits are kept.
 server/web/scenarios/Demos/DigitalTwin.json 400
+server/web/scenarios/Demos/DigitalTwin_Coast.json 400
