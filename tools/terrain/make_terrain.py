@@ -22,7 +22,7 @@ Options:
     --out FILE      output file (default server/web/terrain/<scenario file name>.geojson)
     --raw FILE      also save the raw Overpass answer (to re-run offline with --from)
     --from FILE     read a saved Overpass answer instead of downloading
-    --overpass URL  Overpass endpoint (default https://overpass-api.de/api/interpreter)
+    --overpass URLS Overpass endpoints to try in turn, comma separated (default: three public servers)
 
 Map data (c) OpenStreetMap contributors, available under the Open Database Licence (ODbL). Anything shown from it needs
 that attribution; the simulator adds it to the map when a terrain file is loaded.
@@ -37,7 +37,9 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-DEFAULT_OVERPASS = "https://overpass-api.de/api/interpreter"
+# Public Overpass servers, tried in turn (they are busy at times)
+DEFAULT_OVERPASS = ("https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,"
+                    "https://maps.mail.ru/osm/tools/overpass/api/interpreter")
 ATTRIBUTION = "Map data © OpenStreetMap contributors (ODbL)"
 
 ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service",
@@ -92,11 +94,18 @@ def overpass_query(bbox):
 out geom;"""
 
 
-def download(url, query):
+def download(urls, query):
     data = urllib.parse.urlencode({"data": query}).encode()
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": "haris-terrain-generator/1.0"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        return json.load(r)
+    error = None
+    for url in urls.split(","):
+        req = urllib.request.Request(url.strip(), data=data, headers={"User-Agent": "haris-terrain-generator/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                return json.load(r)
+        except Exception as e:  # busy or down: try the next server
+            print(f"  {url.strip()}: {e}")
+            error = e
+    raise SystemExit(f"No Overpass server answered ({error})")
 
 
 def coords_of(geom):
