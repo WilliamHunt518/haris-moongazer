@@ -1,9 +1,9 @@
 #!/bin/bash
 # Record the Moongazer site's "Sea, air and land" clips live, in the Moongazer look with a visible pointer:
-#   site/media/sal_itchen.mp4  River Itchen (road map): river, sea and town
-#   site/media/sal_cliffs.mp4  Beachy Head (satellite): cliffs and sea
-#   site/media/sal_lake.mp4    Windermere (satellite): lake and island
-# In each the operator turns on Roads and water, pans, draws two search areas and allocates them; the drones fly out
+#   site/media/sal_village.mp4 Lyndhurst (road map): a village, drones and trucks only
+#   site/media/sal_cliffs.mp4  Beachy Head (satellite): clifftop truck; the operator draws patrols for the boats
+#   site/media/sal_lake.mp4    Windermere (satellite): boats reach reports on the lake, a truck one in the village
+# In each the operator turns on Roads and water, pans, draws a search area over each report and allocates them; the drones fly out
 # (4x, labelled), the operator triages the first scans and the trucks and boats plan routes over the terrain (4x).
 # Each has a .webp poster. Recorded on the hosted demo through its gateway (its map has a key), one player seat for
 # about 6 minutes; HARIS_LIVE_URL points it at another gateway. Arguments name the clips (default: all three).
@@ -12,7 +12,7 @@ cd "$(dirname "$0")"
 export HARIS_URL=${HARIS_LIVE_URL:-https://haris-moongazer.fly.dev} HARIS_GATEWAY=1 HARIS_MAX_SPEED=${HARIS_MAX_SPEED:-4} HARIS_STUDY_LOOK=modern HARIS_REAL_TIME=1
 OUT=${HARIS_VIDEO_OUT:-$PWD/out}; export HARIS_STUDY_OUT=$OUT/studies
 M=../../site/media; mkdir -p $M
-CLIPS=("$@"); [ ${#CLIPS[@]} -eq 0 ] && CLIPS=(feature-sal-itchen feature-sal-cliffs feature-sal-lake)
+CLIPS=("$@"); [ ${#CLIPS[@]} -eq 0 ] && CLIPS=(feature-sal-village feature-sal-cliffs feature-sal-lake)
 for c in "${CLIPS[@]}"; do
   for try in 1 2; do node studies.js $c && break; echo "retry $c"; sleep 20; done || true
   f=$HARIS_STUDY_OUT/$c.mp4; [[ -f $f ]] || { echo "no $c"; continue; }

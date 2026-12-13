@@ -60,27 +60,27 @@
   },
   "agents": [
     {
-      "lat": 50.8724,
-      "lng": -1.5741
+      "lat": 50.872843,
+      "lng": -1.575713
     },
     {
-      "lat": 50.8724,
-      "lng": -1.5737
+      "lat": 50.873286,
+      "lng": -1.573813
     },
     {
-      "lat": 50.8724,
-      "lng": -1.5733000000000001
+      "lat": 50.872843,
+      "lng": -1.571898
     },
     {
-      "lat": 50.87193,
-      "lng": -1.5742,
+      "lat": 50.871517,
+      "lng": -1.574935,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
     },
     {
-      "lat": 50.87193,
-      "lng": -1.5734000000000001,
+      "lat": 50.871517,
+      "lng": -1.572677,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
@@ -89,28 +89,29 @@
   "hazards": [],
   "targets": [
     {
-      "lat": 50.8746,
-      "lng": -1.5792,
+      "lat": 50.874366,
+      "lng": -1.577582,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
       "real": true
     },
     {
-      "lat": 50.8697,
-      "lng": -1.579,
+      "lat": 50.870142,
+      "lng": -1.578049,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
       "real": true
     },
     {
-      "lat": 50.8738,
-      "lng": -1.5688,
+      "lat": 50.87358,
+      "lng": -1.56964,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
       "real": false
     }
-  ]
+  ],
+  "communicationRange": 2500
 }

@@ -283,44 +283,57 @@ async function featureProgrammerTasks(b){const s=await feature(b,'feature_progra
   await addWaypoints([[-220,-120],[180,-150],[-60,140]]);s.mark('first');await s.rec(7);
   await addWaypoints([[260,90],[-280,60]]);s.mark('second');await s.rec(8);return s;}
 
-// Sea, air and land: the operator shows the road and water map, pans to the area, draws two search areas over the
-// reported casualties and allocates them; the drones fly out (sped up, labelled), the operator triages the first scans,
-// and the trucks and boats plan their routes along the roads, the river or the sea. One clip per area.
-// The search areas are drawn by hand: each covers half of the reported casualties, split east and west.
-async function drawArea(s,pts){const px=[];for(const p of pts){const m=await mapPx(s,...p);if(m)px.push(m);}if(!px.length)return;
-  const B=px[0].box,pad=26;let l=Math.min(...px.map(p=>p.x))-pad,r=Math.max(...px.map(p=>p.x))+pad,t=Math.min(...px.map(p=>p.y))-pad,b=Math.max(...px.map(p=>p.y))+pad;
-  l=Math.max(l,B.l+12);r=Math.min(r,B.r-70);t=Math.max(t,B.t+12);b=Math.min(b,B.b-30);
-  if(r-l<90){const c=(l+r)/2;l=c-45;r=c+45;}if(b-t<90){const c=(t+b)/2;t=c-45;b=c+45;}
-  await s.dragMap(l,t,r,b,1.4);await s.rec(0.6);}
-async function featureSeaAirLand(b,file,{name,satellite=false,pan=[0,0]}){
+// Sea, air and land: short scenarios made for these clips (server/web/scenarios/SeaAirLand/Clips, Lyndhurst), where
+// every drone, truck and boat has a job. The operator shows the road and water map, pans, draws one search area over
+// each reported casualty and allocates them (one drone each); the drones fly out (sped up, labelled), the operator
+// triages every scan, and the trucks and boats drive or sail to them over the terrain. opts.patrols: routes the
+// operator then draws for the boats, which patrol them (UseCasePolicy) while they have no casualty to reach.
+async function drawArea(s,p,half=95){const m=await mapPx(s,...p);if(!m)return;const B=m.box;
+  const l=Math.max(m.x-half*1.25,B.l+12),r=Math.min(m.x+half*1.25,B.r-70),t=Math.max(m.y-half,B.t+12),b=Math.min(m.y+half,B.b-30);
+  await s.dragMap(r,b,l,t,1.3);await s.rec(0.5);}   // from the bottom-right corner, clear of the overlay panel
+async function drawPatrol(s,pts){const px=[];for(const p of pts)px.push(await mapPx(s,...p));
+  for(let i=0;i<px.length;i++){await s.glide(px[i].x,px[i].y,i?0.45:0.7);
+    if(i<px.length-1)await s.tap();else await s.tap(()=>s.page.mouse.dblclick(px[i].x,px[i].y));await s.rec(0.15);}
+  await s.rec(0.6);}
+async function featureSeaAirLand(b,file,{name,satellite=false,pan=[0,0],patrols=[],fp='#rev_med'}){
   const s=await feature(b,name,{satellite});await s.start(file,{simSpeed:1});
-  let st=await state();const tg=(st.targets||[]).map(ll);const hub=st.hubLocation?[st.hubLocation.latitude,st.hubLocation.longitude]:null;
-  await fitTo(s,hub?tg.concat([hub]):tg,{top:90,left:90,bottom:90,right:150});
+  let st=await state();const tg=(st.targets||[]).map(ll);
+  const all=tg.concat(st.agents.map(ll)).concat(patrols.flat());
+  await fitTo(s,all,{top:150,left:70,bottom:60,right:150});   // the top-left of the map holds the overlay panel
   // start a little off the area, so the operator's pan brings it into view
-  await s.page.evaluate(([dx,dy,GM])=>{const m=eval(GM);if(m)m.panBy(dx,dy);},[-pan[0],-pan[1],GM]);await sleep(3000);   // let the imagery load off camera
+  await s.page.evaluate(([dx,dy,GM])=>{const m=eval(GM);if(m)m.panBy(dx,dy);},[pan[0],pan[1],GM]);await sleep(3000);
   await s.rec(1.5);
+  // turn on Roads and water (some scenarios already have it on: then the operator turns it off and on again)
+  if(await s.page.isChecked('#terrain_overlay_toggle').catch(()=>false)){await s.clickOn('#terrain_overlay_toggle',0.9);await s.rec(0.8);}
   await s.clickOn('#terrain_overlay_toggle',0.9);await s.rec(1.2);s.mark('terrain');
   if(pan[0]||pan[1]){const m=await mapPx(s,...tg[0]);const B=m.box,cx=(B.l+B.r)/2,cy=(B.t+B.b)/2;
     await s.dragMap(cx-pan[0]/2,cy-pan[1]/2,cx+pan[0]/2,cy+pan[1]/2,1.3);await s.rec(0.8);}
   await s.clickOn('text=Task Edit',0.7).catch(()=>{});await s.clickOn('#add_region_task_mode',0.7);
-  // split along the longer side of the reported area, so the two search areas sit side by side without overlapping
-  const span=k=>Math.max(...tg.map(p=>p[k]))-Math.min(...tg.map(p=>p[k]));
-  const k=span(1)*Math.cos(tg[0][0]*Math.PI/180)>span(0)?1:0;
-  const sorted=tg.slice().sort((a,b)=>a[k]-b[k]);const half=Math.ceil(sorted.length/2);
-  await drawArea(s,sorted.slice(0,half));await drawArea(s,sorted.slice(half));s.mark('areas');
+  // each area as large as it can be without meeting the next one
+  const tpx=[];for(const p of tg)tpx.push(await mapPx(s,...p));let gap=1e9;
+  for(let i=0;i<tpx.length;i++)for(let j=i+1;j<tpx.length;j++)gap=Math.min(gap,Math.max(Math.abs(tpx[i].x-tpx[j].x)/1.25,Math.abs(tpx[i].y-tpx[j].y)));
+  const half=Math.max(40,Math.min(72,gap*0.45));
+for(const p of tg)await drawArea(s,p,half);s.mark('areas');
   await s.clickOn('#pan_mode',0.5).catch(()=>{});
   await s.clickOn('text=Run Auto Allocation',0.8);await s.rec(1.2);
-  await s.clickOn('text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(1.5);
-  s.setSpeed(4);await s.recUntil(async()=>(await nScans())>=2,150);s.setSpeed(1);await s.rec(0.8);
-  await s.clickOn('text=View Scans',0.8).catch(()=>{});await s.rec(0.8);
-  for(let i=0;i<2;i++){const id=await openScan(s,/\(low\)$/).catch(()=>null);if(!id)break;await s.rec(3.2);   // the scan image loads over the networkif(i===0)s.mark('triage');
+  await s.clickOn('text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(1.0);
+  if(patrols.length){await s.clickOn('text=Task Edit',0.7).catch(()=>{});await s.clickOn('#add_patrol_task_mode',0.7);for(const r of patrols)await drawPatrol(s,r);
+    await s.clickOn('#pan_mode',0.5).catch(()=>{});s.mark('patrols');await s.rec(2.0);}
+  s.setSpeed(4);let seen=0;
+  // triage each scan as it arrives; quiet stretches between them are sped up
+  for(let i=0;i<tg.length;i++){
+    if(!await s.recUntil(async()=>(await nScans())>=1,150))break;s.setSpeed(1);await s.rec(0.6);
+    await s.clickOn('text=View Scans',0.8).catch(()=>{});await s.rec(0.6);
+    const id=await openScan(s,/\(low\)$/).catch(()=>null);if(!id)break;await s.rec(2.6);if(!seen++)s.mark('triage');
     st=await state();const t=(st.targets||[]).find(x=>x.id===id);
-    await s.clickOn(t&&t.real===false?'#rev_low':(i?'#rev_med':'#rev_high'),0.7).catch(()=>{});await s.rec(1.0);}
-  await s.clickOn('text=Monitor',0.7).catch(()=>{});await s.rec(1.0);s.mark('routes');
-  s.setSpeed(4);await s.rec(32);s.setSpeed(1);await s.rec(1.0);return s;}
-const featureSalItchen=b=>featureSeaAirLand(b,'SeaAirLand/Itchen.json',{name:'feature_sal_itchen',pan:[160,0]});
-const featureSalCliffs=b=>featureSeaAirLand(b,'SeaAirLand/BeachyHead.json',{name:"feature_sal_cliffs",satellite:true,pan:[150,0]});
-const featureSalLake=b=>featureSeaAirLand(b,'SeaAirLand/Windermere.json',{name:'feature_sal_lake',satellite:true,pan:[-140,0]});
+    await s.clickOn(t&&t.real===false?fp:(i%2?'#rev_med':'#rev_high'),0.7).catch(()=>{});await s.rec(0.8);
+    await s.clickOn('text=Monitor',0.7).catch(()=>{});await s.rec(0.8);s.setSpeed(4);}
+  s.mark('routes');await s.rec(26);s.setSpeed(1);await s.rec(1.0);return s;}
+const featureSalVillage=b=>featureSeaAirLand(b,'SeaAirLand/Lyndhurst.json',{name:'feature_sal_village',pan:[160,0],fp:'#rev_false'});
+const featureSalCliffs=b=>featureSeaAirLand(b,'SeaAirLand/Clips/BeachyHead.json',{name:'feature_sal_cliffs',satellite:true,pan:[150,0],
+  patrols:[[[50.733907,0.240747],[50.734808,0.244126],[50.735836,0.247506]],
+           [[50.736122,0.249308],[50.736593,0.252688],[50.736979,0.256068]]]});
+const featureSalLake=b=>featureSeaAirLand(b,'SeaAirLand/Clips/Windermere.json',{name:'feature_sal_lake',satellite:true,pan:[-140,0]});
 
 // ---- registry ----------------------------------------------------------------------------------------------------
 const CLIPS={
@@ -339,7 +352,7 @@ const CLIPS={
   'paper-aamas-demo-human-vs-auto':aamasHumanVsAuto,
   'feature-scout-user':featureScoutUser,
   'feature-programmer-tasks':featureProgrammerTasks,
-  'feature-sal-itchen':featureSalItchen,
+  'feature-sal-village':featureSalVillage,
   'feature-sal-cliffs':featureSalCliffs,
   'feature-sal-lake':featureSalLake,
 };

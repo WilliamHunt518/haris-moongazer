@@ -53,6 +53,7 @@
         {"label": "River Itchen: river, sea and town", "file": "SeaAirLand/Itchen.json"},
         {"label": "Beachy Head: cliffs and sea", "file": "SeaAirLand/BeachyHead.json"},
         {"label": "Windermere: lake and island", "file": "SeaAirLand/Windermere.json"},
+        {"label": "Lyndhurst: village roads, no boats", "file": "SeaAirLand/Lyndhurst.json"},
         {"label": "Southampton Common: roads and tracks", "file": "SeaAirLand/Common.json"}
       ]
     },
