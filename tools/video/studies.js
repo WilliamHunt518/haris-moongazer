@@ -410,8 +410,9 @@ async function role(s,r){const pos=s._rp||(s._rp={op:[420,300],an:[1150,660]});i
   s.cx=pos[r][0];s.cy=pos[r][1];await s.cursor(s.cx,s.cy);}
 // A caption over one person's screen
 async function say(s,side,title,sub=''){await s.page.evaluate(([side,a,b])=>{window.__mgCaption(a,b);const c=document.getElementById('mgcap');
-  if(c){if(side==='op'){c.style.left='44px';c.style.right='auto';c.style.top='auto';c.style.bottom=(900-500)+'px';}
-    else{c.style.left='auto';c.style.right='42px';c.style.top='auto';c.style.bottom='24px';}c.style.maxWidth='520px';}window.__mgCapOpacity(1);},[side,title,sub]);}
+  // in the empty space beside each screen, not over it: below the operator's, above-right for the analyst's
+  if(c){c.style.right='auto';c.style.bottom='auto';c.style.maxWidth='600px';
+    if(side==='op'){c.style.left='40px';c.style.top='600px';}else{c.style.left='910px';c.style.top='150px';}}window.__mgCapOpacity(1);},[side,title,sub]);}
 async function unsay(s){await s.page.evaluate(()=>window.__mgCapOpacity(0)).catch(()=>{});}
 async function featureRoles(b){
   const s=await scene(b,'feature_roles',{width:1600,height:900},{look:'modern',cursor:true});
@@ -420,7 +421,9 @@ async function featureRoles(b){
   await s.ctx.addInitScript({content:`window.addEventListener('load',()=>{const S=window.App&&App.Models&&App.Models.State;if(!S)return;
     const parse=S.prototype.parse,push=S.prototype.pushMode;
     S.prototype.parse=function(r){if(this._ownTab&&r)delete r.editMode;return parse.call(this,r);};
-    S.prototype.pushMode=function(m){this._ownTab=true;return push.call(this,m);};});`});
+    S.prototype.pushMode=function(m){this._ownTab=true;return push.call(this,m);};});
+    // no "A target has been found" pop-ups over the screens
+    window.addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent='.spop-container,.spop{display:none!important}';document.head.appendChild(st);});`});
   await s.start('ResolutionStudy_SimpleHigh.json',{simSpeed:1,startButton:false});
   const f=await rolesHost(s,s.page.url());
   const st0=await state();const pts=st0.targets.map(ll);
@@ -437,13 +440,18 @@ async function featureRoles(b){
   await role(s,'an');await fClick(s,f.an,'text=View Scans',0.9);await s.rec(0.6);await role(s,'op');
   await say(s,'op','The operator plans the search','Draws search areas and lets the planner assign the drones');
   await fClick(s,f.op,'text=Task Edit',0.7).catch(()=>{});await fClick(s,f.op,'#add_region_task_mode',0.7);
-  // one area over each of four reported spots, spread out (greedy farthest-first from the targets)
-  const pick=[pts[0]];while(pick.length<4&&pick.length<pts.length){let best=null,bd=-1;
+  // one area over each of five reported spots (one per drone), spread out (greedy farthest-first from the targets)
+  const pick=[pts[0]];while(pick.length<5&&pick.length<pts.length){let best=null,bd=-1;
     for(const p of pts){const d=Math.min(...pick.map(q=>(q[0]-p[0])**2+((q[1]-p[1])*0.63)**2));if(d>bd){bd=d;best=p;}}pick.push(best);}
   s._areas=pick;
   for(const p of pick){const m=await fMapPx(s,f.op,'op',...p);if(!m)continue;const h=34;
     await s.dragMap(m.x+h*1.3,m.y+h,m.x-h*1.3,m.y-h,1.0);await s.rec(0.3);if(!s.marks.area1)s.mark('area1');}
   s.mark('areas');await fClick(s,f.op,'#pan_mode',0.5).catch(()=>{});
+  // any area the drag did not make (a marker in the way) is added directly, so every drone has one
+  {const st=await state();const regs=(st.tasks||[]).filter(t=>t.points||t.corners||/region/i.test(String(t.type||'')));
+   console.log('roles: areas drawn',(st.tasks||[]).length,'of',pick.length);
+   const near=p=>(st.tasks||[]).some(t=>{const c=t.coordinate||{};return Math.abs((c.latitude||0)-p[0])<0.0012&&Math.abs((c.longitude||0)-p[1])<0.0018;});
+   for(const p of pick)if(!near(p))await post('/tasks/region',{corners:box(p[0],p[1],0.0007,0.0011)});}
   await fClick(s,f.op,'text=Run Auto Allocation',0.8);await s.rec(1.0);
   await fClick(s,f.op,'text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(1.2);await unsay(s);
   // the analyst opens the scans tab and waits
