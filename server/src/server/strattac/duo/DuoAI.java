@@ -22,6 +22,16 @@ import java.util.Set;
  * Their delays are drawn from a generator seeded by the game, so an AI-with-AI game replays exactly.
  */
 public final class DuoAI {
+    /** Play-style settings (defaults = the standard partner). Used by feasibility sweeps and style fitting. */
+    public static final class Style {
+        public boolean parallel = false;      // strategic: send enough of each type for every task at once
+        public int extraSpares = 0;           // strategic: extra spares on top of the standard rule
+        public boolean spareOnSmall = false;  // strategic: also send a spare on A-C missions
+        public int keepSpares = 1;            // tactical: idle drones of an unneeded type kept per type
+        public boolean honourAsks = true;     // tactical: give all spares back when strategic asks
+        @Override public String toString() { return "parallel=" + parallel + " extra=" + extraSpares + " smallSpare=" + spareOnSmall + " keep=" + keepSpares + " honour=" + honourAsks; }
+    }
+
     private DuoAI() {}
 
     /** Shared timing: every decision waits a human-like delay before it is carried out. */
@@ -97,6 +107,7 @@ public final class DuoAI {
         /** Delays are this many times the data-collection values (Will, 8 Dec: a little slower, so players can follow). */
         public static final double PACE = 1.3;
         private double askedHomeAt = -1e9;
+        public Style style = new Style();
 
         public Strategic(long seed) { this(seed, PACE); }
         public Strategic(long seed, double pace) { super(seed ^ 0x57a7, pace); }
@@ -194,7 +205,8 @@ public final class DuoAI {
         /** Per type, the most any single task needs (chaining covers the rest), plus one spare of the type the hub can best afford. */
         Map<String, Integer> team(DuoEngine e, Mission m) {
             Map<String, Integer> want = DuoRules.zero();
-            for (Task t : m.tasks) for (Map.Entry<String, Integer> n : t.need.entrySet()) want.merge(n.getKey(), n.getValue(), Math::max);
+            for (Task t : m.tasks) for (Map.Entry<String, Integer> n : t.need.entrySet())
+                if (style.parallel) want.merge(n.getKey(), n.getValue(), Integer::sum); else want.merge(n.getKey(), n.getValue(), Math::max);
             Map<String, Integer> hub = hub(e);
             for (String type : m.types) if (hub.get(type) < 1) return null;   // wait until every type it uses is home
             Map<String, Integer> team = DuoRules.zero();
@@ -206,7 +218,12 @@ public final class DuoAI {
                 int left = hub.get(type) - team.get(type);
                 if (left > best) { best = left; spare = type; }
             }
-            if (spare != null && "ABC".indexOf(m.size) < 0) team.merge(spare, 1, Integer::sum);
+            if (spare != null && ("ABC".indexOf(m.size) < 0 || style.spareOnSmall)) team.merge(spare, 1, Integer::sum);
+            for (int i = 0; i < style.extraSpares; i++) {
+                String t2 = null; int b2 = 0;
+                for (String type : m.types) { int left = hub.get(type) - team.get(type); if (left > b2) { b2 = left; t2 = type; } }
+                if (t2 != null) team.merge(t2, 1, Integer::sum);
+            }
             return team;
         }
 
@@ -231,6 +248,7 @@ public final class DuoAI {
     /** Chains each mission's drones greedily, re-plans when something changes, asks for missing types, releases spare drones. */
     public static class Tactical extends Base {
         private final Map<String, String> planned = new HashMap<>();
+        public Style style = new Style();
 
         public static final double PACE = 1.7;
 
@@ -248,7 +266,7 @@ public final class DuoAI {
                 if (sig.equals(planned.get(m.id))) continue;
                 // About a second per drone to work out a plan, at most five
                 if (!ready("plan:" + m.id + ":" + sig, now, Math.min(5, 0.6 * team.size()), Math.min(6, 1.2 * team.size()))) continue;
-                Plan p = plan(e, m, team, now, askedHome(e, now));
+                Plan p = plan(e, m, team, now, style.honourAsks && askedHome(e, now), style.keepSpares);
                 send(e, role, "type", "DUO_PLAN", "missionId", m.id, "chains", p.chains);
                 planned.put(m.id, sig);
                 for (Map.Entry<String, Integer> s : p.shortfall.entrySet()) {
@@ -357,7 +375,9 @@ public final class DuoAI {
         public static Plan plan(DuoEngine e, Mission m, List<Drone> team, double now) { return plan(e, m, team, now, false); }
 
         /** As above; {@code giveBack}: the strategic player asked for drones home, so no spare is kept. */
-        public static Plan plan(DuoEngine e, Mission m, List<Drone> team, double now, boolean giveBack) {
+        public static Plan plan(DuoEngine e, Mission m, List<Drone> team, double now, boolean giveBack) { return plan(e, m, team, now, giveBack, 1); }
+
+        public static Plan plan(DuoEngine e, Mission m, List<Drone> team, double now, boolean giveBack, int keepSpares) {
             DuoRules rules = e.rules;
             Plan p = new Plan();
             Map<String, Double> ready = new HashMap<>();
@@ -423,7 +443,7 @@ public final class DuoAI {
                 idle.sort(Comparator.comparing(d -> d.id));
                 boolean busyOfType = false;
                 for (Drone d : team) if (d.type.equals(en.getKey()) && !idle.contains(d)) busyOfType = true;
-                int keep = giveBack || busyOfType ? 0 : 1;
+                int keep = giveBack || busyOfType ? 0 : keepSpares;
                 for (int i = keep; i < idle.size(); i++) { p.spare.add(idle.get(i).id); p.chains.remove(idle.get(i).id); }
             }
             return p;
