@@ -4,6 +4,8 @@ import server.Simulator;
 import server.controller.TaskController;
 import server.model.Coordinate;
 import server.model.Sensor;
+import server.model.terrain.Movement;
+import server.model.terrain.TerrainMap;
 import server.model.task.GroundTask;
 
 import java.util.ArrayList;
@@ -24,11 +26,14 @@ public class AgentProgrammed extends Agent {
     protected transient Sensor sensor;
     protected transient TaskController taskController;
     protected transient ProgrammerHandler programmerHandler;
+    // Where the agent started; boats go back here rather than to the hub, which is on land
+    private final transient Coordinate spawn;
 
     public AgentProgrammed(String id, Coordinate position, Sensor sensor, String policyType) {
         super(id, position, true);
         this.programmerHandler = new ProgrammerHandler(this, policyType);
         this.sensor = sensor;
+        this.spawn = position.clone();
         type = "programmed";
         speed = 4.0;
         heading = 90.0;
@@ -40,6 +45,7 @@ public class AgentProgrammed extends Agent {
         this.random = random;
         this.sensor = sensor;
         this.taskController = taskController;
+        this.spawn = position.clone();
         this.programmerHandler = new ProgrammerHandler(this, policyType);
         type = "programmed";
         speed = 4.0;
@@ -123,7 +129,7 @@ public class AgentProgrammed extends Agent {
                 if(!isStopped() && this.adjustHeadingTowardsGoal()) {
                     // From ms/s, but instead of dividing by 1 second, it's by one game step (fraction of a second)
                     // We also check if we are closer than 1 move step; in which case
-                    double distToMove = Math.min(speed * Simulator.instance.getStepScale(), getCoordinate().getDistance(getCurrentDestination()));
+                    double distToMove = Math.min(currentSpeed() * Simulator.instance.getStepScale(), getCoordinate().getDistance(getCurrentDestination()));
                     this.moveAlongHeading(distToMove);
                     //this.moveAlongHeading(1);
                 }
@@ -164,11 +170,46 @@ public class AgentProgrammed extends Agent {
             if(!isStopped() && this.adjustHeadingTowardsGoal()) {
                 // From ms/s, but instead of dividing by 1 second, it's by one game step (fraction of a second)
                 // We also check if we are closer than 1 move step; in which case
-                double distToMove = Math.min(speed * Simulator.instance.getStepScale(), getCoordinate().getDistance(getCurrentDestination()));
+                double distToMove = Math.min(currentSpeed() * Simulator.instance.getStepScale(), getCoordinate().getDistance(getCurrentDestination()));
                 this.moveAlongHeading(distToMove);
                 //this.moveAlongHeading(1);
             }
         }
+    }
+
+    /** The terrain this agent follows, or null if it flies or the scenario has none. */
+    public TerrainMap getTerrain() {
+        if (movement == Movement.AIR || Simulator.instance == null) return null;
+        return Simulator.instance.getTerrain();
+    }
+
+    /** Speed here: the scenario's terrain speed for ground vehicles and boats, otherwise the agent's own speed. */
+    public double currentSpeed() {
+        TerrainMap t = getTerrain();
+        return t == null ? speed : t.travelSpeed(getCoordinate(), movement);
+    }
+
+    public Coordinate getSpawn() {
+        return spawn;
+    }
+
+    /**
+     * The route to goal: over the terrain for ground vehicles and boats, straight otherwise.
+     * @return the waypoints after the current position, or null if a boat or truck cannot get there
+     */
+    public List<Coordinate> planRouteTo(Coordinate goal) {
+        TerrainMap t = getTerrain();
+        if (t == null) return Collections.singletonList(goal);
+        TerrainMap.Plan plan = t.plan(getCoordinate(), goal, movement);
+        return plan == null ? null : new ArrayList<>(plan.route());
+    }
+
+    /** Seconds to reach goal (straight-line at the agent's speed without terrain), or infinity if it can't. */
+    public double travelTimeTo(Coordinate goal) {
+        TerrainMap t = getTerrain();
+        if (t == null) return getCoordinate().getDistance(goal) / Math.max(speed, 1e-6);
+        TerrainMap.Plan plan = t.plan(getCoordinate(), goal, movement);
+        return plan == null ? Double.POSITIVE_INFINITY : plan.seconds();
     }
 
     @Override

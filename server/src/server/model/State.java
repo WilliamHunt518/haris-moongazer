@@ -56,6 +56,9 @@ public class State {
     private String nextFileName = "";
     private boolean deepAllowed = false;
     private boolean showReviewPanel = false;
+    // Scenario terrain (roads, tracks, water) for the map layer; null when the scenario has none
+    private String terrainFile;
+    private String terrainAttribution;
 
     private String prov_doc;
 
@@ -183,6 +186,8 @@ public class State {
         complexFlocking = false;
         motionScale = 1;
         showReviewPanel = false;
+        terrainFile = null;
+        terrainAttribution = null;
         workloadLevel = 3;
 
         agents.clear();
@@ -937,6 +942,15 @@ public class State {
 
     public void resetLogger(FileHandler fileHandler) {
         LOGGER.addHandler(fileHandler);
+    }
+
+    public void setTerrain(String file, String attribution) {
+        this.terrainFile = file;
+        this.terrainAttribution = attribution;
+    }
+
+    public String getTerrainFile() {
+        return terrainFile;
     }
 
     public void setShowReviewPanel(Boolean reviewPanel) {

@@ -6,6 +6,8 @@ import server.model.agents.*;
 import server.model.target.AdjustableTarget;
 import server.model.target.Target;
 import server.model.task.Task;
+import server.model.terrain.Movement;
+import server.model.terrain.TerrainMap;
 import tool.GsonUtils;
 
 import java.io.File;
@@ -50,6 +52,8 @@ public class Simulator {
     private final Allocator allocator;
     //private final Modeller modeller;
     private final ModelCaller modelCaller;
+    // Roads, tracks and water for ground vehicles and boats (scenario "terrain"); null if the scenario has none
+    private volatile TerrainMap terrain;
 
     private final ImageController imageController;
     private final ScoutingController scoutingController;
@@ -651,6 +655,7 @@ public class Simulator {
             this.mainLoopThread.interrupt();
          }
         state.reset();
+        terrain = null;
         agentController.resetAgentNumbers();
         hazardController.resetHazardNumbers();
         targetController.resetTargetNumbers();
@@ -759,6 +764,18 @@ public class Simulator {
 
             this.state.setGameId(GsonUtils.getValue(obj, "gameId"));
             this.state.setLastScoutResult(null);
+
+            // Terrain for ground vehicles and boats: must be read before agents are created
+            this.terrain = null;
+            Object terrainJson = GsonUtils.getValue(obj, "terrain");
+            if (terrainJson != null) {
+                try {
+                    this.terrain = TerrainMap.load(webRef, terrainJson);
+                    state.setTerrain(terrain.getFile(), terrain.getAttribution());
+                } catch (Exception e) {
+                    LOGGER.warning("Could not load the scenario's terrain (" + e.getMessage() + "); ground vehicles will drive straight");
+                }
+            }
 
             // PFM delivery missions: must be read before agents are created (legacy physics sets their speed)
             Object verificationJson = GsonUtils.getValue(obj, "verificationParameters");
@@ -1037,7 +1054,8 @@ public class Simulator {
                         if (GsonUtils.hasKey(agentJSon, "policy")) {
                             policy = GsonUtils.getValue(agentJSon, "policy");
                         }
-                        agent = agentController.addProgrammedAgent(lat, lng, 0, random, taskController, policy);
+                        String prefix = Movement.parse(GsonUtils.getValue(agentJSon, "movement")) == Movement.WATER ? "BOAT-" : "UGV-";
+                        agent = agentController.addProgrammedAgent(lat, lng, 0, random, taskController, policy, prefix);
                         containsProgrammed = true;
                     } else if (this.state.isCommunicationConstrained()) {
                         // This means the agent is a non-programmed one, but there is communication required for the network
@@ -1054,6 +1072,7 @@ public class Simulator {
                     if (GsonUtils.hasKey(agentJSon, "mkr")) {
                         agent.setMarker(GsonUtils.getValue(agentJSon, "mkr"));
                     }
+                    agent.setMovement(Movement.parse(GsonUtils.getValue(agentJSon, "movement")));
                 }
             }
 
@@ -1240,6 +1259,11 @@ public class Simulator {
 
     public synchronized String getStateAsString() {
         return state.toString();
+    }
+
+    /** The scenario's terrain, or null if it has none. */
+    public TerrainMap getTerrain() {
+        return terrain;
     }
 
     public synchronized State getState() {

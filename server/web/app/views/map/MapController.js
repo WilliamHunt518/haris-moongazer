@@ -365,6 +365,7 @@ var MapController = {
         if (this.state.isInProgress()) {
             this.updateAllocationRendering();
         }
+        MapTerrainController.drawRoutes();
         if (MapController.predictionLength > 0) {
             this.drawPredictedPath(MapController.predictionLength);
             this.drawPredictedGhostPath(MapController.predictionLength);
@@ -475,6 +476,7 @@ var MapController = {
             ['scans', ['scan_button_group']],
             ['explored', ['explored_wrapper_div'], "explored_overlay_toggle"],
             ['hazard', ['hazard_wrapper_div'], "hazard_overlay_toggle"],
+            ['terrain', ['terrain_wrapper_div'], "terrain_overlay_toggle"],
             ['predictions', ['prediction_wrapper_div']],
             ['uncertainties', ['uncertainties_wrapper_div'], "uncertainties_toggle"],
             ['ranges', ['ranges_wrapper_div'], "ranges_toggle"],

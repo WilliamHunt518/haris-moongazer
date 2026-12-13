@@ -48,6 +48,7 @@ App.Views.Map = Backbone.View.extend({
         HeatmapUI.bind(this);
         MapTaskController.bind(this);
         MapHazardController.bind(this);
+        MapTerrainController.bind(this);
         MapTargetController.bind(this);
         MapImageController.bind(this);
 
@@ -137,6 +138,7 @@ App.Views.Map = Backbone.View.extend({
             TargetShallowScan: $.loadIcon("icons/rectangle_green.png", "icons/man.shadow.png", 30, 30),
             TargetDismissed: $.loadIcon("icons/truck.png", "icons/man.shadow.png", 30, 30),
             TruckMarker: $.loadIcon("icons/truck.png", "icons/man.shadow.png", 30, 30),
+            BoatMarker: $.loadIcon("icons/modern/boat.png", "icons/plane.shadow.png", 30, 30),
             TargetFound: $.loadIcon("icons/used/man.png", "icons/man.shadow.png", 30, 30),
 
 
@@ -166,6 +168,8 @@ App.Views.Map = Backbone.View.extend({
                 UAVFixedWingSelected: modern("fixedwing_selected"),
                 TruckMarker: modern("ugv"),
                 TruckMarkerSelected: modern("ugv_selected"),
+                BoatMarker: modern("boat"),
+                BoatMarkerSelected: modern("boat_selected"),
                 UGV: modern("ugv"),
                 UGVSelected: modern("ugv_selected"),
                 FLAG: modern("hub")
@@ -184,6 +188,7 @@ App.Views.Map = Backbone.View.extend({
         MapAgentHeatmapController.bindEvents();
         MapTaskController.bindEvents();
         MapHazardController.bindEvents();
+        MapTerrainController.bindEvents();
         MapTargetController.bindEvents();
         MapImageController.bindEvents();
 

@@ -183,7 +183,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <div>
       <p class="eyebrow acronym"><b>H</b>uman <b>A</b>nd <b>R</b>obot <b>I</b>nteractive <b>S</b>warm simulator</p>
       <h1>A drone swarm simulator with humans at the core</h1>
-      <p class="lede">HARIS is an open simulator in which one or multiple operators task a team of simulated UAVs and ground vehicles over a live map. The entire interface is customisable, flexible and reconfigurable at run time. Read on to see how interaction and autonomy have been tested in HARIS.</p>
+      <p class="lede">HARIS is an open simulator in which one or multiple operators task a team of simulated UAVs, ground vehicles and boats over a live map. The entire interface is customisable, flexible and reconfigurable at run time. Read on to see how interaction and autonomy have been tested in HARIS.</p>
       <div class="cta">
         <a class="btn primary" href="https://haris-moongazer.fly.dev/">Play it yourself</a>
         <a class="btn" href="app/">Watch an example</a>
@@ -324,6 +324,26 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
           <button aria-pressed="false" data-src="media/heat_study.mp4">Original study</button>
         </div>
         <figure class="stage"><video id="heat" src="media/heat_lens.mp4" poster="media/heat_lens.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Drone teams drawn as coloured clusters flying to mission zones, with an allocation board listing which team covers which mission"></video></figure>
+      </div>
+    </article>
+
+    <article class="feature flip" id="seaairland">
+      <div class="text">
+        <span class="tag">Sea, air and land</span>
+        <h3>Drones, rescue trucks and boats on real terrain</h3>
+        <p>Given some prep time, a script builds a road, track and water map of any area from OpenStreetMap, which can be checked and edited before use. Ground vehicles then drive fast on roads, slower on tracks and crawl over open ground; boats keep to rivers, lakes and the sea; drones fly straight.</p>
+        <p class="used"><b>New in Moongazer.</b> Four ready-made areas: the River Itchen, the cliffs at Beachy Head, Windermere, and Southampton Common.</p>
+        <a class="paper" href="https://haris-moongazer.fly.dev/play?scenario=SeaAirLand/Itchen.json">Play it</a>
+      </div>
+      <div class="media">
+        <div class="seg" role="group" aria-label="Area" data-switch="sal">
+          <button aria-pressed="true" data-src="media/sal_itchen.webp">River and sea</button>
+          <button aria-pressed="false" data-src="media/sal_cliffs.webp">Cliffs</button>
+          <button aria-pressed="false" data-src="media/sal_cliffs_sat.webp">Cliffs (satellite)</button>
+          <button aria-pressed="false" data-src="media/sal_lake.webp">Lake</button>
+          <button aria-pressed="false" data-src="media/sal_roads.webp">Roads and tracks</button>
+        </div>
+        <figure class="stage"><img id="sal" src="media/sal_itchen.webp" width="1280" height="720" loading="lazy" alt="Rescue trucks follow roads (purple routes) and rescue boats cross the river (pink routes) while drones search, on the River Itchen in Southampton"></figure>
       </div>
     </article>
   </div>

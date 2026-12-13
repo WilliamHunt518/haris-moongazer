@@ -30,6 +30,10 @@ The three study conditions differ only in their prediction settings. Live estima
 
 *Human triage directing ground vehicles.* Drones scan the area and their images arrive for review. The operator triages each find as high, medium or low priority, and a team of programmed ground vehicles then serves the triaged targets in priority order with no further input. File: `usecase.json`. From: Soorati, Naiseh, Hunt et al., 2024.
 
+### Sea, air and land
+
+*Drones, rescue trucks and rescue boats on real terrain.* The triage use case with ground and water assets. Trucks drive fast on roads, slower on tracks and paths, and crawl over open ground; boats keep to rivers, lakes and the sea; drones fly straight. Each area's roads, tracks, buildings, cliffs and water come from an OpenStreetMap file made before the mission ([how](terrain.md)). Tick "Roads and water" to see it and the vehicles' planned routes. Files: `SeaAirLand/Itchen.json` (river, estuary and town), `SeaAirLand/BeachyHead.json` (chalk cliffs and sea), `SeaAirLand/Windermere.json` (lake with an island), `SeaAirLand/Common.json` (the original use case, with roads). New in Moongazer.
+
 ### Progressive-resolution scouting
 
 *Human-swarm teaming against the clock.* Five drones fly to twelve reported casualties. Click a target's marker and its image opens in a popup on the map, sharpening live as a drone closes in. Choose Casualty or No Casualty as soon as you are sure and that drone moves on to the next one; leave it and the drone classifies it on arrival, correctly 80% of the time. Free drones are re-allocated continuously and double up once every target is taken. You have 90 seconds, scored on correct finds per minute times accuracy. File: `ScoutingDemo.json` ([settings](scenarios.md#progressive-resolution-scouting)). From: Hunt et al., AAMAS 2023 (best demo).

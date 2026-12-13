@@ -1,0 +1,60 @@
+name: Generate terrain
+
+# Prep-time step: bakes OpenStreetMap roads, tracks, buildings and water for a scenario into server/web/terrain/,
+# using tools/terrain/make_terrain.py, and commits the file back to the branch it ran on. Check the result before use
+# (see docs/terrain.md).
+#   - From the Actions tab: give a scenario path; it (re)generates that scenario's terrain file.
+#   - On push: generates a file for each scenario listed in tools/terrain/scenarios.txt that has none yet, so hand
+#     edits to existing files are never overwritten.
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Scenario file, e.g. server/web/scenarios/SeaAirLand/Common.json
+        type: string
+        required: true
+      margin:
+        description: Metres around the scenario's points
+        type: string
+        default: '400'
+  push:
+    branches-ignore: [master, gh-pages]
+    paths: [tools/terrain/scenarios.txt]
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          MARGIN: ${{ inputs.margin }}
+        run: |
+          set -e
+          run() {
+            for attempt in 1 2 3; do
+              python3 tools/terrain/make_terrain.py "$@" && return 0
+              echo "Overpass failed (attempt $attempt), retrying in 60 s"; sleep 60
+            done
+            return 1
+          }
+          if [ -n "$SCENARIO" ]; then
+            run "$SCENARIO" --margin "${MARGIN:-400}"
+          else
+            grep -vE '^\s*(#|$)' tools/terrain/scenarios.txt | while read -r scen margin; do
+              out="server/web/terrain/$(basename "${scen%.json}").geojson"
+              if [ -f "$out" ]; then echo "$out exists, skipping"; continue; fi
+              run "$scen" --margin "${margin:-400}"
+            done
+          fi
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898315+github-actions[bot]@users.noreply.github.com"
+          git add server/web/terrain
+          git commit -m "Generate terrain from OpenStreetMap" && { git pull --rebase origin "$GITHUB_REF_NAME" && git push; } || echo "nothing to commit"
