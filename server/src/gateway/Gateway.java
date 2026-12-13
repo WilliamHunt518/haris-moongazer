@@ -52,7 +52,6 @@ import java.util.zip.GZIPOutputStream;
 public class Gateway {
     static final String COOKIE = "haris_slot";
     static final String DUO_COOKIE = "haris_duo";
-    private static final String BODY_ATTR = "mg.body";
     /** What a Relay Rescue visitor may call on the shared simulator (pages and static files aside). */
     static final Set<String> DUO_PATHS = Set.of("/strattac/config", "/strattac/room", "/strattac/match",
             "/strattac/state", "/strattac/action", "/mode/in-progress", "/mode/page");
@@ -393,7 +392,9 @@ public class Gateway {
                     }
                     if (slot != null)
                         clearDuo(ex);
-                    ex.setAttribute(BODY_ATTR, body);   // already read: proxy() passes it on
+                    // Already read: put it back for proxy(). Not ex.setAttribute(), whose attributes belong to the
+                    // whole context and so leaked this body into every later request (all POSTs lost their data).
+                    ex.setStreams(new java.io.ByteArrayInputStream(body), null);
                 }
                 if (hasDuoCookie(ex)) {
                     if (duoRoute(path, page, duoPage)) {
@@ -532,7 +533,7 @@ public class Gateway {
     private void proxyTo(HttpExchange ex, int simPort, SlotPool.Slot slot, boolean duo) throws IOException, InterruptedException {
         URI uri = portUri(simPort, ex.getRequestURI().getRawPath()
                 + (ex.getRequestURI().getRawQuery() == null ? "" : "?" + ex.getRequestURI().getRawQuery()));
-        byte[] body = ex.getAttribute(BODY_ATTR) instanceof byte[] b ? b : ex.getRequestBody().readAllBytes();
+        byte[] body = ex.getRequestBody().readAllBytes();
         if (slot != null && ex.getRequestURI().getPath().equals("/mode/scenario")) {
             String s = queryParam(new String(body, StandardCharsets.UTF_8), "file-name");
             if (s != null)
