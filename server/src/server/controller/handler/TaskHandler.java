@@ -123,6 +123,13 @@ public class TaskHandler extends RestHandler {
             Double lng = Double.parseDouble(pathSplit[i + 1]);
             corners.add(new Coordinate(lat, lng));
         }
+        // A click with the region tool (no drag) gives four equal corners: an area with no size makes NaN coordinates,
+        // which then break every state update for this simulator
+        if (corners.size() < 4 || Math.abs(corners.get(0).getLatitude() - corners.get(2).getLatitude()) < 1e-7
+                || Math.abs(corners.get(0).getLongitude() - corners.get(2).getLongitude()) < 1e-7) {
+            resp.send(400, "The region has no area.");
+            return;
+        }
         Task task = simulator.getTaskController().createRegionTask(corners.get(0), corners.get(1), corners.get(2), corners.get(3));
         resp.getHeaders().add("Content-type", "text");
         resp.send(201, task.getId());

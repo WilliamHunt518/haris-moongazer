@@ -68,6 +68,16 @@ nav a:hover{color:var(--ink)}
 .console canvas{display:block;width:100%;height:100%;cursor:crosshair}
 .hud{position:absolute;left:10px;top:10px;font:500 12px/1.4 var(--mono);background:var(--surface);border:1px solid var(--line);padding:4px 8px;border-radius:4px;font-variant-numeric:tabular-nums}
 .hint{position:absolute;right:10px;bottom:10px;font:12px/1.3 var(--body);color:var(--muted);background:var(--surface);border:1px solid var(--line);padding:4px 8px;border-radius:4px}
+/* page-top backdrop: three recordings of the vehicles at work, blended side by side under a paper wash */
+.hero{position:relative;isolation:isolate;overflow:hidden;border-bottom:1px solid var(--line)}
+.hero-bg{position:absolute;inset:0;z-index:-1}
+.hero-bg video{position:absolute;top:0;height:100%;object-fit:cover;object-position:70% 70%}
+.hero-bg .b1{left:0;width:40%;-webkit-mask-image:linear-gradient(90deg,#000 70%,transparent);mask-image:linear-gradient(90deg,#000 70%,transparent)}
+.hero-bg .b2{left:30%;width:40%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent);mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent)}
+.hero-bg .b3{left:60%;width:40%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 30%);mask-image:linear-gradient(90deg,transparent,#000 30%)}
+.hero-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.88) 42%,rgba(255,255,255,.5) 58%,rgba(255,255,255,.25) 100%)}
+@media (max-width:860px){.hero-bg{position:relative;inset:auto;z-index:0;aspect-ratio:12/5}.hero-bg::after{display:none}}
+@media (prefers-reduced-motion:reduce){.hero-bg video{display:none}}
 @media (max-width:860px){.hero .wrap{grid-template-columns:1fr;gap:32px;padding-block:40px 24px}}
 
 .facts{border-block:1px solid var(--line)}
@@ -180,6 +190,11 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 
 <main id="top">
 <section class="hero">
+  <div class="hero-bg" aria-hidden="true">
+    <video class="b1" src="media/hero_village.mp4" poster="media/hero_village.jpg" muted loop playsinline autoplay preload="metadata" tabindex="-1"></video>
+    <video class="b2" src="media/hero_lake.mp4" poster="media/hero_lake.jpg" muted loop playsinline autoplay preload="metadata" tabindex="-1"></video>
+    <video class="b3" src="media/hero_cliffs.mp4" poster="media/hero_cliffs.jpg" muted loop playsinline autoplay preload="metadata" tabindex="-1"></video>
+  </div>
   <div class="wrap">
     <div>
       <p class="eyebrow acronym"><b>H</b>uman <b>A</b>nd <b>R</b>obot <b>I</b>nteractive <b>S</b>warm simulator</p>
@@ -207,7 +222,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 
 <div class="wrap shot">
   <figure>
-    <video src="media/overview.mp4" poster="media/overview.webp" width="1600" height="900" muted loop playsinline autoplay aria-label="HARIS operator view in recorded runs of several features"></video>
+    <video src="media/overview.mp4" poster="media/overview.webp" width="1600" height="900" muted loop playsinline autoplay aria-label="HARIS operator view in recorded runs of several features, including trucks and boats at work on real terrain"></video>
     <figcaption>The operator view, in recorded runs of several features. <a href="media/tour.mp4">Watch the 1½-minute feature tour</a></figcaption>
   </figure>
 </div>
@@ -237,7 +252,20 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature flip" id="lenses">
+    <article class="feature flip" id="seaairland">
+      <div class="text">
+        <span class="tag">Sea, air and land</span>
+        <h3>Drones, rescue trucks and boats on real terrain</h3>
+        <p>Given some prep time, a script builds a road, track and water map of any area from OpenStreetMap, which can be checked and edited before use. Ground vehicles then drive fast on roads, slower on tracks and crawl over open ground; boats keep to rivers, lakes and the sea; drones fly straight.</p>
+        <p class="used"><b>New in Moongazer.</b> Five ready-made areas: the River Itchen, the cliffs at Beachy Head, Windermere, the village of Lyndhurst, and Southampton Common.</p>
+        <a class="paper" href="https://haris-moongazer.fly.dev/play?scenario=SeaAirLand/Itchen.json">Play it</a>
+      </div>
+      <div class="media">
+        <figure class="stage"><video id="sal" src="media/sal_reel.mp4" poster="media/sal_reel.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Three areas in turn: in Lyndhurst the operator pans and draws a search area and trucks drive the village roads; at Beachy Head the operator draws patrols along the cliff edge for the boats; on Windermere boats sail to reports on the water"></video></figure>
+      </div>
+    </article>
+
+    <article class="feature" id="lenses">
       <div class="text">
         <span class="tag">Operator lenses</span>
         <h3>Show the operator only the information they need, when they need it</h3>
@@ -257,7 +285,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature" id="triage">
+    <article class="feature flip" id="triage">
       <div class="text">
         <span class="tag">Scan review and triage</span>
         <h3>Different subswarms with separate roles, all tasked by the human</h3>
@@ -269,20 +297,19 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature flip" id="scouting">
+    <article class="feature" id="roles">
       <div class="text">
-        <span class="tag">Progressive-resolution scouting</span>
-        <h3>Decide early on a blurry image, or wait for a sharp one</h3>
-        <p>A scout's image sharpens as it gets closer to a possible casualty. Deciding early frees the drone sooner, so the operator trades certainty for speed.</p>
-        <p class="award-line">Best demo, AAMAS 2023</p>
-        <a class="paper" href="https://williamhunt518.github.io/papers/paper-aamas-demo/">Read the paper</a>
+        <span class="tag">Multiple roles</span>
+        <h3>An operator and an analyst on the same swarm</h3>
+        <p>Several people can work on one live simulation, each in their own role. The operator plans the search while the analyst reviews what the drones find: asking for a sharper image sends a drone back, and every call the analyst makes clears a target from the operator's map.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the chapter</a>
       </div>
       <div class="media">
-        <figure class="stage"><video id="scout" src="media/scout_live.mp4" poster="media/scout_live.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="The operator opens blurry casualty images and classifies them early as the drones close in"></video></figure>
+        <figure class="stage"><video id="roles-v" src="media/roles.mp4" poster="media/roles.webp" width="1600" height="900" muted loop playsinline autoplay preload="none" aria-label="Two screens of one simulation side by side: the operator draws search areas and allocates drones; the analyst reviews the scans, asks for a sharper image, and a drone on the operator's map turns back for it"></video></figure>
       </div>
     </article>
 
-    <article class="feature" id="resolution">
+    <article class="feature flip" id="resolution">
       <div class="text">
         <span class="tag">Variable information quality</span>
         <h3>Simulated image scans which can be requested at a cost</h3>
@@ -294,7 +321,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature flip" id="programmer">
+    <article class="feature" id="programmer">
       <div class="text">
         <span class="tag">Drone programmer</span>
         <h3>Give every robot the same simple behaviour</h3>
@@ -311,7 +338,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature" id="abstraction">
+    <article class="feature flip" id="abstraction">
       <div class="text">
         <span class="tag">Adaptive abstraction</span>
         <h3>Zoom out from single drones to whole teams</h3>
@@ -325,24 +352,6 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
           <button aria-pressed="false" data-src="media/heat_study.mp4">Original study</button>
         </div>
         <figure class="stage"><video id="heat" src="media/heat_lens.mp4" poster="media/heat_lens.webp" width="1280" height="720" muted loop playsinline autoplay preload="none" aria-label="Drone teams drawn as coloured clusters flying to mission zones, with an allocation board listing which team covers which mission"></video></figure>
-      </div>
-    </article>
-
-    <article class="feature flip" id="seaairland">
-      <div class="text">
-        <span class="tag">Sea, air and land</span>
-        <h3>Drones, rescue trucks and boats on real terrain</h3>
-        <p>Given some prep time, a script builds a road, track and water map of any area from OpenStreetMap, which can be checked and edited before use. Ground vehicles then drive fast on roads, slower on tracks and crawl over open ground; boats keep to rivers, lakes and the sea; drones fly straight.</p>
-        <p class="used"><b>New in Moongazer.</b> Five ready-made areas: the River Itchen, the cliffs at Beachy Head, Windermere, the village of Lyndhurst, and Southampton Common.</p>
-        <a class="paper" href="https://haris-moongazer.fly.dev/play?scenario=SeaAirLand/Itchen.json">Play it</a>
-      </div>
-      <div class="media">
-        <div class="seg" role="group" aria-label="Area" data-switch="sal" data-cycle>
-          <button aria-pressed="true" data-src="media/sal_village.mp4">Village</button>
-          <button aria-pressed="false" data-src="media/sal_cliffs.mp4">Cliffs</button>
-          <button aria-pressed="false" data-src="media/sal_lake.mp4">Lake</button>
-        </div>
-        <figure class="stage"><video id="sal" src="media/sal_village.mp4" poster="media/sal_village.webp" width="1280" height="720" muted playsinline autoplay preload="none" aria-label="The operator turns on the road and water map, draws a search area over each report and triages the scans; trucks follow the roads, boats check reports on the water and patrol the cliffs"></video></figure>
       </div>
     </article>
   </div>
