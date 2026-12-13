@@ -16,13 +16,15 @@ name: Record videos
 #   make_live_all.sh       make_studies.sh then make_feature_clips.sh, in one run so they share one seat
 #   make_sal_clips.sh      the three Sea, air and land clips (site/media/sal_*.mp4), live on the hosted demo, one seat
 #                          for about 6 minutes
+#   make_sal_reel.sh       the single Sea, air and land video, the page-top backdrop loops, the top video and the
+#                          Multiple roles clip (site/media), live on the hosted demo, one seat for about 8 minutes
 on:
   workflow_dispatch:
     inputs:
       script:
         description: Script in tools/video to run
         type: choice
-        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh, make_sal_clips.sh]
+        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh, make_sal_clips.sh, make_sal_reel.sh]
         default: make.sh
       args:
         description: Arguments for the script (for make_studies.sh, a folder and then clip names)
