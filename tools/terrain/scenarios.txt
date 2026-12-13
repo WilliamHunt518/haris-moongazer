@@ -5,3 +5,4 @@ server/web/scenarios/SeaAirLand/Common.json 400
 server/web/scenarios/SeaAirLand/Itchen.json 400
 server/web/scenarios/SeaAirLand/BeachyHead.json 500
 server/web/scenarios/SeaAirLand/Windermere.json 400
+server/web/scenarios/SeaAirLand/Lyndhurst.json 400
