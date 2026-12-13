@@ -54,7 +54,12 @@ public class AgentController extends AbstractController {
     }
 
     public synchronized Agent addProgrammedAgent(double lat, double lng, double heading, Random random, TaskController taskController, String policy) {
-        AgentProgrammed agent = new AgentProgrammed("UGV-"+uniqueAgentNumber++, new Coordinate(lat, lng), sensor, random, taskController, policy);
+        return addProgrammedAgent(lat, lng, heading, random, taskController, policy, "UGV-");
+    }
+
+    /** As above, with the id prefix to use (e.g. "BOAT-" for agents that move on water). */
+    public synchronized Agent addProgrammedAgent(double lat, double lng, double heading, Random random, TaskController taskController, String policy, String idPrefix) {
+        AgentProgrammed agent = new AgentProgrammed(idPrefix+uniqueAgentNumber++, new Coordinate(lat, lng), sensor, random, taskController, policy);
         agent.setCommunicationRange(simulator.getState().getCommunicationRange());
         agent.setHeading(heading);
         simulator.getState().add(agent);

@@ -43,6 +43,20 @@
       ]
     },
     {
+      "id": "sea-air-land",
+      "title": "Sea, air and land",
+      "showcasing": "Drones, rescue trucks and rescue boats on real terrain",
+      "description": "The triage use case with ground and water assets. Trucks drive fast on roads, slower on tracks and crawl over open ground; boats keep to rivers, lakes and the sea. Their routes come from an OpenStreetMap terrain file made before the mission. Tick Roads and water to see it and the planned routes.",
+      "image": "showcase/img/sea-air-land.webp",
+      "file": "SeaAirLand/Itchen.json",
+      "variants": [
+        {"label": "River Itchen: river, sea and town", "file": "SeaAirLand/Itchen.json"},
+        {"label": "Beachy Head: cliffs and sea", "file": "SeaAirLand/BeachyHead.json"},
+        {"label": "Windermere: lake and island", "file": "SeaAirLand/Windermere.json"},
+        {"label": "Southampton Common: roads and tracks", "file": "SeaAirLand/Common.json"}
+      ]
+    },
+    {
       "id": "scouting",
       "title": "Progressive-resolution scouting",
       "showcasing": "Human-swarm teaming against the clock",

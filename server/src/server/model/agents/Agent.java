@@ -397,6 +397,8 @@ public abstract class Agent extends MObject implements Serializable {
                 (Math.abs(goal.getLongitude() - start.getLongitude()) < 0.01))) {
 
             while (Math.abs(angle) > 0.02) {
+                // The turn can circle the goal for ever (or not turn at all when paused): give up and estimate
+                if (turningRouteLength > 5000) return start.getDistance(goal);
 
                 targetDir = aCoordinate.getAngle(goal);
 

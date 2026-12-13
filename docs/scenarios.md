@@ -80,7 +80,7 @@ Roads, tracks, buildings and water for ground vehicles and boats, from a GeoJSON
 
 ```json
 "terrain": {
-  "file": "terrain/DigitalTwin.geojson",
+  "file": "terrain/Common.geojson",
   "cellSize": 5,
   "speeds": { "road": 10, "track": 4, "open": 1.5, "water": 6 },
   "reach": 150

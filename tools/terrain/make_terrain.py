@@ -5,11 +5,11 @@ Ground vehicles in HARIS can follow roads (fast), tracks and paths (slower) and 
 stay on rivers, lakes and the sea. The simulator reads all of that from a GeoJSON file made by this script from
 OpenStreetMap, once, before a study or demo. Nothing is downloaded while the simulator runs, so it works offline.
 
-    python3 tools/terrain/make_terrain.py server/web/scenarios/Demos/DigitalTwin.json
+    python3 tools/terrain/make_terrain.py server/web/scenarios/SeaAirLand/Common.json
 
-writes server/web/terrain/DigitalTwin.geojson and prints what it found. Then point the scenario at it:
+writes server/web/terrain/Common.geojson and prints what it found. Then point the scenario at it:
 
-    "terrain": {"file": "terrain/DigitalTwin.geojson"}
+    "terrain": {"file": "terrain/Common.geojson"}
 
 OpenStreetMap is good but not perfect, so CHECK THE RESULT before relying on it: open the file in https://geojson.io
 (or QGIS), or start the scenario and tick "Roads and water" on the map. Fix what is wrong by editing the file: every
@@ -143,6 +143,27 @@ def join_rings(lines):
         if closed(ring):
             rings.append(ring)
     return rings
+
+
+def point_in_ring(pt, ring):
+    x, y = pt
+    inside = False
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) / (y2 - y1) * (x2 - x1):
+            inside = not inside
+    return inside
+
+
+def with_holes(outers, inners):
+    """MultiPolygon coordinates: each outer ring with the inner rings (islands) that lie inside it, so maps draw the
+    holes. An inner ring that fits no outer ring is dropped."""
+    polys = [[o] for o in outers]
+    for ring in inners:
+        for poly in polys:
+            if point_in_ring(ring[0], poly[0]):
+                poly.append(ring)
+                break
+    return polys
 
 
 def clip_line_to_box(line, w, s, e, n):
@@ -343,8 +364,7 @@ def build(osm, bbox):
                      if m.get("type") == "way" and m.get("role") == "inner"]
             outer_rings, inner_rings = join_rings(outer), join_rings(inner)
             if outer_rings:
-                # Even-odd filling in the simulator makes holes work without matching inners to outers
-                add(cls, {"type": "MultiPolygon", "coordinates": [[r] for r in outer_rings + inner_rings]}, el)
+                add(cls, {"type": "MultiPolygon", "coordinates": with_holes(outer_rings, inner_rings)}, el)
 
     if coast:
         rings = sea_polygons(coast, bbox)

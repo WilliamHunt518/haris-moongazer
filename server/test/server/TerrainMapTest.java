@@ -104,9 +104,9 @@ class TerrainMapTest {
 
     @Test
     void digitalTwinTerrainRoutesTrucksOnRoads() throws Exception {
-        File geo = new File("web/terrain/DigitalTwin.geojson");
+        File geo = new File("web/terrain/Common.geojson");
         if (!geo.exists()) return;
-        TerrainMap t = TerrainMap.load("web", "terrain/DigitalTwin.geojson");
+        TerrainMap t = TerrainMap.load("web", "terrain/Common.geojson");
         Coordinate hub = new Coordinate(50.928955248687274, -1.40882186832185);
         Coordinate target = new Coordinate(50.93443792170355, -1.4063186432343766);
         long t0 = System.nanoTime();

@@ -3,8 +3,8 @@
   "gameDescription": "Water, air and land around a lake. A storm has left people in difficulty on and around Windermere at Bowness. Drones search the lake and both shores; triage each find. Rescue boats cross the lake and reach the shores and Belle Isle, and trucks take the lakeside roads and tracks.",
   "comment": "Sea, air and land demo; terrain from terrain/Windermere.geojson (tools/terrain/make_terrain.py).",
   "hub": {
-    "lat": 54.364,
-    "lng": -2.918
+    "lat": 54.363996,
+    "lng": -2.917965
   },
   "uIOptions": [
     {
@@ -72,57 +72,57 @@
   "deepAllowed": false,
   "reviewPanel": true,
   "gameCentre": {
-    "lat": 54.3625,
-    "lng": -2.9285
+    "lat": 54.362771,
+    "lng": -2.92982
   },
   "extendedUIOptions": {
     "predictions": true
   },
   "agents": [
     {
-      "lat": 54.3635,
-      "lng": -2.9185
+      "lat": 54.363996,
+      "lng": -2.917165
     },
     {
-      "lat": 54.36365,
-      "lng": -2.9185
+      "lat": 54.364146,
+      "lng": -2.917165
     },
     {
-      "lat": 54.363800000000005,
-      "lng": -2.9185
+      "lat": 54.364296,
+      "lng": -2.917165
     },
     {
-      "lat": 54.36395,
-      "lng": -2.9185
+      "lat": 54.364446,
+      "lng": -2.917165
     },
     {
-      "lat": 54.3641,
-      "lng": -2.9185
+      "lat": 54.364596,
+      "lng": -2.917165
     },
     {
-      "lat": 54.3642,
-      "lng": -2.9175,
+      "lat": 54.364259,
+      "lng": -2.917654,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
     },
     {
-      "lat": 54.3645,
-      "lng": -2.9172,
+      "lat": 54.363393,
+      "lng": -2.917498,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
     },
     {
-      "lat": 54.3615,
-      "lng": -2.9235,
+      "lat": 54.363491,
+      "lng": -2.922539,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
     },
     {
-      "lat": 54.3605,
-      "lng": -2.924,
+      "lat": 54.36385,
+      "lng": -2.923156,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
@@ -137,100 +137,101 @@
   ],
   "targets": [
     {
-      "lat": 54.355375,
-      "lng": -2.9375,
+      "lat": 54.362771,
+      "lng": -2.941674,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
       "real": true
     },
     {
-      "lat": 54.360125,
-      "lng": -2.9375,
+      "lat": 54.359534,
+      "lng": -2.941057,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
       "real": true
     },
     {
-      "lat": 54.364875,
-      "lng": -2.9375,
+      "lat": 54.363491,
+      "lng": -2.924391,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
       "real": false
     },
     {
-      "lat": 54.369625,
-      "lng": -2.9375,
+      "lat": 54.357016,
+      "lng": -2.930563,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
       "real": true
     },
     {
-      "lat": 54.355375,
-      "lng": -2.9285,
+      "lat": 54.36457,
+      "lng": -2.930563,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT4.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png ",
       "real": true
     },
     {
-      "lat": 54.360125,
-      "lng": -2.9285,
+      "lat": 54.362411,
+      "lng": -2.936736,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT5.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT5.png",
       "real": true
     },
     {
-      "lat": 54.364875,
-      "lng": -2.9285,
+      "lat": 54.360253,
+      "lng": -2.941674,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT1.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT1.png ",
       "real": false
     },
     {
-      "lat": 54.369625,
-      "lng": -2.9285,
+      "lat": 54.355936,
+      "lng": -2.941057,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT1.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT1.png",
       "real": true
     },
     {
-      "lat": 54.355375,
-      "lng": -2.9195,
+      "lat": 54.357375,
+      "lng": -2.941674,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT2.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT2.png ",
       "real": false
     },
     {
-      "lat": 54.360125,
-      "lng": -2.9195,
+      "lat": 54.362411,
+      "lng": -2.921304,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT5.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT5.png ",
       "real": false
     },
     {
-      "lat": 54.364875,
-      "lng": -2.9195,
+      "lat": 54.369606,
+      "lng": -2.921304,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT7.png",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT7.png",
       "real": true
     },
     {
-      "lat": 54.369625,
-      "lng": -2.9195,
+      "lat": 54.355936,
+      "lng": -2.92686,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT4.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT4.png ",
       "real": false
     }
-  ]
+  ],
+  "communicationRange": 2500
 }

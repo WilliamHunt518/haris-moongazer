@@ -14,7 +14,8 @@ var MapTerrainController = {
         track: {strokeColor: "#8d6e63", strokeWeight: 1.5, strokeOpacity: 0.9},
         building: {fillColor: "#616161", fillOpacity: 0.35, strokeColor: "#424242", strokeWeight: 0.5, strokeOpacity: 0.6},
         water: {fillColor: "#1e88e5", fillOpacity: 0.45, strokeColor: "#1565c0", strokeWeight: 1, strokeOpacity: 0.8},
-        waterway: {strokeColor: "#1e88e5", strokeWeight: 6, strokeOpacity: 0.6}
+        waterway: {strokeColor: "#1e88e5", strokeWeight: 6, strokeOpacity: 0.6},
+        cliff: {strokeColor: "#4e342e", strokeWeight: 4, strokeOpacity: 0.9}
     },
     ROUTE_COLOURS: {GROUND: "#7b1fa2", WATER: "#d81b60"},
 

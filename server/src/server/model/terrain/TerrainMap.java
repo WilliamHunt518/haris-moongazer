@@ -10,17 +10,17 @@ import java.util.logging.Logger;
 /**
  * A scenario's terrain: roads, tracks, buildings and water from a GeoJSON file (made at prep time by
  * tools/terrain/make_terrain.py), rasterised to a grid of small cells. Ground vehicles drive fast on roads, slower on
- * tracks and very slowly over open ground, and cannot enter buildings or water (bridges are roads, so they can cross
- * them). Boats only move on water. Routes are planned with A* over the grid for the quickest time, then straightened
+ * tracks and very slowly over open ground, and cannot enter buildings or water or cross a cliff edge (bridges are
+ * roads, so they can cross them). Boats only move on water. Routes are planned with A* over the grid for the quickest time, then straightened
  * wherever a straight line is no slower.
  *
  * Scenario block (every key but "file" is optional; speeds in m/s, sizes in metres):
  * <pre>
- * "terrain": {"file": "terrain/DigitalTwin.geojson", "cellSize": 5,
+ * "terrain": {"file": "terrain/Common.geojson", "cellSize": 5,
  *             "speeds": {"road": 10, "track": 4, "open": 1.5, "water": 6}, "reach": 150}
  * </pre>
  * "reach" is how far from the nearest usable cell a destination may be, e.g. a casualty a little inland from the
- * river a boat is on. A shorthand "terrain": "terrain/DigitalTwin.geojson" is also accepted.
+ * river a boat is on. A shorthand "terrain": "terrain/Common.geojson" is also accepted.
  */
 public final class TerrainMap {
     private static final Logger LOGGER = Logger.getLogger(TerrainMap.class.getName());
@@ -87,8 +87,9 @@ public final class TerrainMap {
         this.land = new byte[w * h];
         this.water = new boolean[w * h];
 
-        // Order matters: buildings and water block the ground, then tracks and roads (bridges) open it again
-        for (String pass : new String[]{"building", "water", "waterway", "track", "road"}) {
+        // Order matters: buildings, water and cliff edges block the ground, then tracks and roads (bridges) open it
+        // again (a path along a clifftop stays usable)
+        for (String pass : new String[]{"building", "water", "waterway", "cliff", "track", "road"}) {
             for (Object f : features) {
                 Object props = GsonUtils.getValue(f, "properties");
                 Object geom = GsonUtils.getValue(f, "geometry");
@@ -99,6 +100,7 @@ public final class TerrainMap {
                 double half = switch (pass) {
                     case "road" -> 5;
                     case "track" -> 2;
+                    case "cliff" -> 3;
                     case "waterway" -> GsonUtils.getValue(props, "width") instanceof Double d ? d / 2 : 10;
                     default -> 0;
                 };
@@ -371,7 +373,7 @@ public final class TerrainMap {
 
     private void mark(int i, String cls) {
         switch (cls) {
-            case "building" -> land[i] = BLOCKED;
+            case "building", "cliff" -> land[i] = BLOCKED;
             case "water", "waterway" -> {
                 water[i] = true;
                 if (land[i] != ROAD && land[i] != TRACK) land[i] = BLOCKED;

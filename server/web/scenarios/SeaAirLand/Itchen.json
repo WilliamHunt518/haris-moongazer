@@ -232,5 +232,6 @@
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT4.png ",
       "real": false
     }
-  ]
+  ],
+  "communicationRange": 2500
 }

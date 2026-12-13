@@ -3,8 +3,8 @@
   "gameDescription": "Sea and air, with land on the clifftop. People are reported below the chalk cliffs at Beachy Head, on the shore and in the sea, and on the clifftop paths. Drones search and scan; triage each find. Rescue boats work the shore and the sea, and a clifftop truck uses the roads and paths but cannot go down the cliffs.",
   "comment": "Sea, air and land demo; terrain from terrain/BeachyHead.geojson (tools/terrain/make_terrain.py).",
   "hub": {
-    "lat": 50.7393,
-    "lng": 0.2468
+    "lat": 50.738936,
+    "lng": 0.246864
   },
   "uIOptions": [
     {
@@ -72,50 +72,50 @@
   "deepAllowed": false,
   "reviewPanel": true,
   "gameCentre": {
-    "lat": 50.736,
-    "lng": 0.243
+    "lat": 50.736166,
+    "lng": 0.24273
   },
   "extendedUIOptions": {
     "predictions": true
   },
   "agents": [
     {
-      "lat": 50.739,
-      "lng": 0.246
+      "lat": 50.738936,
+      "lng": 0.247464
     },
     {
-      "lat": 50.739149999999995,
-      "lng": 0.246
+      "lat": 50.739086,
+      "lng": 0.247464
     },
     {
-      "lat": 50.7393,
-      "lng": 0.246
+      "lat": 50.739236,
+      "lng": 0.247464
     },
     {
-      "lat": 50.73945,
-      "lng": 0.246
+      "lat": 50.739386,
+      "lng": 0.247464
     },
     {
-      "lat": 50.739599999999996,
-      "lng": 0.246
+      "lat": 50.739536,
+      "lng": 0.247464
     },
     {
-      "lat": 50.7395,
-      "lng": 0.247,
+      "lat": 50.738918,
+      "lng": 0.2466,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "ground"
     },
     {
-      "lat": 50.73,
-      "lng": 0.245,
+      "lat": 50.732978,
+      "lng": 0.242162,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
     },
     {
-      "lat": 50.729,
-      "lng": 0.238,
+      "lat": 50.734417,
+      "lng": 0.245571,
       "programmed": true,
       "policy": "UseCasePolicy",
       "movement": "water"
@@ -130,100 +130,101 @@
   ],
   "targets": [
     {
-      "lat": 50.732375,
-      "lng": 0.234333,
+      "lat": 50.737655,
+      "lng": 0.250117,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
       "real": true
     },
     {
-      "lat": 50.735125,
-      "lng": 0.234333,
+      "lat": 50.736216,
+      "lng": 0.24614,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
       "real": true
     },
     {
-      "lat": 50.737875,
-      "lng": 0.234333,
+      "lat": 50.736216,
+      "lng": 0.235911,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
       "real": false
     },
     {
-      "lat": 50.740625,
-      "lng": 0.234333,
+      "lat": 50.736216,
+      "lng": 0.230796,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
       "real": true
     },
     {
-      "lat": 50.732375,
-      "lng": 0.243,
+      "lat": 50.735136,
+      "lng": 0.253527,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT4.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png ",
       "real": true
     },
     {
-      "lat": 50.735125,
-      "lng": 0.243,
+      "lat": 50.735136,
+      "lng": 0.232501,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT5.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT5.png",
       "real": true
     },
     {
-      "lat": 50.737875,
-      "lng": 0.243,
+      "lat": 50.7318,
+      "lng": 0.2395,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT1.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT1.png ",
       "real": false
     },
     {
-      "lat": 50.740625,
-      "lng": 0.243,
+      "lat": 50.739093,
+      "lng": 0.230796,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT1.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT1.png",
       "real": true
     },
     {
-      "lat": 50.732375,
-      "lng": 0.251667,
+      "lat": 50.738014,
+      "lng": 0.24614,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT2.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT2.png ",
       "real": false
     },
     {
-      "lat": 50.735125,
-      "lng": 0.251667,
+      "lat": 50.739453,
+      "lng": 0.254664,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT5.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT5.png ",
       "real": false
     },
     {
-      "lat": 50.737875,
-      "lng": 0.251667,
+      "lat": 50.740532,
+      "lng": 0.234206,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighT7.png",
       "lowRes": "Complex/Complex - Low Res/ComplexLowT7.png",
       "real": true
     },
     {
-      "lat": 50.740625,
-      "lng": 0.251667,
+      "lat": 50.738014,
+      "lng": 0.241025,
       "type": 1,
       "highRes": "Complex/Complex - High Res/ComplexHighNT4.png ",
       "lowRes": "Complex/Complex - Low Res/ComplexLowNT4.png ",
       "real": false
     }
-  ]
+  ],
+  "communicationRange": 2500
 }

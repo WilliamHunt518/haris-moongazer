@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       scenario:
-        description: Scenario file, e.g. server/web/scenarios/Demos/DigitalTwin.json
+        description: Scenario file, e.g. server/web/scenarios/SeaAirLand/Common.json
         type: string
         required: true
       margin:

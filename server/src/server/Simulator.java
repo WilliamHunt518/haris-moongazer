@@ -1054,7 +1054,8 @@ public class Simulator {
                         if (GsonUtils.hasKey(agentJSon, "policy")) {
                             policy = GsonUtils.getValue(agentJSon, "policy");
                         }
-                        agent = agentController.addProgrammedAgent(lat, lng, 0, random, taskController, policy);
+                        String prefix = Movement.parse(GsonUtils.getValue(agentJSon, "movement")) == Movement.WATER ? "BOAT-" : "UGV-";
+                        agent = agentController.addProgrammedAgent(lat, lng, 0, random, taskController, policy, prefix);
                         containsProgrammed = true;
                     } else if (this.state.isCommunicationConstrained()) {
                         // This means the agent is a non-programmed one, but there is communication required for the network

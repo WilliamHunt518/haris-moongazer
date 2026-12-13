@@ -2,15 +2,24 @@
 
 In the hurricane response use case, rescue trucks drive along roads, slow down on tracks and paths, and crawl over open ground; rescue boats stay on rivers, lakes and the sea. Drones still fly straight. So a scenario can have air, land and water assets working together.
 
+Ready-made demos (launch page tile "Sea, air and land", files in `server/web/scenarios/SeaAirLand/`):
+
+| File | Area | What it shows |
+|---|---|---|
+| `Itchen.json` | River Itchen and Ocean Village, Southampton | River, estuary, marina and town: trucks cross the Itchen Bridge, boats work the river |
+| `BeachyHead.json` | Beachy Head, East Sussex | Chalk cliffs and open sea: boats reach casualties on the shore and in the sea; a clifftop truck cannot go down the cliffs |
+| `Windermere.json` | Bowness-on-Windermere | A lake with an island (Belle Isle) and two shores; the far shore has no road link, so only boats reach it quickly |
+| `Common.json` | Southampton Common | The original use case (`usecase.json`, which is unchanged) with trucks on roads and tracks |
+
 All of this comes from a terrain file made **before** the study or demo, so nothing is downloaded while the simulator runs and it works offline and on the hosted demo.
 
 ## 1. Make the terrain file (prep time)
 
 ```
-python3 tools/terrain/make_terrain.py server/web/scenarios/Demos/DigitalTwin.json
+python3 tools/terrain/make_terrain.py server/web/scenarios/SeaAirLand/Common.json
 ```
 
-This asks OpenStreetMap (through a public Overpass server) for the roads, tracks and paths, buildings, and water in a box around the scenario's points, plus 400 m (`--margin`), and writes `server/web/terrain/DigitalTwin.geojson`. It needs Python 3 and nothing else. `--help` lists the options, including `--bbox` for a hand-picked area and `--raw`/`--from` to keep the download and re-run offline.
+This asks OpenStreetMap (through a public Overpass server) for the roads, tracks and paths, buildings, and water in a box around the scenario's points, plus 400 m (`--margin`), and writes `server/web/terrain/Common.geojson`. It needs Python 3 and nothing else. `--help` lists the options, including `--bbox` for a hand-picked area and `--raw`/`--from` to keep the download and re-run offline.
 
 No internet access where you work? The **Generate terrain** GitHub Actions workflow runs the same script and commits the file to the branch: run it from the Actions tab with a scenario path, or list the scenario in `tools/terrain/scenarios.txt` and push (it only generates files that don't exist yet, so hand edits are kept).
 
@@ -21,12 +30,12 @@ OpenStreetMap is good but not perfect: a track may be missing, a footpath may cr
 - open it in [geojson.io](https://geojson.io) or QGIS, or
 - start the scenario and tick **Roads and water** on the map: roads are orange, tracks brown, buildings grey, water blue, and each truck's or boat's planned route is drawn in purple (trucks) or pink (boats).
 
-Fix anything wrong by editing the file. Each feature has a `class` property: `road`, `track`, `building`, `water` (an area), or `waterway` (a line, with `width` in metres). Draw, move or delete features as needed. Re-running the script overwrites hand edits, so keep a copy.
+Fix anything wrong by editing the file. Each feature has a `class` property: `road`, `track`, `building`, `water` (an area), `waterway` (a line, with `width` in metres), or `cliff` (a line along the top edge, which trucks cannot cross). Draw, move or delete features as needed. Re-running the script overwrites hand edits, so keep a copy.
 
 ## 3. Use it in the scenario
 
 ```json
-"terrain": { "file": "terrain/DigitalTwin.geojson", "speeds": { "road": 10, "track": 4, "open": 1.5, "water": 6 } },
+"terrain": { "file": "terrain/Common.geojson", "speeds": { "road": 10, "track": 4, "open": 1.5, "water": 6 } },
 "agents": [
   { "lat": 50.9288, "lng": -1.410, "programmed": true, "policy": "UseCasePolicy", "movement": "ground" },
   { "lat": 50.8962, "lng": -1.386, "programmed": true, "policy": "UseCasePolicy", "movement": "water" }
@@ -35,9 +44,11 @@ Fix anything wrong by editing the file. Each feature has a `class` property: `ro
 
 Field details are in the [scenario reference](scenarios.md#terrain). Put boats on the water; they come back to where they started, not to the hub.
 
+Programmed vehicles only hear about tasks within their radio range of the hub (250 m by default). When boats or trucks work far from the hub, set a larger top-level `communicationRange`; the demos use 2500 m.
+
 ## How it works
 
-- The server reads the file once when the scenario loads and paints it onto a grid of 5 m cells: open ground everywhere, then buildings and water (blocked for trucks), then tracks, then roads. Roads painted last make bridges passable. Boats may only use water cells, so they pass under bridges.
+- The server reads the file once when the scenario loads and paints it onto a grid of 5 m cells: open ground everywhere, then buildings, water and cliff edges (blocked for trucks), then tracks, then roads. Roads painted last make bridges passable. Boats may only use water cells, so they pass under bridges.
 - When a truck or boat is given a casualty, it plans the quickest route with A* over the grid, then straightens it wherever a straight line is no slower. Its speed at each moment is the speed of the cell it is on.
 - Trucks finish on the casualty's exact spot (the last few metres on foot if it is inside a building footprint) but stop at the water's edge. Boats stop at the nearest shore. A casualty further than `reach` from anywhere the vehicle can go is left for others.
 - With `UseCasePolicy`, each vehicle takes the highest-priority casualty it can reach soonest (by planned travel time, not straight-line distance).
