@@ -38,6 +38,8 @@ STUDIES = [
         "play": [("the monitoring task", "Demos/SwarmSizeDemo.json")],
         "title": "Effects of swarm size variability on operator workload",
         "venue": "AHFE 2026",
+        "authors": "W. Hunt, A. Landowska, H. A. Maior, S. D. Ramchurn, M. D. Soorati",
+        "pdf": "https://arxiv.org/pdf/2604.21707",
         "lede": "The monitoring task. A swarm of coloured drones follows a leader across the map, and partway through "
                 "one drone disappears without warning. The operator presses Space as soon as they notice, then says "
                 "which colour vanished and rates how demanding the episode was. The swarm size changes from one "
@@ -53,16 +55,20 @@ STUDIES = [
     {
         "id": "paper-user-study-predictive-modelling",
         "play": PFM_PLAY,
-        "title": "A user study evaluation of predictive formal modelling at runtime",
-        "venue": "THRI 2025",
+        "title": "A user study evaluation of predictive formal modelling at runtime in human-swarm interaction",
+        "venue": "ACM THRI 2025",
+        "authors": "A. O. Abioye, W. Hunt, Y. Gu, E. Schneiders, M. Naiseh, B. Archibald, M. Sevegnani, S. D. Ramchurn, J. E. Fischer, M. D. Soorati",
+        "pdf": "",
         "lede": PFM_LEDE,
         "clips": PFM_CLIPS,
     },
     {
         "id": "paper-predictive-formal-modelling-demo",
         "play": PFM_PLAY,
-        "title": "The effect of predictive formal modelling at runtime on performance",
-        "venue": "HRI 2024",
+        "title": "The effect of predictive formal modelling at runtime on performance in human-swarm interaction",
+        "venue": "HRI Companion 2024",
+        "authors": "A. O. Abioye, W. Hunt, Y. Gu, E. Schneiders, M. Naiseh, J. E. Fischer, S. D. Ramchurn, M. D. Soorati, B. Archibald, M. Sevegnani",
+        "pdf": "https://dl.acm.org/doi/pdf/10.1145/3610978.3640725",
         "lede": PFM_LEDE,
         "clips": PFM_CLIPS,
         "shared": "The same delivery mission as the THRI 2025 user study.",
@@ -71,7 +77,9 @@ STUDIES = [
         "id": "paper-successful-swarms-roman",
         "play": PFM_PLAY,
         "title": "Successful swarms: operator situational awareness with modelling and verification at runtime",
-        "venue": "RO-MAN 2023",
+        "venue": "IEEE RO-MAN 2023",
+        "authors": "Y. Gu, W. Hunt, B. Archibald, M. Xu, M. Sevegnani, M. D. Soorati",
+        "pdf": "https://eprints.gla.ac.uk/300328/2/300328.pdf",
         "lede": "Runtime modelling and verification tell the operator, while the mission runs, whether the swarm will "
                 "finish in time. HARIS shows this in the delivery mission from the follow-up studies: a live "
                 "completion estimate, and the predicted effect of adding or removing a drone.",
@@ -81,8 +89,10 @@ STUDIES = [
     {
         "id": "paper-visualisation-quality",
         "play": [("search and classify", "ResolutionStudy_SimpleHigh.json")],
-        "title": "The effect of data visualisation quality and task density",
-        "venue": "RO-MAN 2023",
+        "title": "The effect of data visualisation quality and task density on human-swarm interaction",
+        "venue": "IEEE RO-MAN 2023",
+        "authors": "A. O. Abioye, M. Naiseh, W. Hunt, J. Clark, S. D. Ramchurn, M. D. Soorati",
+        "pdf": "https://arxiv.org/pdf/2307.08590",
         "lede": "Search and rescue over Southampton Common. The operator sends drones to search areas, and each "
                 "possible casualty they find arrives as a low-resolution scan to classify. When unsure, the operator "
                 "can request a high-resolution revisit, and a drone flies back for a clearer image.",
@@ -97,7 +107,9 @@ STUDIES = [
         "id": "paper-aamas-demo",
         "play": [("the scouting demo", "ScoutingDemo.json")],
         "title": "Demonstrating performance benefits of human-swarm teaming",
-        "venue": "AAMAS 2023 · Best Demo",
+        "venue": "AAMAS 2023 Demo Track · Best Demo",
+        "authors": "W. Hunt, J. Ryan, A. O. Abioye, S. D. Ramchurn, M. D. Soorati",
+        "pdf": "https://arxiv.org/pdf/2303.12390",
         "lede": "The original command-centre demo. Five drones fly to twelve reported casualties. Each target's image "
                 "sharpens as a drone approaches, so the operator can classify it early and free that drone for the "
                 "next target. Left alone, the drones classify on arrival and are right 80% of the time.",
@@ -113,8 +125,10 @@ STUDIES = [
     {
         "id": "paper-adaptive-workload",
         "play": [("the adaptive interface", "Demos/AdaptiveWorkload.json")],
-        "title": "Adaptive human-swarm interaction based on fNIRS workload measurement",
-        "venue": "ICRA 2024 workshop",
+        "title": "Adaptive human-swarm interaction based on workload measurement using functional near-infrared spectroscopy",
+        "venue": "arXiv preprint, 2024",
+        "authors": "A. O. Abioye, A. Landowska, W. Hunt, H. Maior, S. D. Ramchurn, M. Naiseh, A. Banks, M. D. Soorati",
+        "pdf": "https://arxiv.org/pdf/2405.07834",
         "lede": "An interface that adapts to the operator's workload. As workload rises, individual drones and tasks "
                 "are grouped into areas on a heatmap, so there is less to track. Here the workload level is set "
                 "with a slider; in the study it came from an fNIRS brain-activity measurement.",
@@ -128,7 +142,9 @@ STUDIES = [
         "id": "paper-digital-twin",
         "play": [("the hurricane response", "Demos/DigitalTwin.json")],
         "title": "Enabling trustworthiness in human-swarm systems through a digital twin",
-        "venue": "Book chapter, 2024",
+        "venue": "Book chapter, Putting AI in the Critical Loop (Elsevier), 2024",
+        "authors": "M. D. Soorati, M. Naiseh, W. Hunt, K. Parnell, J. Clark, S. D. Ramchurn",
+        "pdf": "https://www.sciencedirect.com/science/chapter/edited-volume/pii/B978044315988600008X",
         "lede": "The co-created hurricane-response use case. Drones search and patrol the area, low-resolution scans "
                 "of possible casualties are triaged by priority, and autonomous ground vehicles carry out rescues in "
                 "that order.",
@@ -169,6 +185,7 @@ main{padding-block:36px 56px}
 .status::before{content:"\\00b7  "}
 .status.playable{color:var(--muted)}
 h1{font:700 clamp(30px,4.4vw,46px)/1.08 var(--display);letter-spacing:-.01em;margin:12px 0 0;text-wrap:balance}
+.authors{margin:10px 0 0;font-size:15px;color:var(--muted)}
 .lede{margin:16px 0 0;font-size:18px;color:var(--muted);max-width:68ch}
 .shared{margin:10px 0 0;font-size:14px;color:var(--muted)}
 .player{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;}
@@ -248,7 +265,8 @@ def page(st):
     out.append('<main><div class="wrap">\n')
     out.append(f'<p class="eyebrow"><span>{esc(st["venue"])}</span><span class="status {status}">'
                f'{"Playable" if status == "playable" else "Recording"}</span></p>\n')
-    out.append(f'<h1>{esc(st["title"])}</h1>\n<p class="lede">{esc(st["lede"])}</p>\n')
+    out.append(f'<h1>{esc(st["title"])}</h1>\n<p class="authors">{esc(st["authors"])}</p>\n'
+               f'<p class="lede">{esc(st["lede"])}</p>\n')
     if st.get("shared"):
         out.append(f'<p class="shared">{esc(st["shared"])}</p>\n')
     out.append('<div class="player">\n')
@@ -270,8 +288,10 @@ def page(st):
     out.append('<div class="cta">\n')
     for label, href in playable:
         out.append(f'  <a class="btn primary" href="{esc(href)}">Play {esc(label)}</a>\n')
-    out.append(f'  <a class="btn{"" if playable else " primary"}" href="{PAPER.format(st["id"])}">Read about the paper</a>\n'
-               '  <a class="btn" href="../../">What is HARIS?</a>\n</div>\n')
+    out.append(f'  <a class="btn{"" if playable else " primary"}" href="{PAPER.format(st["id"])}">Read about the paper</a>\n')
+    if st.get("pdf"):
+        out.append(f'  <a class="btn" href="{esc(st["pdf"])}">Full paper</a>\n')
+    out.append('  <a class="btn" href="../../">What is HARIS?</a>\n</div>\n')
     if playable:
         out.append('<p class="shared">Play runs a private copy of HARIS in your browser for up to 30 minutes. It can '
                    'take a few seconds to start, nothing personal is recorded, and if both seats are taken you can '
@@ -295,7 +315,8 @@ def index():
     for st in STUDIES:
         c = st["clips"][0][0]
         out.append(f'<a class="card" href="{st["id"]}/"><img src="media/{c}-poster.webp" alt="" loading="lazy">'
-                   f'<div><p class="eyebrow">{esc(st["venue"])}</p><h2>{esc(st["title"])}</h2></div></a>\n')
+                   f'<div><p class="eyebrow">{esc(st["venue"])}</p><h2>{esc(st["title"])}</h2>'
+                   f'<p class="authors">{esc(st["authors"])}</p></div></a>\n')
     out.append('</div>\n</div></main>\n')
     out.append(FOOT)
     return "".join(out).replace('href="../"', 'href="../"')
