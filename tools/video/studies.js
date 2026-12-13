@@ -463,7 +463,7 @@ async function featureRoles(b){
   await s.rec(3.5);s.setSpeed(2);await s.rec(4);s.setSpeed(1);await unsay(s);
   // the analyst clears other scans while it flies; each one clears a target from the operator's map
   await role(s,'an');let cleared=0;
-  for(let i=0;i<2;i++){s.setSpeed(4);const got=await s.recUntil(async()=>{const st=await state();return Object.keys(st.storedImages||{}).some(k=>k!==id1);},90);s.setSpeed(1);if(!got)break;await s.rec(0.4);
+  for(let i=0;i<1;i++){s.setSpeed(4);const got=await s.recUntil(async()=>{const st=await state();return Object.keys(st.storedImages||{}).some(k=>k!==id1);},90);s.setSpeed(1);if(!got)break;await s.rec(0.4);
     const b2=scanBtnF(/\(low\)$/).filter({hasNotText:id1}).last();if(!await b2.count())break;
     const id=((await b2.textContent())||'').replace(/\(.*$/,'').trim();const bb=await b2.boundingBox();
     await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.9);await s.tap(()=>b2.click({timeout:3000}).catch(()=>{}));await s.rec(2.2);
@@ -472,7 +472,9 @@ async function featureRoles(b){
     await fClick(s,f.an,t&&t.real?'#rev_real':'#rev_false',0.7);cleared++;if(cleared===1)s.mark('cleared');await s.rec(1.4);}
   await unsay(s);
   // the sharper image arrives: the analyst decides
-  s.setSpeed(4);await s.recUntil(async()=>((await state()).deepScannedIds||[]).includes(id1),240);s.setSpeed(1);await s.rec(0.6);
+  s.setSpeed(4);await s.recUntil(async()=>{const st=await state();return (st.deepScannedIds||[]).includes(id1)||st.inProgress===false;},240);s.setSpeed(1);
+  if((await state()).inProgress===false)return s;   // out of time: end before the 'Scenario ended' notice
+  await s.rec(0.6);
   const hb=scanBtnF(new RegExp('^\\s*'+id1+'\\(high\\)')).first();
   if(await hb.count()){const bb=await hb.boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.9);await s.tap(()=>hb.click({timeout:3000}).catch(()=>{}));
     s.mark('highres');await say(s,'an','The sharper image','Now the analyst can decide');await s.rec(3.0);
