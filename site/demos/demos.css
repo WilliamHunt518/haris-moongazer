@@ -21,6 +21,7 @@ main{padding-block:36px 56px}
 .status::before{content:"\00b7  "}
 .status.playable{color:var(--muted)}
 h1{font:700 clamp(30px,4.4vw,46px)/1.08 var(--display);letter-spacing:-.01em;margin:12px 0 0;text-wrap:balance}
+.authors{margin:10px 0 0;font-size:15px;color:var(--muted)}
 .lede{margin:16px 0 0;font-size:18px;color:var(--muted);max-width:68ch}
 .shared{margin:10px 0 0;font-size:14px;color:var(--muted)}
 .player{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;}
