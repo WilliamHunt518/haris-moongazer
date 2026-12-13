@@ -9,13 +9,14 @@ Each .mp4 gets a .webp poster (hero loops a .jpg)."""
 import json, os, subprocess, sys, tempfile
 S, M = sys.argv[1], sys.argv[2]
 T = tempfile.mkdtemp()
+CAPTIONS = False   # Will: no area captions
 FONT = next((f for f in ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
                          '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'] if os.path.exists(f)), None)
 def ff(*a): subprocess.check_call(['ffmpeg', '-y', '-loglevel', 'error', *a])
 def marks(c):
     j = json.load(open(f'{S}/{c}.marks.json')); return j['marks'], j['duration']
 def label(text):
-    if not FONT: return ''
+    if not FONT or not CAPTIONS: return ''
     t = text.replace(':', r'\:').replace("'", '')
     return (f",drawtext=fontfile={FONT}:text='{t}':x=28:y=h-th-40:fontsize=34:fontcolor=0x1d2a44"
             f":box=1:boxcolor=white@0.92:boxborderw=14")
@@ -32,11 +33,12 @@ for a, text in AREAS:
     c = f'feature-sal-reel-{a}'
     if not os.path.exists(f'{S}/{c}.mp4'): print('no', c); continue
     m, d = marks(c)
-    if a == 'cliffs' and 'patrols' in m:   # the operator draws the boats' patrols along the cliff edge
+    if a == 'village':                     # the video opens on the trucks under way
+        pass
+    elif a == 'cliffs' and 'patrols' in m:   # the operator draws the boats' patrols along the cliff edge
         parts.append(seg(c, m['patrols'] - 7.5, m['patrols'], f'{a}_op', text))
     else:                                  # the operator pans and draws the first search area
         parts.append(seg(c, m['panned'] - 2.6, m['area1'] + 0.4, f'{a}_op', text))
-        if a == 'village': parts.append(seg(c, m['allocated'] - 2.4, m['allocated'] + 0.2, f'{a}_alloc', text))
     end = min(m.get('end', d), m['move'] + 11, m['zoom'] + 5 if 'zoom' in m else 1e9)
     parts.append(seg(c, m['move'], end, f'{a}_move', text))
     moves[a] = (c, m['move'], end)
