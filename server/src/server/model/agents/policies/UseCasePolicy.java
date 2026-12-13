@@ -62,6 +62,9 @@ public class UseCasePolicy extends AgentProgrammer {
                 if (a.getTasks().size() > 0) {
                     // For usecase
                     List<Coordinate> task = a.getHighestPriorityNearestTask();
+                    // Boats with no casualty to reach patrol a route the operator has drawn, if one is free
+                    if (task == null && a.agent.getMovement() == Movement.WATER)
+                        task = a.getNearestEmptyPatrol();
                     // For res study
                     //List<Coordinate> task = a.getNearestEmptyTask();
 

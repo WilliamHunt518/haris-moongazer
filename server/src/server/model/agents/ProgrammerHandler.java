@@ -30,6 +30,7 @@ public class ProgrammerHandler implements Serializable {
     private HashMap<String, Position> neighbours;  // Stores the known other agents (including non-neighbours)
     private List<Coordinate> currentTask = new ArrayList<>();
     private final HashMap<List<Coordinate>, List<String>> tasks;
+
     private final List<Coordinate> completedTasks;
     private final List<Coordinate> foundTargets;
     
@@ -242,6 +243,7 @@ public class ProgrammerHandler implements Serializable {
             tasks.get(currentTask).remove(getId());
         }
         currentTask = new ArrayList<>();
+        agent.setRoute(new ArrayList<>());   // so the map stops drawing a route it no longer follows
     }
 
     /***
@@ -1047,6 +1049,33 @@ public class ProgrammerHandler implements Serializable {
         return bestTask;
     }
 
+    /**
+     * The nearest patrol route (not a search region) that no agent has taken, or null. Used by rescue boats, which
+     * patrol a route the operator draws while they have no casualty to go to.
+     */
+    public List<Coordinate> getNearestEmptyPatrol() {
+        List<Coordinate> best = null;
+        double shortest = Double.MAX_VALUE;
+        for (var entry : tasks.entrySet()) {
+            if (entry.getKey().size() < 2 || !entry.getValue().isEmpty() || !isPatrolRoute(entry.getKey())) continue;
+            double dist = agent.getCoordinate().getDistance(safeGetNearestPoint(entry.getKey()));
+            if (dist < shortest) {
+                shortest = dist;
+                best = entry.getKey();
+            }
+        }
+        return best;
+    }
+
+    /** Whether these points are a patrol route the operator drew, not a search region (also a patrol task). */
+    private static boolean isPatrolRoute(List<Coordinate> points) {
+        // Tasks are shared between agents by their points, so look the task up (as getHighestPriorityNearestTask does)
+        for (Task t : Simulator.instance.getState().getTasks())
+            if (t instanceof PatrolTask pt && !(t instanceof RegionTask) && pt.getPoints().equals(points))
+                return true;
+        return false;
+    }
+
     private Coordinate safeGetNearestPoint(List<Coordinate> coords) {
         PatrolTask pt = new PatrolTask("temp", Task.TASK_PATROL, coords, Coordinate.findCentre(coords));
         return pt.getNearestPointAbsolute(agent);
@@ -1458,8 +1487,10 @@ public class ProgrammerHandler implements Serializable {
     public boolean checkForDuplicateAssignment() {
         try {
             if (currentTask != null && !currentTask.isEmpty()) {
-                // This means more than 1 user assigned
-                return tasks.get(currentTask).size() > 1;
+                // More than one agent has taken this task. Only one of them gives it up: the one whose id sorts
+                // later. (When all gave it up, they all took the same nearest task again and none ever moved.)
+                String me = getId();
+                return tasks.get(currentTask).stream().anyMatch(id -> !id.equals(me) && id.compareTo(me) < 0);
             }
             return false;
         } catch (Exception e) {

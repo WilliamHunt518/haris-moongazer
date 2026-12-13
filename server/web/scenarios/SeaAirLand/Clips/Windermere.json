@@ -1,0 +1,144 @@
+{
+  "gameId": "Sea, air and land: Windermere (clip)",
+  "gameDescription": "Windermere at Bowness: two reports on the lake and one in the village. Drones search, you triage, rescue boats take the lake and a truck the roads.",
+  "comment": "Short version for the Moongazer site clip (tools/video/studies.js); every asset has a job. The playable demo is Windermere.json.",
+  "hub": {
+    "lat": 54.362485899999996,
+    "lng": -2.92151715
+  },
+  "uIOptions": [
+    {
+      "name": "monitor",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "editmode",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "scans",
+      "default": false,
+      "toggleable": false
+    },
+    {
+      "name": "reviewPanel",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "triageButtons",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "explored",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "hazard",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "uncertainties",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "ranges",
+      "default": false,
+      "toggleable": true
+    },
+    {
+      "name": "terrain",
+      "default": false,
+      "toggleable": true
+    }
+  ],
+  "terrain": {
+    "file": "terrain/Windermere.geojson",
+    "speeds": {
+      "road": 10,
+      "track": 4,
+      "open": 1.5,
+      "water": 6
+    }
+  },
+  "uncertaintyRadius": 20.0,
+  "timeLimitSeconds": 300,
+  "deepAllowed": false,
+  "reviewPanel": true,
+  "gameCentre": {
+    "lat": 54.36283923999999,
+    "lng": -2.922753269
+  },
+  "extendedUIOptions": {
+    "predictions": true
+  },
+  "agents": [
+    {
+      "lat": 54.363165,
+      "lng": -2.920118
+    },
+    {
+      "lat": 54.362282,
+      "lng": -2.918952
+    },
+    {
+      "lat": 54.361399,
+      "lng": -2.920118
+    },
+    {
+      "lat": 54.361806,
+      "lng": -2.921984,
+      "programmed": true,
+      "policy": "UseCasePolicy",
+      "movement": "ground"
+    },
+    {
+      "lat": 54.36568,
+      "lng": -2.925016,
+      "programmed": true,
+      "policy": "UseCasePolicy",
+      "movement": "water"
+    },
+    {
+      "lat": 54.363437,
+      "lng": -2.925249,
+      "programmed": true,
+      "policy": "UseCasePolicy",
+      "movement": "water"
+    }
+  ],
+  "hazards": [],
+  "targets": [
+    {
+      "lat": 54.362622,
+      "lng": -2.928747,
+      "type": 1,
+      "highRes": "Water/Water1High.png",
+      "lowRes": "Water/Water1Low.png",
+      "real": false
+    },
+    {
+      "lat": 54.364932,
+      "lng": -2.926415,
+      "type": 1,
+      "highRes": "Water/Water2High.png",
+      "lowRes": "Water/Water2Low.png",
+      "real": false
+    },
+    {
+      "lat": 54.359768,
+      "lng": -2.917785,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
+      "real": true
+    }
+  ],
+  "communicationRange": 2500
+}
