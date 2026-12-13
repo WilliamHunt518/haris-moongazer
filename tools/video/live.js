@@ -108,6 +108,6 @@ class LiveScene extends Scene{
 // and fall back to the last good state rather than abandon a long clip
 let LAST_STATE=null;
 async function state(){for(let i=0;i<5;i++){try{const t=GATEWAY&&REQ?await (await REQ.get(BASE+'/state.json')).text():await (await fetch(BASE+'/state.json')).text();
-    LAST_STATE=JSON.parse(t);return LAST_STATE;}catch(e){if(i===0)console.log('state.json: not JSON, retrying',String(e).slice(0,120));await sleep(800);}}
+    try{LAST_STATE=JSON.parse(t);}catch(e){e.body=t;throw e;}return LAST_STATE;}catch(e){if(i===0)console.log('state.json: not JSON, retrying',String(e).slice(0,80),String(e.body||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,300));await sleep(800);}}
   if(LAST_STATE)return LAST_STATE;throw new Error('state.json unavailable');}
 module.exports={LiveScene,state,post,sleep,BASE};
