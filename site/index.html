@@ -333,14 +333,12 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
         <a class="paper" href="https://haris-moongazer.fly.dev/play?scenario=SeaAirLand/Itchen.json">Play it</a>
       </div>
       <div class="media">
-        <div class="seg" role="group" aria-label="Area" data-switch="sal">
-          <button aria-pressed="true" data-src="media/sal_itchen.webp">River and sea</button>
-          <button aria-pressed="false" data-src="media/sal_cliffs.webp">Cliffs</button>
-          <button aria-pressed="false" data-src="media/sal_cliffs_sat.webp">Cliffs (satellite)</button>
-          <button aria-pressed="false" data-src="media/sal_lake.webp">Lake</button>
-          <button aria-pressed="false" data-src="media/sal_roads.webp">Roads and tracks</button>
+        <div class="seg" role="group" aria-label="Area" data-switch="sal" data-cycle>
+          <button aria-pressed="true" data-src="media/sal_itchen.mp4">River and sea</button>
+          <button aria-pressed="false" data-src="media/sal_cliffs.mp4">Cliffs</button>
+          <button aria-pressed="false" data-src="media/sal_lake.mp4">Lake</button>
         </div>
-        <figure class="stage"><img id="sal" src="media/sal_itchen.webp" width="1280" height="720" loading="lazy" alt="Rescue trucks follow roads (purple routes) and rescue boats cross the river (pink routes) while drones search, on the River Itchen in Southampton"></figure>
+        <figure class="stage"><video id="sal" src="media/sal_itchen.mp4" poster="media/sal_itchen.webp" width="1280" height="720" muted playsinline autoplay preload="none" aria-label="The operator turns on the road and water map, draws two search areas and triages the first scans; rescue trucks then follow the roads (purple routes) and rescue boats the water (pink routes)"></video></figure>
       </div>
     </article>
   </div>
@@ -451,6 +449,12 @@ document.querySelectorAll('[data-switch]').forEach(group=>{
     if(/\.mp4$/.test(src)){const t=group.hasAttribute('data-sync')?vid.currentTime:0;if(still)still.hidden=true;vid.hidden=false;vid.poster=src.replace(/\.mp4$/,'.webp');vid.src=src;if(t)vid.addEventListener('loadedmetadata',()=>{vid.currentTime=t;},{once:true});vid.play().catch(()=>{});}
     else if(still){vid.pause();vid.hidden=true;still.src=src;still.hidden=false;}
   }));
+});
+
+// data-cycle: when a clip ends, the next button's clip plays, round and round (the other switchers loop one clip)
+document.querySelectorAll('[data-switch][data-cycle]').forEach(group=>{
+  const vid=document.getElementById(group.dataset.switch),btns=[...group.querySelectorAll('button')];
+  vid.addEventListener('ended',()=>{const i=btns.findIndex(b=>b.getAttribute('aria-pressed')==='true');btns[(i+1)%btns.length].click();});
 });
 
 // hero swarm: search drones sweep a cartoon map and find casualties; a small rescue team answers each find.
