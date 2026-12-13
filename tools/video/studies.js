@@ -289,14 +289,15 @@ async function featureProgrammerTasks(b){const s=await feature(b,'feature_progra
 // The search areas are drawn by hand: each covers half of the reported casualties, split east and west.
 async function drawArea(s,pts){const px=[];for(const p of pts){const m=await mapPx(s,...p);if(m)px.push(m);}if(!px.length)return;
   const B=px[0].box,pad=26;let l=Math.min(...px.map(p=>p.x))-pad,r=Math.max(...px.map(p=>p.x))+pad,t=Math.min(...px.map(p=>p.y))-pad,b=Math.max(...px.map(p=>p.y))+pad;
-  l=Math.max(l,B.l+12);r=Math.min(r,B.r-60);t=Math.max(t,B.t+12);b=Math.min(b,B.b-30);
+  l=Math.max(l,B.l+12);r=Math.min(r,B.r-70);t=Math.max(t,B.t+12);b=Math.min(b,B.b-30);
+  if(r-l<90){const c=(l+r)/2;l=c-45;r=c+45;}if(b-t<90){const c=(t+b)/2;t=c-45;b=c+45;}
   await s.dragMap(l,t,r,b,1.4);await s.rec(0.6);}
 async function featureSeaAirLand(b,file,{name,satellite=false,pan=[0,0]}){
   const s=await feature(b,name,{satellite});await s.start(file,{simSpeed:1});
   let st=await state();const tg=(st.targets||[]).map(ll);const hub=st.hubLocation?[st.hubLocation.latitude,st.hubLocation.longitude]:null;
-  await fitTo(s,hub?tg.concat([hub]):tg,{top:60,left:60,bottom:60,right:60});
+  await fitTo(s,hub?tg.concat([hub]):tg,{top:90,left:90,bottom:90,right:150});
   // start a little off the area, so the operator's pan brings it into view
-  await s.page.evaluate(([dx,dy,GM])=>{const m=eval(GM);if(m)m.panBy(dx,dy);},[-pan[0],-pan[1],GM]);await sleep(500);
+  await s.page.evaluate(([dx,dy,GM])=>{const m=eval(GM);if(m)m.panBy(dx,dy);},[-pan[0],-pan[1],GM]);await sleep(3000);   // let the imagery load off camera
   await s.rec(1.5);
   await s.clickOn('#terrain_overlay_toggle',0.9);await s.rec(1.2);s.mark('terrain');
   if(pan[0]||pan[1]){const m=await mapPx(s,...tg[0]);const B=m.box,cx=(B.l+B.r)/2,cy=(B.t+B.b)/2;
@@ -312,7 +313,7 @@ async function featureSeaAirLand(b,file,{name,satellite=false,pan=[0,0]}){
   await s.clickOn('text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(1.5);
   s.setSpeed(4);await s.recUntil(async()=>(await nScans())>=2,150);s.setSpeed(1);await s.rec(0.8);
   await s.clickOn('text=View Scans',0.8).catch(()=>{});await s.rec(0.8);
-  for(let i=0;i<2;i++){const id=await openScan(s,/\(low\)$/).catch(()=>null);if(!id)break;await s.rec(1.8);if(i===0)s.mark('triage');
+  for(let i=0;i<2;i++){const id=await openScan(s,/\(low\)$/).catch(()=>null);if(!id)break;await s.rec(3.2);   // the scan image loads over the networkif(i===0)s.mark('triage');
     st=await state();const t=(st.targets||[]).find(x=>x.id===id);
     await s.clickOn(t&&t.real===false?'#rev_low':(i?'#rev_med':'#rev_high'),0.7).catch(()=>{});await s.rec(1.0);}
   await s.clickOn('text=Monitor',0.7).catch(()=>{});await s.rec(1.0);s.mark('routes');
