@@ -18,13 +18,14 @@ name: Record videos
 #                          for about 6 minutes
 #   make_sal_reel.sh       the single Sea, air and land video, the page-top backdrop loops, the top video and the
 #                          Multiple roles clip (site/media), live on the hosted demo, one seat for about 8 minutes
+#   make_tour.sh           the feature tour (site/media/tour.mp4): one live clip (Lyndhurst) plus the site clips
 on:
   workflow_dispatch:
     inputs:
       script:
         description: Script in tools/video to run
         type: choice
-        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh, make_sal_clips.sh, make_sal_reel.sh]
+        options: [make.sh, make_tour_classic.sh, make_lens_clips.sh, make_resolution_clip.sh, make_feature_clips.sh, make_studies.sh, make_live_all.sh, make_tour_from_clips.sh, make_sal_clips.sh, make_sal_reel.sh, make_tour.sh]
         default: make.sh
       args:
         description: Arguments for the script (for make_studies.sh, a folder and then clip names)

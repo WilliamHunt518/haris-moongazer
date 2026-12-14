@@ -75,7 +75,7 @@ nav a:hover{color:var(--ink)}
 .hero-bg .b1{left:0;width:40%;-webkit-mask-image:linear-gradient(90deg,#000 70%,transparent);mask-image:linear-gradient(90deg,#000 70%,transparent)}
 .hero-bg .b2{left:30%;width:40%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent);mask-image:linear-gradient(90deg,transparent,#000 25%,#000 75%,transparent)}
 .hero-bg .b3{left:60%;width:40%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 30%);mask-image:linear-gradient(90deg,transparent,#000 30%)}
-.hero-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.88) 42%,rgba(255,255,255,.5) 58%,rgba(255,255,255,.25) 100%)}
+.hero-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.7) 42%,rgba(255,255,255,.4) 58%,rgba(255,255,255,.25) 100%)}
 @media (max-width:860px){.hero-bg{position:relative;inset:auto;z-index:0;aspect-ratio:12/5}.hero-bg::after{display:none}}
 @media (prefers-reduced-motion:reduce){.hero-bg video{display:none}}
 @media (max-width:860px){.hero .wrap{grid-template-columns:1fr;gap:32px;padding-block:40px 24px}}
@@ -104,14 +104,14 @@ section.block{padding-block:72px}
 .feature.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
 .feature.flip .text{order:2}
 .feature .text{display:flex;flex-direction:column;gap:14px;min-width:0;position:sticky;top:90px}
-.feature h3{font-weight:700;font-size:30px;line-height:1.15}
+.feature h3{font:500 19px/1.35 var(--body);color:var(--ink);margin-top:8px}
 .feature .award-line{font:400 18px/1.3 var(--display);color:var(--muted)}
 .feature .paper{font-weight:600;text-decoration:none;border-bottom:1px solid currentColor;width:max-content}
 .feature .paper::after{content:" \2192"}
 .feature p{color:var(--ink)}
 .feature .used{font-size:13.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:12px}
 .feature .used b{color:var(--ink);font-weight:600}
-.tag{font:600 14px/1.3 var(--body);color:var(--accent)}
+.tag{display:block;font:700 30px/1.15 var(--display);color:var(--accent)}
 .media{min-width:0;display:flex;flex-direction:column;gap:12px}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{font:500 14px/1 var(--body);padding:8px 12px;border-radius:2px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
@@ -192,7 +192,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 <section class="hero">
   <div class="hero-bg" aria-hidden="true">
     <video class="b1" src="media/hero_village.mp4" poster="media/hero_village.jpg" muted loop playsinline autoplay preload="metadata" tabindex="-1"></video>
-    <video class="b2" src="media/hero_lake.mp4" poster="media/hero_lake.jpg" muted loop playsinline autoplay preload="metadata" tabindex="-1"></video>
+    <video class="b2" src="media/hero_delivery.mp4" poster="media/hero_delivery.jpg" muted loop playsinline autoplay preload="metadata" tabindex="-1"></video>
     <video class="b3" src="media/hero_cliffs.mp4" poster="media/hero_cliffs.jpg" muted loop playsinline autoplay preload="metadata" tabindex="-1"></video>
   </div>
   <div class="wrap">
@@ -223,7 +223,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 <div class="wrap shot">
   <figure>
     <video src="media/overview.mp4" poster="media/overview.webp" width="1600" height="900" muted loop playsinline autoplay aria-label="HARIS operator view in recorded runs of several features, including trucks and boats at work on real terrain"></video>
-    <figcaption>The operator view, in recorded runs of several features. <a href="media/tour.mp4">Watch the 1½-minute feature tour</a></figcaption>
+    <figcaption>The operator view, in recorded runs of several features. <a href="media/tour.mp4">Watch the feature tour</a></figcaption>
   </figure>
 </div>
 
@@ -237,8 +237,8 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 
     <article class="feature" id="predict">
       <div class="text">
-        <span class="tag">Predictive formal modelling for fleet management</span>
-        <h3>See what adding or removing a drone will do, before you do it</h3>
+        <span class="tag">Predictive formal modelling</span>
+        <h3>See the effect of adding or removing a drone</h3>
         <p>HARIS predicts when the mission will finish, and how that changes with one drone more or one fewer. See our study on how this affects operators.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-user-study-predictive-modelling/">Read the paper</a>
       </div>
@@ -255,7 +255,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature flip" id="seaairland">
       <div class="text">
         <span class="tag">Sea, air and land</span>
-        <h3>Drones, rescue trucks and boats on real terrain</h3>
+        <h3>Drones, trucks and boats on real terrain</h3>
         <p>Given some prep time, a script builds a road, track and water map of any area from OpenStreetMap, which can be checked and edited before use. Ground vehicles then drive fast on roads, slower on tracks and crawl over open ground; boats keep to rivers, lakes and the sea; drones fly straight.</p>
         <p class="used"><b>New in Moongazer.</b> Five ready-made areas: the River Itchen, the cliffs at Beachy Head, Windermere, the village of Lyndhurst, and Southampton Common.</p>
         <a class="paper" href="https://haris-moongazer.fly.dev/play?scenario=SeaAirLand/Itchen.json">Play it</a>
@@ -268,7 +268,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature" id="lenses">
       <div class="text">
         <span class="tag">Operator lenses</span>
-        <h3>Show the operator only the information they need, when they need it</h3>
+        <h3>Only the information the operator needs</h3>
         <p>Fully configurable interface with layers for uncertainty, comms range, predicted paths, explored ground or hazards. Each can be locked on, locked off or left to the operator.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
@@ -288,7 +288,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature flip" id="triage">
       <div class="text">
         <span class="tag">Scan review and triage</span>
-        <h3>Different subswarms with separate roles, all tasked by the human</h3>
+        <h3>Subswarms with separate roles</h3>
         <p>The operator commands an aerial swarm and triages casualties. Ground vehicles then serve them in that order on their own.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
@@ -300,7 +300,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature" id="roles">
       <div class="text">
         <span class="tag">Multiple roles</span>
-        <h3>An operator and an analyst on the same swarm</h3>
+        <h3>An operator and an analyst on one swarm</h3>
         <p>Several people can work on one live simulation, each in their own role. The operator plans the search while the analyst reviews what the drones find: asking for a sharper image sends a drone back, and every call the analyst makes clears a target from the operator's map.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the chapter</a>
       </div>
@@ -312,7 +312,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature flip" id="resolution">
       <div class="text">
         <span class="tag">Variable information quality</span>
-        <h3>Simulated image scans which can be requested at a cost</h3>
+        <h3>Sharper scans, at a cost</h3>
         <p>Drones send back compressed images of what they find. We let operators request higher quality at an overhead.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-visualisation-quality/">Read the paper</a>
       </div>
@@ -324,7 +324,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature" id="programmer">
       <div class="text">
         <span class="tag">Drone programmer</span>
-        <h3>Give every robot the same simple behaviour</h3>
+        <h3>One simple behaviour for every robot</h3>
         <p>Robots can be given their own rules, with only local knowledge and limited communication range.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the paper</a>
       </div>
@@ -341,7 +341,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     <article class="feature flip" id="abstraction">
       <div class="text">
         <span class="tag">Adaptive abstraction</span>
-        <h3>Zoom out from single drones to whole teams</h3>
+        <h3>From single drones to whole teams</h3>
         <p>A slider turns individual drones into heatmaps of teams. The operator can then command a whole team at once, which lightens their workload.</p>
         <a class="paper" href="https://williamhunt518.github.io/papers/paper-adaptive-workload/">Read the paper</a>
       </div>
@@ -452,6 +452,9 @@ docker compose up
 </footer>
 
 <script>
+// page-top backdrop: the sea, air and land loops run at 4x, so play them slower; the delivery loop is real time
+document.querySelectorAll('.hero-bg video').forEach(v=>{const r=/hero_delivery/.test(v.src)?0.7:0.4;v.defaultPlaybackRate=r;v.playbackRate=r;v.addEventListener('play',()=>{v.playbackRate=r;});});
+
 // media switchers: each button shows a video (.mp4) or a still image in the feature's stage
 document.querySelectorAll('[data-switch]').forEach(group=>{
   const vid=document.getElementById(group.dataset.switch), still=document.getElementById(group.dataset.switch+'-img');
