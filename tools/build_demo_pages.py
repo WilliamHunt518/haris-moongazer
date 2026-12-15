@@ -157,6 +157,25 @@ STUDIES = [
              "Ground vehicles respond to the triaged casualties in priority order."),
         ],
         "shared": "In this version one person plays both the operator and analyst roles on one screen.",
+        # The same use case remade in the Moongazer look, with the rescue trucks on the Common's roads and paths. The
+        # study links above stay classic; this one opens in the modern look.
+        "modern": {
+            "heading": "The Moongazer version: rescue trucks on the roads",
+            "lede": "The same use case on the same part of Southampton Common, in the current HARIS look. The rescue "
+                    "trucks now drive along the Common's roads, tracks and paths, and only crawl across open grass, so "
+                    "the quickest route to a casualty is rarely a straight line. Roads and water shows the map they "
+                    "use and the route each truck plans.",
+            "play": [("the Moongazer version", "Demos/DigitalTwinRoads.json")],
+            "clips": [
+                ("paper-digital-twin-roads-operator", "Operator",
+                 "The operator draws search areas and a patrol around the hub, auto-allocates the drones and turns on "
+                 "the map overlays."),
+                ("paper-digital-twin-roads-analyst", "Analyst",
+                 "Scans are triaged as high, medium or low priority, and the trucks set off along the paths."),
+                ("paper-digital-twin-roads-ground-teams", "Ground teams",
+                 "A rescue truck follows its planned route (purple) along the Common's tracks to a triaged casualty."),
+            ],
+        },
     },
 ]
 
@@ -194,6 +213,7 @@ h1{font:700 clamp(30px,4.4vw,46px)/1.08 var(--display);letter-spacing:-.01em;mar
 .tabs{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px 0}
 .tabs button{font:500 14px/1 var(--body);padding:9px 14px;border-radius:2px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+h2.section{font:700 clamp(24px,3vw,32px)/1.15 var(--display);margin:56px 0 0;padding-top:32px;border-top:1px solid var(--line)}
 .caption{padding:12px 16px 16px;color:var(--muted);font-size:15px;min-height:3.2em}
 .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:2px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--surface)}
@@ -233,13 +253,15 @@ FOOT = """<footer><div class="wrap">HARIS · Human And Robot Interactive Swarm s
 
 SCRIPT = """<script>
 (function(){
-  var v=document.getElementById('clip'),cap=document.getElementById('cap'),tabs=document.querySelectorAll('.tabs button');
-  function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
-    v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
-  tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
-  var want=(location.hash||'').slice(1);var start=tabs[0];
-  tabs.forEach(function(b){if(b.dataset.clip===want)start=b;});
-  if(start)show(start,false);
+  var want=(location.hash||'').slice(1);
+  document.querySelectorAll('.player').forEach(function(p){
+    var v=p.querySelector('video'),cap=p.querySelector('.caption'),tabs=p.querySelectorAll('.tabs button');
+    function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
+      v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
+    tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
+    var start=tabs[0];tabs.forEach(function(b){if(want&&b.dataset.clip===want){start=b;p.scrollIntoView();}});
+    if(start)show(start,false);
+  });
 })();
 </script>
 """
@@ -258,6 +280,27 @@ def playable_links(st):
     return [(label, f"{base}/play?scenario={quote(f)}&look=classic") for label, f in st.get("play", [])]
 
 
+def player(sid, clips):
+    out = ['<div class="player">\n']
+    if len(clips) > 1:
+        out.append('<div class="tabs" role="group" aria-label="Choose a clip">\n')
+        for cid, label, cap in clips:
+            short = cid[len(sid) + 1:] if cid.startswith(sid + "-") else cid.split("-")[-1]
+            out.append(f'  <button type="button" data-clip="{esc(short)}" data-src="../media/{cid}.mp4" '
+                       f'data-poster="../media/{cid}-poster.webp" data-caption="{esc(cap)}">{esc(label)}</button>\n')
+        out.append('</div>\n')
+    first = clips[0]
+    out.append(f'<video controls playsinline preload="metadata" poster="../media/{first[0]}-poster.webp" '
+               f'src="../media/{first[0]}.mp4"></video>\n')
+    out.append(f'<p class="caption">{esc(first[2])}</p>\n')
+    if len(clips) == 1:
+        # Keep the same markup hooks so the script works with one clip
+        out.append(f'<div class="tabs" hidden><button type="button" data-clip="" data-src="../media/{first[0]}.mp4" '
+                   f'data-poster="../media/{first[0]}-poster.webp" data-caption="{esc(first[2])}"></button></div>\n')
+    out.append('</div>\n')
+    return "".join(out)
+
+
 def page(st):
     out = [HEAD.format(title=esc(st["title"]) + " · HARIS demo", desc=esc(st["lede"][:200]), up="../")]
     playable = playable_links(st)
@@ -269,22 +312,7 @@ def page(st):
                f'<p class="lede">{esc(st["lede"])}</p>\n')
     if st.get("shared"):
         out.append(f'<p class="shared">{esc(st["shared"])}</p>\n')
-    out.append('<div class="player">\n')
-    if len(st["clips"]) > 1:
-        out.append('<div class="tabs" role="group" aria-label="Choose a clip">\n')
-        for cid, label, cap in st["clips"]:
-            short = cid[len(st["id"]) + 1:] if cid.startswith(st["id"] + "-") else cid.split("-")[-1]
-            out.append(f'  <button type="button" data-clip="{esc(short)}" data-src="../media/{cid}.mp4" '
-                       f'data-poster="../media/{cid}-poster.webp" data-caption="{esc(cap)}">{esc(label)}</button>\n')
-        out.append('</div>\n')
-    first = st["clips"][0]
-    out.append(f'<video id="clip" controls playsinline preload="metadata" poster="../media/{first[0]}-poster.webp" '
-               f'src="../media/{first[0]}.mp4"></video>\n')
-    out.append(f'<p class="caption" id="cap">{esc(first[2])}</p>\n</div>\n')
-    if len(st["clips"]) == 1:
-        # Keep the same markup hooks so the script works with one clip
-        out.append(f'<div class="tabs" hidden><button type="button" data-clip="" data-src="../media/{first[0]}.mp4" '
-                   f'data-poster="../media/{first[0]}-poster.webp" data-caption="{esc(first[2])}"></button></div>\n')
+    out.append(player(st["id"], st["clips"]))
     out.append('<div class="cta">\n')
     for label, href in playable:
         out.append(f'  <a class="btn primary" href="{esc(href)}">Play {esc(label)}</a>\n')
@@ -296,6 +324,15 @@ def page(st):
         out.append('<p class="shared">Play runs a private copy of HARIS in your browser for up to 30 minutes. It can '
                    'take a few seconds to start, nothing personal is recorded, and if both seats are taken you can '
                    'try again in a few minutes.</p>\n')
+    m = st.get("modern")
+    # shown once its clips have been recorded (make_studies.sh writes them to site/demos/media)
+    if m and all(os.path.exists(os.path.join(SITE, "demos", "media", c[0] + ".mp4")) for c in m["clips"]):
+        out.append(f'<h2 class="section">{esc(m["heading"])}</h2>\n<p class="lede">{esc(m["lede"])}</p>\n')
+        out.append(player(st["id"], m["clips"]))
+        links = [(l, h.replace("look=classic", "look=modern")) for l, h in playable_links(m)]
+        if links:
+            out.append('<div class="cta">\n' + "".join(
+                f'  <a class="btn primary" href="{esc(h)}">Play {esc(l)}</a>\n' for l, h in links) + '</div>\n')
     out.append('<p class="about">These clips were recorded in HARIS, an open-source simulator for studying how people '
                'supervise swarms of drones and ground robots. The study ran in HARIS, and the clips recreate its task '
                'in the current version.' + ('' if playable else ' A playable version of this demo will appear on this page.')
