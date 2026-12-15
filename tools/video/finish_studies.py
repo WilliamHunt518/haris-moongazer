@@ -29,6 +29,9 @@ POSTER = {
     "paper-digital-twin-operator": "overlays+2.0",
     "paper-digital-twin-analyst": "triage+-0.6",
     "paper-digital-twin-ground-teams": 20,
+    "paper-digital-twin-roads-operator": "overlays+3.0",
+    "paper-digital-twin-roads-analyst": "trucks+2.0",
+    "paper-digital-twin-roads-ground-teams": "zoom+6.0",
 }
 # loop name -> (clip, start, end)
 LOOP = {

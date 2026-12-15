@@ -19,10 +19,10 @@
 <p class="authors">A. O. Abioye, A. Landowska, W. Hunt, H. Maior, S. D. Ramchurn, M. Naiseh, A. Banks, M. D. Soorati</p>
 <p class="lede">An interface that adapts to the operator&#x27;s workload. As workload rises, individual drones and tasks are grouped into areas on a heatmap, so there is less to track. Here the workload level is set with a slider; in the study it came from an fNIRS brain-activity measurement.</p>
 <div class="player">
-<video id="clip" controls playsinline preload="metadata" poster="../media/paper-adaptive-workload-heatmap-poster.webp" src="../media/paper-adaptive-workload-heatmap.mp4"></video>
-<p class="caption" id="cap">The slider raises and lowers the workload level: at high workload the map switches to the heatmap, and at low workload back to individual drones and tasks.</p>
-</div>
+<video controls playsinline preload="metadata" poster="../media/paper-adaptive-workload-heatmap-poster.webp" src="../media/paper-adaptive-workload-heatmap.mp4"></video>
+<p class="caption">The slider raises and lowers the workload level: at high workload the map switches to the heatmap, and at low workload back to individual drones and tasks.</p>
 <div class="tabs" hidden><button type="button" data-clip="" data-src="../media/paper-adaptive-workload-heatmap.mp4" data-poster="../media/paper-adaptive-workload-heatmap-poster.webp" data-caption="The slider raises and lowers the workload level: at high workload the map switches to the heatmap, and at low workload back to individual drones and tasks."></button></div>
+</div>
 <div class="cta">
   <a class="btn primary" href="https://haris-moongazer.fly.dev/play?scenario=Demos/AdaptiveWorkload.json&amp;look=classic">Play the adaptive interface</a>
   <a class="btn" href="https://williamhunt518.github.io/papers/paper-adaptive-workload/">Read about the paper</a>
@@ -34,13 +34,15 @@
 </div></main>
 <script>
 (function(){
-  var v=document.getElementById('clip'),cap=document.getElementById('cap'),tabs=document.querySelectorAll('.tabs button');
-  function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
-    v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
-  tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
-  var want=(location.hash||'').slice(1);var start=tabs[0];
-  tabs.forEach(function(b){if(b.dataset.clip===want)start=b;});
-  if(start)show(start,false);
+  var want=(location.hash||'').slice(1);
+  document.querySelectorAll('.player').forEach(function(p){
+    var v=p.querySelector('video'),cap=p.querySelector('.caption'),tabs=p.querySelectorAll('.tabs button');
+    function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
+      v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
+    tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
+    var start=tabs[0];tabs.forEach(function(b){if(want&&b.dataset.clip===want){start=b;p.scrollIntoView();}});
+    if(start)show(start,false);
+  });
 })();
 </script>
 <footer><div class="wrap">HARIS · Human And Robot Interactive Swarm simulator · open source research platform</div></footer>

@@ -30,6 +30,7 @@ h1{font:700 clamp(30px,4.4vw,46px)/1.08 var(--display);letter-spacing:-.01em;mar
 .tabs{display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px 0}
 .tabs button{font:500 14px/1 var(--body);padding:9px 14px;border-radius:2px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .tabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+h2.section{font:700 clamp(24px,3vw,32px)/1.15 var(--display);margin:56px 0 0;padding-top:32px;border-top:1px solid var(--line)}
 .caption{padding:12px 16px 16px;color:var(--muted);font-size:15px;min-height:3.2em}
 .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:2px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--surface)}

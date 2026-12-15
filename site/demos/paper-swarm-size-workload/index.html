@@ -23,8 +23,8 @@
   <button type="button" data-clip="task" data-src="../media/paper-swarm-size-workload-task.mp4" data-poster="../media/paper-swarm-size-workload-task-poster.webp" data-caption="A 12-drone episode: a yellow drone disappears, the operator reports it and answers the review. The next episode, with 8 drones, follows.">One episode</button>
   <button type="button" data-clip="size-change" data-src="../media/paper-swarm-size-workload-size-change.mp4" data-poster="../media/paper-swarm-size-workload-size-change-poster.webp" data-caption="Consecutive episodes with a big jump in swarm size, from 8 drones to 20 and back down to 12.">Size change</button>
 </div>
-<video id="clip" controls playsinline preload="metadata" poster="../media/paper-swarm-size-workload-task-poster.webp" src="../media/paper-swarm-size-workload-task.mp4"></video>
-<p class="caption" id="cap">A 12-drone episode: a yellow drone disappears, the operator reports it and answers the review. The next episode, with 8 drones, follows.</p>
+<video controls playsinline preload="metadata" poster="../media/paper-swarm-size-workload-task-poster.webp" src="../media/paper-swarm-size-workload-task.mp4"></video>
+<p class="caption">A 12-drone episode: a yellow drone disappears, the operator reports it and answers the review. The next episode, with 8 drones, follows.</p>
 </div>
 <div class="cta">
   <a class="btn primary" href="https://haris-moongazer.fly.dev/play?scenario=Demos/SwarmSizeDemo.json&amp;look=classic">Play the monitoring task</a>
@@ -37,13 +37,15 @@
 </div></main>
 <script>
 (function(){
-  var v=document.getElementById('clip'),cap=document.getElementById('cap'),tabs=document.querySelectorAll('.tabs button');
-  function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
-    v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
-  tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
-  var want=(location.hash||'').slice(1);var start=tabs[0];
-  tabs.forEach(function(b){if(b.dataset.clip===want)start=b;});
-  if(start)show(start,false);
+  var want=(location.hash||'').slice(1);
+  document.querySelectorAll('.player').forEach(function(p){
+    var v=p.querySelector('video'),cap=p.querySelector('.caption'),tabs=p.querySelectorAll('.tabs button');
+    function show(b,play){tabs.forEach(function(x){x.setAttribute('aria-pressed',x===b);});
+      v.poster=b.dataset.poster;v.src=b.dataset.src;cap.textContent=b.dataset.caption;if(play)v.play().catch(function(){});}
+    tabs.forEach(function(b){b.addEventListener('click',function(){show(b,true);});});
+    var start=tabs[0];tabs.forEach(function(b){if(want&&b.dataset.clip===want){start=b;p.scrollIntoView();}});
+    if(start)show(start,false);
+  });
 })();
 </script>
 <footer><div class="wrap">HARIS · Human And Robot Interactive Swarm simulator · open source research platform</div></footer>

@@ -362,6 +362,69 @@ const featureSalReelCliffs=b=>featureSeaAirLand(b,'SeaAirLand/Clips/BeachyHead.j
            [[50.736122,0.249308],[50.736593,0.252688],[50.736979,0.256068]]]});
 const featureSalReelLake=b=>featureSeaAirLand(b,'SeaAirLand/Clips/Windermere.json',{name:'feature_sal_reel_lake',satellite:true,pan:[-140,0],reel:16});
 
+// ---- The hurricane-response use case, Moongazer version (Demos/DigitalTwinRoads.json) ------------------------------
+// The digital twin chapter's use case remade in the Moongazer look: the same Common, drones and casualties, but the two
+// rescue trucks follow the Common's roads, tracks and paths, and Roads and water shows them and the trucks' routes.
+// The study clips above stay classic (Demos/DigitalTwin.json); these are separate. Same three views: the operator, the
+// analyst, and the ground teams.
+const UR_FILE='Demos/DigitalTwinRoads.json';
+const usecase=(b,name,o={})=>feature(b,name,o);
+async function urStart(s,{draw=false}={}){
+  await s.start(UR_FILE,{simSpeed:4});
+  const st=await state();await fitTo(s,st.targets.map(ll),{top:110,left:60,bottom:40,right:60});await s.rec(draw?1.5:0.3);
+  if(!await s.page.isChecked('#terrain_overlay_toggle').catch(()=>true)){
+    if(draw)await s.clickOn('#terrain_overlay_toggle',0.9);else await s.page.click('#terrain_overlay_toggle').catch(()=>{});await s.rec(0.6);}
+  if(draw){   // the operator draws the areas and the patrol with the pointer
+    await s.clickOn('text=Task Edit',0.7).catch(()=>{});await s.clickOn('#add_region_task_mode',0.7);
+    for(const [a,c] of DT_AREAS){await drawArea(s,[a,c],48);if(!s.marks.area1)s.mark('area1');}
+    await s.clickOn('#add_patrol_task_mode',0.7);
+    const P=[];for(let i=0;i<DT_PATROL.length;i+=2)P.push([DT_PATROL[i],DT_PATROL[i+1]]);await drawPatrol(s,P.concat([P[0]]));
+    s.mark('areas');await s.clickOn('#pan_mode',0.5).catch(()=>{});
+    await s.clickOn('text=Run Auto Allocation',0.8);await s.rec(1.2);
+    await s.clickOn('text=Confirm Allocation',0.7);}
+  else{
+    for(const [a,c] of DT_AREAS)await post('/tasks/region',{corners:box(a,c,0.0015,0.0022)});
+    await post('/tasks/patrol',{path:DT_PATROL.concat(DT_PATROL.slice(0,2)).join(',')});
+    await post('/allocation/auto-allocate');await post('/allocation/confirm');}
+  await fillAllocation();s.mark('allocated');
+  if(!draw)await s.page.click('text=Monitor').catch(()=>{});await s.rec(1.0);}
+// Triage the scans that have arrived (API), leaving `keep` untouched; real casualties cycle high, medium, low
+async function urTriageAll(seen,keep=null){const st=await state();
+  for(const [tid,ref] of Object.entries(st.storedImages||{})){if(seen[tid]||tid===keep)continue;seen[tid]=1;
+    const t=(st.targets||[]).find(x=>x.id===tid);
+    await post('/review/classify',t&&t.real===false?{ref,status:false}:{ref,priority:[3,2,1][(Object.keys(seen).length-1)%3]});}}
+async function urOperator(b){const s=await usecase(b,'dt_roads_operator');await urStart(s,{draw:true});
+  s.setSpeed(4);await s.rec(10);s.setSpeed(1);
+  s.mark('overlays');await s.clickOn('#explored_overlay_toggle',0.8);await s.rec(1.0);s.setSpeed(4);await s.rec(10);s.setSpeed(1);
+  await s.clickOn('#hazard_overlay_toggle',0.8);await s.rec(1.0);s.setSpeed(4);await s.rec(8);s.setSpeed(1);
+  await s.clickOn('#hazard_overlay_toggle',0.6);await s.clickOn('#explored_overlay_toggle',0.6);await s.rec(1.5);return s;}
+async function urAnalyst(b){const s=await usecase(b,'dt_roads_analyst');await urStart(s);
+  s.setSpeed(4);await s.recUntil(async()=>(await nScans())>=4,150);s.setSpeed(1);await s.rec(0.6);
+  await s.clickOn('text=View Scans',0.8);await s.rec(1.0);
+  for(let i=0;i<3;i++){const id=await openScan(s,/\(low\)$/).catch(()=>null);if(!id)break;await s.rec(2.4);if(i===0)s.mark('triage');
+    const st=await state();const t=(st.targets||[]).find(x=>x.id===id);
+    await s.clickOn(t&&t.real===false?'#rev_low':PRIO[i%3],0.7).catch(()=>{});await s.rec(1.2);}
+  // back on the map, the trucks set off along the paths to what was just triaged
+  await s.clickOn('text=Monitor',0.8);s.mark('trucks');await s.rec(1.0);s.setSpeed(4);await s.rec(12);s.setSpeed(1);await s.rec(1.0);return s;}
+async function urGround(b){const s=await usecase(b,'dt_roads_ground');await urStart(s);
+  const seen={};let keep=null;let zoomed=false;s.setSpeed(4);const t0=s.outTime();
+  await s.recUntil(async()=>{const st=await state();
+    if(!keep){const f=(st.targets||[]).find(t=>t.real===false);keep=f&&f.id;}   // one left, so the mission does not end
+    await urTriageAll(seen,keep);if(Object.keys(seen).length&&!s.marks.firstTriage)s.mark('firstTriage');
+    // once a truck is under way, glide over and zoom in (one wheel step) on it; then the map follows that truck
+    const mv=st.agents.filter(a=>/GROUND/.test(String(a.movement))&&(a.route||[]).length);
+    if(!zoomed&&mv.length&&(s._mvAt=s._mvAt||s.outTime())&&s.outTime()-s._mvAt>1.0){zoomed=mv[0].id;
+      const m=await mapPx(s,...ll(mv[0]));
+      if(m){const B=m.box,x=Math.min(Math.max(m.x,B.l+160),B.r-160),y=Math.min(Math.max(m.y,B.t+160),B.b-120);
+        s.setSpeed(1);await s.glide(x,y,0.8);s.mark('zoom');await s.page.mouse.wheel(0,-120);await s.rec(1.0);s.setSpeed(4);}}
+    const a=zoomed&&(mv.find(x=>x.id===zoomed)||mv[0]);if(a){zoomed=a.id;const m=await mapPx(s,...ll(a));
+      if(m){const B=m.box;if(m.x<B.l+220||m.x>B.r-220||m.y<B.t+170||m.y>B.b-170)
+        await s.page.evaluate(([lat,lng,GM])=>{const g=eval(GM);if(g)g.panTo(new google.maps.LatLng(lat,lng));},[...ll(a),GM]);}}
+    // stop a few seconds after the last truck has arrived
+    if(mv.length)s._busyAt=s.outTime();const idle=s.marks.zoom&&s.outTime()-(s._busyAt||0)>4;
+    return idle||s.outTime()-t0>=50||st.inProgress===false||st.time>=290;},300);
+  s.setSpeed(1);await s.rec(1.0);return s;}
+
 
 // ---- Multiple roles: an operator and an analyst on one simulation (the resolution study on two screens) ------------
 // The page becomes two frames of the same scenario page side by side, so both screens show one simulation (on the
@@ -526,6 +589,9 @@ const CLIPS={
   'feature-sal-reel-cliffs':featureSalReelCliffs,
   'feature-sal-reel-lake':featureSalReelLake,
   'feature-roles':featureRoles,
+  'paper-digital-twin-roads-operator':urOperator,
+  'paper-digital-twin-roads-analyst':urAnalyst,
+  'paper-digital-twin-roads-ground-teams':urGround,
 };
 if(require.main===module)(async()=>{const b=await browser();
   for(const n of process.argv.slice(2)){if(!CLIPS[n])throw new Error('unknown clip '+n);

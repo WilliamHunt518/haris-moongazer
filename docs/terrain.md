@@ -11,6 +11,8 @@ Ready-made demos (launch page tile "Sea, air and land", files in `server/web/sce
 | `Windermere.json` | Bowness-on-Windermere | A lake with an island (Belle Isle) and two shores; the far shore has no road link, so only boats reach it quickly |
 | `Common.json` | Southampton Common | The original use case (`usecase.json`, which is unchanged) with trucks on roads and tracks |
 
+`Demos/DigitalTwinRoads.json` is the digital twin chapter's hurricane response (`Demos/DigitalTwin.json`, which is unchanged) on the same terrain: the same drones, casualties and map overlays, with the two trucks starting on the paths at the hub. Its clips (`paper-digital-twin-roads-*` in `tools/video/studies.js`) are in the Moongazer look and appear on that study's demo page as a second section once recorded.
+
 All of this comes from a terrain file made **before** the study or demo, so nothing is downloaded while the simulator runs and it works offline and on the hosted demo.
 
 ## 1. Make the terrain file (prep time)
