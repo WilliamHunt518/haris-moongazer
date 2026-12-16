@@ -44,7 +44,7 @@ flowchart LR
 
 ## Server
 
-The server is plain Java 21 with two dependencies (Gson and, for the legacy real-drone link, the RabbitMQ client). The HTTP server is the embedded [JLHTTP](https://www.freeutils.net/source/jlhttp/) in `tool/HttpServer.java`, so nothing else needs installing.
+The server is plain Java 21 with one dependency (Gson). The HTTP server is the embedded [JLHTTP](https://www.freeutils.net/source/jlhttp/) in `tool/HttpServer.java`, so nothing else needs installing.
 
 | Package | Contents |
 |---|---|
@@ -111,7 +111,7 @@ All agents extend `server.model.agents.Agent`.
 | `AgentHub`, `AgentHubProgrammed` | The base station. The programmed hub relays tasks and information to programmed agents. |
 | `AgentCommunicating` | A virtual agent that also exchanges messages like a programmed one, so manual and programmed agents can work together. |
 | `AgentGhost` | Where the hub believes an agent to be, under communication limits. This is what the operator sees. |
-| `AgentReal` | A real drone connected through the legacy Android controller. Not used in Moongazer; see [real drones and manual control](legacy/real-drones.md). |
+| `AgentReal` | A real drone connected through the vehicle gateway (`server/vehicles/VehicleGateway.java`, `SafetyPolicy.java`). It doesn't move itself: its position comes from the drone's telemetry, and the gateway turns its route into missions within the scenario's limits. See [Real vehicles](real-vehicles.md). |
 
 ## The drone programmer
 
@@ -214,12 +214,12 @@ Some parts of the repository come from HutSim and are kept but not maintained:
 
 | Path | What it is |
 |---|---|
-| `controller/` | The Android app that linked real DJI drones to the server over RabbitMQ |
-| `server/src/server/QueueManager.java`, `AgentReal` | The server side of that link |
+| `controller/` | The 2016 Android app that linked real DJI drones to the server over RabbitMQ (the server side has been removed; `controller-msdk5/` replaces it) |
 | `server/build.xml`, `server/hut.jar`, `server/jarFolder/`, `server/simulator.run/`, `server/hut-server.iml` | The old Ant/IntelliJ build and a prebuilt jar, replaced by Gradle |
 | `server/libs/` | Jars from before Gradle, and an uninstalled PRISM 4.7 for Linux. The Gradle build doesn't use them. |
 | `server/src/server/MultiSim.java`, `SimRunner.java` | An experiment in running several simulators in one JVM |
 | `server/src/server/Modeller.java` | The earlier success-chance predictor based on precomputed tables |
 | `server/Testing/` | An old Selenium web test |
 | `server/web/scenarios/unusued/`, `Testing/` | Scenarios from past experiments and development |
-| [`docs/legacy/real-drones.md`](legacy/real-drones.md) | What is known about the real-drone and manual-control code, for later |
+| [`docs/real-vehicles.md`](real-vehicles.md) | The vehicle gateway, its protocol and safety rules, and the adapters (fake drone, DJI) |
+| [`docs/legacy/real-drones.md`](legacy/real-drones.md) | The old HutSim real-drone link and the manual-control code |

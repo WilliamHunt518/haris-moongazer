@@ -192,6 +192,10 @@ public abstract class Agent extends MObject implements Serializable {
         manuallyControlled = !manuallyControlled;
     }
 
+    public void setManuallyControlled(boolean manuallyControlled) {
+        this.manuallyControlled = manuallyControlled;
+    }
+
     public void setWorking(boolean workingStatus) {
         this.working = workingStatus;
     }

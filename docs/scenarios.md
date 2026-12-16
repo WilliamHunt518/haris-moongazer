@@ -259,6 +259,17 @@ A `scouting` block turns a scenario into the AAMAS 2023 demo (Hunt et al., *Demo
 ]
 ```
 
+## Real vehicles
+
+A `realVehicles` block lets real drones join the mission through the vehicle gateway, within a geofence and altitude and speed limits. Without it, real drones are refused. Example: `RealVehicles_Test.json`. Keys, safety rules and the protocol are in [Real vehicles](real-vehicles.md).
+
+```json
+"realVehicles": {
+  "geofence": { "centre": { "lat": 50.9365, "lng": -1.3965 }, "radius": 350 },
+  "maxAltitude": 40, "cruiseAltitude": 25, "maxSpeed": 5, "linkLossAction": "hold"
+}
+```
+
 ## Swarm degradation study
 
 An `episodes` list turns a scenario into Will Hunt's swarm degradation study (ported from the `exp_degradation_coloured` branch; see the [archive index](legacy/branches.md)). Each episode clears the map and shows `numAgents` colour-coded drones: one leader flies off and the rest flock after it. `degradationTime` seconds in, one drone of colour `degColour` disappears without any notice, and the participant presses **Space** (or the button) as soon as they see it. Episodes follow each other straight away and the scenario ends after the last one. The view is a fixed satellite map with drone ids hidden, and the study runs at its original 15 ticks per second.

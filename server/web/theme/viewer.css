@@ -194,3 +194,10 @@
 .sv-g-feeds { border-bottom: 1px solid rgba(255,255,255,.08); padding-bottom: 6px; margin-bottom: 6px; }
 .sv-snap-msg { margin-left: 8px; }
 .sv-act-play { min-width: 96px; }
+
+/* Real-vehicle box in the agent popup on the map (vehicle gateway) */
+.mg-vehicle-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid #d5dde3; font-size: 13px; line-height: 1.5; }
+.mg-vehicle-box b { display: inline-block; min-width: 64px; color: #4a5a66; font-weight: 600; }
+.mg-vehicle-title { font-weight: 700; margin-bottom: 4px; }
+.mg-vehicle-actions { display: flex; gap: 6px; margin-top: 8px; }
+.mg-vehicle-actions button { flex: 1; padding: 5px 6px; border: 1px solid #9fb1bd; border-radius: 5px; background: #f3f6f8; cursor: pointer; }

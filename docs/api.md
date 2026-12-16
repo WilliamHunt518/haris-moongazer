@@ -123,13 +123,25 @@ Available when the loaded scenario has a `strattac` block. See [HARIS Studio](st
 | GET | `/strattac/results` | | The participant file so far, as a download named `study_<participant>_<condition>_<seed>.json`. **404** if no study is loaded. |
 | GET | `/strattac/snapshot` | | A mid-session snapshot (live state plus every event so far), as a download. **404** if no study is loaded. |
 
+## Real vehicles (`/vehicles`)
+
+The vehicle gateway for real drones; refused in the online demo. Full protocol in [Real vehicles](real-vehicles.md).
+
+| Method | Path | Body | Description |
+|---|---|---|---|
+| GET | `/vehicles` | | `{protocol, enabled, limits, vehicles}`: the mission's limits and every connected vehicle |
+| POST | `/vehicles` | JSON `{protocol, platform, model, name, position, key, video}` | Register a vehicle. Returns `{id, token, telemetryHz, limits}`. **403** if the mission has no `realVehicles` |
+| POST | `/vehicles/<id>/telemetry` | JSON `{position, heading, battery, control, flightState, command, message}`, header `X-Vehicle-Token` | Report state; the answer carries the latest command. **404**: register again |
+| POST | `/vehicles/<id>/command` | JSON `{type: hold \| rth \| resume}` | Operator command from the map popup |
+| DELETE | `/vehicles/<id>` | | Remove a vehicle |
+
 ## Legacy
 
-These remain from HutSim and the real-drone link. They are kept but are not used by the Moongazer interface. See [real drones and manual control](legacy/real-drones.md).
+These remain from HutSim. They are kept but are not used by the Moongazer interface. See [real drones and manual control](legacy/real-drones.md).
 
 | Method | Path | Params | Description |
 |---|---|---|---|
-| POST | `/register` | `lat`, `lon` | Register a real drone. |
+| POST | `/register` | | Old real-drone registration. Now answers **410**: use `POST /vehicles`. |
 | POST | `/teleop` | `linear`, `angular`, `id` | Drive an agent directly. |
 | POST | `/ardrone_pos` | `id`, `x`, `y`, `a` | Set an AR.Drone's position. |
 | POST | `/configjson` | `agent` | Save agents as a starting configuration. |

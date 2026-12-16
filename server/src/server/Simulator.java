@@ -40,7 +40,6 @@ public class Simulator {
     private final State state;
     private final Sensor sensor;
 
-    //private final QueueManager queueManager;
     private final AgentController agentController;
     private final TaskController taskController;
     private final TargetController targetController;
@@ -58,6 +57,7 @@ public class Simulator {
     private final ImageController imageController;
     private final ScoutingController scoutingController;
     private final FeedController feedController;
+    private final server.vehicles.VehicleGateway vehicleGateway;
     private final EpisodeController episodeController;
     private final StratTacController stratTacController;
     private volatile String scenarioPage = null;  // Page the launcher opens for this scenario ("page" key); null = sandbox
@@ -97,7 +97,6 @@ public class Simulator {
         sensor = new Sensor(this);
         connectionController = new ConnectionController(this);
         allocator = new Allocator(this);
-        //queueManager = new QueueManager(this);
         agentController = new AgentController(this, sensor);
         taskController = new TaskController(this);
         hazardController = new HazardController(this);
@@ -110,10 +109,10 @@ public class Simulator {
         imageController = new ImageController(this);
         scoutingController = new ScoutingController(this);
         feedController = new FeedController(this);
+        vehicleGateway = new server.vehicles.VehicleGateway(this);
         episodeController = new EpisodeController(this);
         stratTacController = new StratTacController(this);
 
-        //queueManager.initDroneDataConsumer();
     }
 
     public static void main(String[] args) {
@@ -272,6 +271,9 @@ public class Simulator {
 
             // PFM missions keep the study engine's 5 s settling delay before agents start
             if (!state.isPfmMission() || state.getTime() > 5) {
+                // Real vehicles: link checks and their commands follow the allocation (server.vehicles)
+                vehicleGateway.tick();
+
 
                 if (state.getAllocationStyle().equals("dynamic")) {
                     if (state.getTasks().size() == 0) {// && getState().getHub() instanceof AgentHub && ((AgentHub) getState().getHub()).allAgentsNear()) {
@@ -344,6 +346,14 @@ public class Simulator {
                                         } else {
                                             av.heartbeat();
                                         }
+                                    }
+                                } else if (agent instanceof AgentReal ar) {
+                                    // Gateway vehicle: its position comes from telemetry; the sim only tracks arrival
+                                    // and, when it is free and in HARIS's control, offers it a task like the others
+                                    if (ar.getTask() != null) {
+                                        ar.step(false);
+                                    } else if (server.vehicles.VehicleGateway.canTakeTask(ar) && getTaskController().checkForFreeTasks()) {
+                                        getAllocator().dynamicAssign(ar);
                                     }
                                 }
                             }
@@ -698,7 +708,6 @@ public class Simulator {
             LOGGER.addHandler(fileHandler);
             state.resetLogger(fileHandler);
             taskController.resetLogger(fileHandler);
-            //queueManager.resetLogger(fileHandler);
             agentController.resetLogger(fileHandler);
             targetController.resetLogger(fileHandler);
             connectionController.resetLogger(fileHandler);
@@ -708,6 +717,7 @@ public class Simulator {
             modelCaller.resetLogger(fileHandler);
             scoutingController.resetLogger(fileHandler);
             feedController.resetLogger(fileHandler);
+            vehicleGateway.resetLogger(fileHandler);
             episodeController.resetLogger(fileHandler);
             stratTacController.resetLogger(fileHandler);
             currentLogFile = fileName;
@@ -1117,6 +1127,9 @@ public class Simulator {
             // Camera and video feeds for the sensor viewer (see FeedController)
             feedController.configure(GsonUtils.getValue(obj, "cameraFeeds"));
 
+            // Real vehicles through the vehicle gateway (docs/real-vehicles.md); refused unless the scenario opts in
+            vehicleGateway.configure(GsonUtils.getValue(obj, "realVehicles"));
+
             // Progressive-resolution scouting (AAMAS 2023 demo): must be read before the targets
             if (GsonUtils.hasKey(obj, "scouting")) {
                 Object scoutingJson = GsonUtils.getValue(obj, "scouting");
@@ -1295,11 +1308,6 @@ public class Simulator {
         return targetController;
     }
 
-    public QueueManager getQueueManager() {
-    //    return queueManager;
-        return null;
-    }
-
     public EpisodeController getEpisodeController() {
         return episodeController;
     }
@@ -1324,6 +1332,10 @@ public class Simulator {
         } catch (Exception e) {
             LOGGER.warning("Could not summarise the study log: " + e.getMessage());
         }
+    }
+
+    public server.vehicles.VehicleGateway getVehicleGateway() {
+        return vehicleGateway;
     }
 
     public FeedController getFeedController() {
@@ -1372,6 +1384,8 @@ public class Simulator {
      * Behaviour per simulated second stays the same; only smoothness (tick rate) and pace (speed) change.
      */
     public synchronized void setTiming(Double speed, Double tickRate) {
+        // Real vehicles fly in real time, so the mission can't be sped up or slowed down while one is connected
+        if (speed != null && vehicleGateway != null && vehicleGateway.hasVehicles()) speed = 1.0;
         if (speed != null && !speed.isNaN())
             simSpeed = Math.max(MIN_SIM_SPEED, Math.min(HostedMode.maxSpeed(MAX_SIM_SPEED), speed));
         if (tickRate != null && !tickRate.isNaN())

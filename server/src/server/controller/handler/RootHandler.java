@@ -190,33 +190,9 @@ public class RootHandler extends RestHandler {
 
     }
 
+    /** The old RabbitMQ registration of HutSim's DJI app. Replaced by the vehicle gateway (POST /vehicles). */
     private void handleRegister(Request req, Response resp) throws IOException {
-        //TODO sort out registration request so it can use normal methods
-//        Map<String, String> params = req.getParams();
-//        List<String> expectedKeys = Arrays.asList("lat", "lon");
-//        if (!checkParams(params, expectedKeys, resp)) {
-//            System.out.println("Test");
-//            return;
-//        }
-//        double lat = Double.parseDouble(params.get("lat"));
-//        double lng = Double.parseDouble(params.get("lon"));
-
-        JsonObject jsonReq = new JsonParser().parse(req.getBodyContent()).getAsJsonObject();
-        double lat = Double.parseDouble(jsonReq.get("lat").getAsString());
-        double lng = Double.parseDouble(jsonReq.get("lon").getAsString());
-
-        //TODO Send heading on register agent
-        Agent agent = simulator.getAgentController().addRealAgent(lat, lng, 0d);
-        simulator.getQueueManager().addQueue("UAV_TaskQueue_" + agent.getId());
-        LOGGER.info(String.format("%s; RGAG; Registered agent (id, lat, lng); %s; %s; %s", Simulator.instance.getState().getTime(), agent.getId(), agent.getCoordinate().getLatitude(), agent.getCoordinate().getLongitude()));
-
-        JsonObject jsonResp = new JsonObject();
-        jsonResp.addProperty("URI", simulator.getQueueManager().getCloudURI());
-        jsonResp.addProperty("ID", agent.getId());
-        jsonResp.addProperty("Altitude", AgentController.nextAgentAltitude++);
-
-        resp.getHeaders().add("Content-type", "application/json; charset=utf-8");
-        resp.send(200, jsonResp.toString());
+        resp.send(410, "Replaced by the vehicle gateway: POST /vehicles (see docs/real-vehicles.md)");
     }
 
 }

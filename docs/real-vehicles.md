@@ -1,0 +1,158 @@
+# Real vehicles
+
+HARIS can put real drones into a mission next to (or instead of) simulated ones. A real drone appears on the map like any other agent, takes tasks from the same allocator, and is shown with a **Real vehicle** box in its popup (link, who is in control, altitude, battery, and Hold / Return home / Resume tasks buttons).
+
+HARIS doesn't talk to any drone directly. It runs a **vehicle gateway**: a small, platform-neutral protocol that each kind of drone speaks through an **adapter**.
+
+```
+ DJI drone ⇄ RC ⇄ Android app (controller-msdk5/) ─┐
+ PX4 / ArduPilot (MAVLink) ⇄ bridge (planned) ──────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
+ tools/vehicles/fake_drone.py (no hardware) ────────┘                         │
+ camera (RTMP/RTSP) ─▶ MediaMTX ─▶ WebRTC ─────────────────────────────▶ View Scans (see video-feeds.md)
+```
+
+The gateway thinks in HARIS terms (positions, waypoints, hold, return home); each adapter translates those into its drone's own way of flying and reports back in the same terms. A new drone family needs a new adapter only, with no change to HARIS.
+
+| Adapter | Where | Status |
+|---|---|---|
+| Fake drone | `tools/vehicles/fake_drone.py` | Working, Python standard library only. The reference adapter. |
+| DJI (Mobile SDK v5) | `controller-msdk5/` | Written, not yet built or flown. See its [README](../controller-msdk5/README.md). Research and search-and-rescue use only. |
+| MAVLink (PX4, ArduPilot) | planned | Suggested next: a bridge using pymavlink or MAVSDK, tested on PX4 + Gazebo SITL. |
+
+## Who is in control
+
+Safety is part of the protocol, not an add-on:
+
+- **HARIS never takes off or lands a drone.** The pilot takes off, then hands control to HARIS in the adapter. The pilot lands.
+- **The pilot can take over at any time** (on DJI: move the sticks or press Pause). The adapter then reports `"control": "pilot"`, the gateway stops sending commands, and the agent shows "pilot" on the map. When the pilot gives control back, HARIS sends the current mission again from where the drone is.
+- **Real vehicles must be allowed by the scenario** (`realVehicles` below). Without it, registration is refused.
+- **Every waypoint is checked** against the geofence and the altitude and speed limits. A mission stops at the first waypoint that fails; if none pass, the drone is told to hold. Hard caps that no scenario can raise: 120 m altitude, 15 m/s. The DJI app checks the limits again on the phone (and caps speed at 10 m/s).
+- **Link loss.** No telemetry for `staleSeconds`: link "stale", no new commands. For `lostSeconds`: link "lost", the drone's task is dropped and it is marked timed out. On the drone side, if HARIS hasn't answered for `linkLossSeconds`, the adapter holds (or returns home, if `linkLossAction` is `rth`) on its own.
+- **Real time only.** While a real vehicle is connected, the sim speed is forced to 1.0.
+- **Not online.** The hosted demo (`HARIS_HOSTED`) refuses all vehicle endpoints. On a lab network, set `HARIS_VEHICLE_KEY` to require a key at registration.
+
+## Scenario keys
+
+```json
+"realVehicles": {
+  "geofence": { "centre": { "lat": 50.9365, "lng": -1.3965 }, "radius": 350 },
+  "maxAltitude": 40, "minAltitude": 10, "cruiseAltitude": 25,
+  "maxSpeed": 5, "arrivalRadius": 4,
+  "staleSeconds": 3, "lostSeconds": 15,
+  "linkLossSeconds": 5, "linkLossAction": "hold"
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `geofence` | circle of 300 m round `gameCentre` | `{centre, radius}` (metres) or `{polygon: [{lat, lng}, ...]}`. |
+| `maxAltitude`, `minAltitude` | 40, 10 | Metres above take-off. `maxAltitude` is capped at 120. |
+| `cruiseAltitude` | 25 | Altitude of every waypoint HARIS sends. |
+| `maxSpeed` | 5 | m/s, capped at 15. |
+| `arrivalRadius` | 4 | Metres; a waypoint is reached inside this distance. |
+| `staleSeconds`, `lostSeconds` | 3, 15 | Server side link states, see above. |
+| `linkLossSeconds`, `linkLossAction` | 5, `hold` | Drone side: what the adapter does when HARIS goes quiet (`hold` or `rth`). |
+
+`"realVehicles": true` uses all the defaults; `false` or `{"enabled": false}` turns real vehicles off. `scenarios/RealVehicles_Test.json` is a mission with no simulated drones, three waypoint tasks and six targets, ready for the fake drone or a real one.
+
+## Protocol (version 1)
+
+Plain HTTP and JSON, so any language can speak it. The adapter polls: each telemetry post returns the latest command. (A WebSocket was the first idea; polling at 4 Hz needs no new server dependency, works through any proxy, and makes reconnecting trivial.)
+
+### Register: `POST /vehicles`
+
+```json
+{ "protocol": 1, "platform": "dji-msdk5", "model": "Mini 4 Pro", "name": "Alpha",
+  "position": { "lat": 50.9365, "lng": -1.3965 },
+  "key": "only if HARIS_VEHICLE_KEY is set",
+  "video": { "kind": "whep", "src": "http://${host}:8889/alpha/whep" } }
+```
+
+Answer: `{ "protocol": 1, "id": "UAV-1", "token": "...", "telemetryHz": 4, "limits": { ...the realVehicles block, filled in... } }`. Errors: 403 (no `realVehicles` in the mission, wrong key, hosted mode), 400 (bad body). A `video` source becomes a camera feed for that agent in View Scans.
+
+### Telemetry: `POST /vehicles/<id>/telemetry`
+
+Header `X-Vehicle-Token: <token>`. About 4 times a second:
+
+```json
+{ "position": { "lat": 50.9366, "lng": -1.3963, "alt": 24.8 },
+  "heading": 87.0, "battery": 0.82,
+  "control": "haris", "flightState": "flying",
+  "command": { "id": 7, "status": "accepted", "reason": "" },
+  "message": "optional text shown in the popup" }
+```
+
+- `control`: `haris` or `pilot`.
+- `flightState`: free text such as `landed`, `flying`, `landing`, `returning`.
+- `command`: the status of the latest command: `accepted`, `done`, `rejected` or `failed` (with a `reason`).
+
+Answer: `{ "command": {...} }`, always the latest command. 404 means HARIS has forgotten the vehicle (a new scenario was loaded): register again.
+
+### Commands
+
+The adapter runs a command only when its `id` is new, so repeating it in every answer is safe.
+
+```json
+{ "id": 7, "type": "mission", "taskId": "Task-2", "speed": 5, "onComplete": "hold",
+  "waypoints": [ { "lat": 50.9371, "lng": -1.3958, "alt": 25 } ] }
+{ "id": 8, "type": "hold" }
+{ "id": 9, "type": "rth" }
+```
+
+`mission` flies the waypoints in order, then holds. `hold` stops and hovers. `rth` is the drone's own return to home (it lands there). There is no take-off command.
+
+### Operator and admin
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /vehicles` | All connected vehicles, with link, control, flight state, seconds since telemetry, current command. |
+| `POST /vehicles/<id>/command` | `{"type": "hold" \| "rth" \| "resume"}` from the operator (the popup buttons). `hold` and `rth` stick until `resume`. |
+| `DELETE /vehicles/<id>` | Remove the vehicle (the adapter calls this when it disconnects). |
+
+The old `POST /register` (RabbitMQ era) now answers 410 and points here.
+
+## Logs
+
+The gateway writes to the normal mission log:
+
+| Code | When |
+|---|---|
+| `VCONF` | The scenario's limits, at load. |
+| `VREG`, `VBYE` | A vehicle registers or leaves. |
+| `VTEL` | Telemetry, once a second per vehicle. |
+| `VCMD`, `VACK` | A command is sent; the vehicle reports its status. |
+| `VOPCMD` | An operator pressed Hold, Return home or Resume. |
+| `VCTRL`, `VFLT`, `VLINK` | Control, flight state or link state changed. |
+| `VSAFE` | A waypoint was refused (outside the geofence, too high, ...). |
+
+## Try it without a drone
+
+```bash
+./gradlew run                                   # in server/
+# load "RealVehicles_Test" from the launch page, then:
+python3 tools/vehicles/fake_drone.py --count 3 --speed 6
+python3 tools/vehicles/fake_drone.py --pilot-at 40 --pilot-for 15         # pilot takeover
+python3 tools/vehicles/fake_drone.py --drop-link-at 30 --drop-link-for 20 # radio silence
+```
+
+Auto-allocate in the browser; the fake drones fly their tasks at real speed, hold when done, and react to the popup buttons. Add `--video 'http://${host}:8889/live1/whep'` together with `tools/feeds/push_test_stream.sh` to give one a camera.
+
+## Writing a new adapter
+
+Copy what `fake_drone.py` does, with the real drone underneath:
+
+1. Register; keep the `id`, `token` and `limits`.
+2. Send telemetry at about 4 Hz; read the command in each answer.
+3. Run a command only when its `id` is new; report `accepted`, then `done`, `rejected` or `failed`.
+4. Fly nothing for HARIS unless the pilot has handed over control; report `"control": "pilot"` the moment they take it back.
+5. Check every waypoint against `limits` yourself too.
+6. If HARIS hasn't answered for `limits.linkLossSeconds`, do `limits.linkLossAction` on your own.
+7. Register again on a 404.
+
+For MAVLink, a mission maps to `MISSION_ITEM_INT` uploads or offboard position setpoints, hold to `MAV_CMD_NAV_LOITER_UNLIM` or `LOITER` mode, and rth to `MAV_CMD_NAV_RETURN_TO_LAUNCH`; pilot control is the flight mode leaving `AUTO`/`OFFBOARD`.
+
+## Rules and licences
+
+- **Flying.** Follow your country's drone rules (in the UK, the CAA's Drone and Model Aircraft Code: Flyer ID and Operator ID, visual line of sight, 120 m limit, distance from people). Automated flight beyond the open category may need an operational authorisation. Always keep a pilot on the sticks.
+- **DJI.** The DJI SDK is free but closed source and governed by DJI's developer terms. DJI is on the US 1260H list and the FCC Covered List, and US federally funded work faces parts restrictions; UK funders may object too. Keep DJI to civil research and search-and-rescue, and prefer PX4/MAVLink (BSD) for anything defence-facing.
+- Everything in this repository is MIT licensed.
