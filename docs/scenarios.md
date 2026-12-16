@@ -249,6 +249,16 @@ A `scouting` block turns a scenario into the AAMAS 2023 demo (Hunt et al., *Demo
 | `maxLevel` | number | `9` | Starting (blurriest) level. Level 0 is full resolution. |
 | `agentSpeed` | number | engine default | Speed of every drone, in metres per second. |
 
+## Camera feeds
+
+`cameraFeeds` lists video files and live streams that drones carry, shown in View Scans (Modern look) above the scans. The operator can take a snapshot of a feed and classify it like a scan. Example: `VideoFeeds_Demo.json`. Fields, live streams and logs are in [Camera and video feeds](video-feeds.md).
+
+```json
+"cameraFeeds": [
+  { "id": "cam1", "agent": "UAV-1", "kind": "file", "src": "videos/feeds/feed-1.mp4", "detections": "videos/feeds/feed-1.detections.json", "simulated": true }
+]
+```
+
 ## Swarm degradation study
 
 An `episodes` list turns a scenario into Will Hunt's swarm degradation study (ported from the `exp_degradation_coloured` branch; see the [archive index](legacy/branches.md)). Each episode clears the map and shows `numAgents` colour-coded drones: one leader flies off and the rest flock after it. `degradationTime` seconds in, one drone of colour `degColour` disappears without any notice, and the participant presses **Space** (or the button) as soon as they see it. Episodes follow each other straight away and the scenario ends after the last one. The view is a fixed satellite map with drone ids hidden, and the study runs at its original 15 ticks per second.

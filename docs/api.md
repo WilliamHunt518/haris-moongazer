@@ -100,6 +100,17 @@ These change the temporary allocation, except `confirm`, which makes it the main
 | POST | `/ui/toggle` | `name`, `status` | Turn a [UI option](scenarios.md#interface-options) on or off. **400** if the scenario doesn't declare it. |
 | POST | `/changeview` | `edit` | Switch mode: `1` monitor, `2` edit. |
 
+## Camera feeds (`/feeds`)
+
+| Method | Path | Body | Purpose |
+|---|---|---|---|
+| GET | `/feeds` | | Current camera feeds (also `cameraFeeds` in the state) |
+| POST | `/feeds` | JSON feed `{id, agent, label, kind, src, detections, simulated}` | Add a feed or replace one with the same id (refused in the online demo) |
+| DELETE | `/feeds/<id>` | | Remove a feed (refused in the online demo) |
+| POST | `/feeds/log` | JSON `{event, feed, snapshot, decision, videoTime}` | Log a snapshot or a decision on one (`FEEDEV`) |
+
+Details in [Camera and video feeds](video-feeds.md).
+
 ## Strategic/tactical study (`/strattac`)
 
 Available when the loaded scenario has a `strattac` block. See [HARIS Studio](studio.md).

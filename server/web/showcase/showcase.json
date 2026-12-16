@@ -80,7 +80,8 @@
         {"label": "Complex, compressed only", "file": "ResolutionStudy_ComplexLow.json"},
         {"label": "Simple, revisits allowed", "file": "ResolutionStudy_SimpleHigh.json"},
         {"label": "Simple, compressed only", "file": "ResolutionStudy_SimpleLow.json"},
-        {"label": "Tutorial", "file": "ResolutionStudy_Tutorial.json"}
+        {"label": "Tutorial", "file": "ResolutionStudy_Tutorial.json"},
+        {"label": "With camera feeds", "file": "VideoFeeds_Demo.json"}
       ]
     },
     {

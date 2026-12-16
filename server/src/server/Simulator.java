@@ -57,6 +57,7 @@ public class Simulator {
 
     private final ImageController imageController;
     private final ScoutingController scoutingController;
+    private final FeedController feedController;
     private final EpisodeController episodeController;
     private final StratTacController stratTacController;
     private volatile String scenarioPage = null;  // Page the launcher opens for this scenario ("page" key); null = sandbox
@@ -108,6 +109,7 @@ public class Simulator {
 
         imageController = new ImageController(this);
         scoutingController = new ScoutingController(this);
+        feedController = new FeedController(this);
         episodeController = new EpisodeController(this);
         stratTacController = new StratTacController(this);
 
@@ -705,6 +707,7 @@ public class Simulator {
             imageController.resetLogger(fileHandler);
             modelCaller.resetLogger(fileHandler);
             scoutingController.resetLogger(fileHandler);
+            feedController.resetLogger(fileHandler);
             episodeController.resetLogger(fileHandler);
             stratTacController.resetLogger(fileHandler);
             currentLogFile = fileName;
@@ -1111,6 +1114,9 @@ public class Simulator {
                 }
             }
 
+            // Camera and video feeds for the sensor viewer (see FeedController)
+            feedController.configure(GsonUtils.getValue(obj, "cameraFeeds"));
+
             // Progressive-resolution scouting (AAMAS 2023 demo): must be read before the targets
             if (GsonUtils.hasKey(obj, "scouting")) {
                 Object scoutingJson = GsonUtils.getValue(obj, "scouting");
@@ -1318,6 +1324,10 @@ public class Simulator {
         } catch (Exception e) {
             LOGGER.warning("Could not summarise the study log: " + e.getMessage());
         }
+    }
+
+    public FeedController getFeedController() {
+        return feedController;
     }
 
     public ScoutingController getScoutingController() {

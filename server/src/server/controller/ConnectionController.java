@@ -84,6 +84,7 @@ public class ConnectionController extends AbstractController {
             RestHandlerFactory.registerRestHandler(new ReviewHandler("/review", this.simulator));
             RestHandlerFactory.registerRestHandler(new PresetHandler("/preset", this.simulator));
             RestHandlerFactory.registerRestHandler(new StratTacHandler("/strattac", this.simulator));
+            RestHandlerFactory.registerRestHandler(new FeedHandler("/feeds", this.simulator));
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -146,6 +147,7 @@ public class ConnectionController extends AbstractController {
             RestHandlerFactory.registerRestHandler(new PresetHandler("/preset", this.simulator));
             RestHandlerFactory.registerRestHandler(new UIHandler("/ui", this.simulator));
             RestHandlerFactory.registerRestHandler(new StratTacHandler("/strattac", this.simulator));
+            RestHandlerFactory.registerRestHandler(new FeedHandler("/feeds", this.simulator));
         } catch (IOException e) {
             e.printStackTrace();
         }
