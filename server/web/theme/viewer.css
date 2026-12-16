@@ -8,7 +8,7 @@
 
 #sensor_viewer {
     position: absolute; inset: 0; z-index: 2;
-    display: grid; grid-template-rows: auto 1fr auto;
+    display: grid; grid-template-rows: auto auto 1fr;
     background: #0b1824; color: #e8eef3; font-family: var(--mg-font);
 }
 
@@ -107,14 +107,15 @@
 /* ---------- Action bar ---------- */
 .sv-actions {
     display: flex; align-items: center; gap: 8px; padding: 10px 14px;
-    background: var(--mg-navy-900); border-top: 1px solid rgba(255, 255, 255, .08);
+    background: var(--mg-navy-900); border-bottom: 1px solid rgba(255, 255, 255, .08);
 }
 .sv-act {
     height: 38px; padding: 0 16px; border-radius: var(--mg-radius-sm); border: 0; cursor: pointer;
     font: 700 14px/1 var(--mg-font); color: #fff; background: #35505f;
 }
 /* The decisions are the main thing to press, so they get wide targets */
-.sv-act-yes, .sv-act-hi, .sv-act-med, .sv-act-low, .sv-act-no { min-width: 160px; height: 48px; padding: 0 24px; font-size: 18px; }
+.sv-act-yes, .sv-act-hi, .sv-act-med, .sv-act-low, .sv-act-no { min-width: 130px; height: 48px; padding: 0 18px; font-size: 17px; }
+.sv-act { white-space: nowrap; flex: none; }
 .sv-act:hover:not(:disabled) { filter: brightness(1.12); }
 .sv-act:disabled { opacity: .45; cursor: default; }
 .sv-act-yes { background: #b8401f; }

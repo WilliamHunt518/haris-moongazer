@@ -235,7 +235,18 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       <p>The design choices in HARIS come from real experiments and work with partners. See some of them below.</p>
     </div>
 
-    <article class="feature" id="predict">
+    <article class="feature" id="roles">
+      <div class="text">
+        <span class="tag">Multiple roles</span>
+        <h3>An operator and an analyst on one swarm</h3>
+        <p>Several people can work on one live simulation, each in their own role. In the hurricane response, the operator plans the search while the analyst reviews what the drones find. A blurry scan can be sent back for a sharper image, which pulls a drone off its search, and once the analyst triages a casualty, the rescue trucks set off on the operator's map.</p>
+        <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the chapter</a>
+      </div>
+      <div class="media">
+        <figure class="stage"><video id="roles-v" src="media/roles.mp4" poster="media/roles.webp" width="1600" height="900" muted loop playsinline autoplay preload="none" aria-label="Two screens of one simulation, the one in use shown large: the operator draws search areas and allocates drones; the analyst asks for a sharper image of a blurry scan, a drone turns back for it, the detector marks the person in the sharp image, the analyst triages it and rescue trucks set off"></video></figure>
+      </div>
+    </article>
+    <article class="feature flip" id="predict">
       <div class="text">
         <span class="tag">Predictive formal modelling</span>
         <h3>See the effect of adding or removing a drone</h3>
@@ -252,7 +263,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature flip" id="seaairland">
+    <article class="feature" id="seaairland">
       <div class="text">
         <span class="tag">Sea, air and land</span>
         <h3>Drones, trucks and boats on real terrain</h3>
@@ -265,7 +276,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature" id="lenses">
+    <article class="feature flip" id="lenses">
       <div class="text">
         <span class="tag">Operator lenses</span>
         <h3>Only the information the operator needs</h3>
@@ -285,7 +296,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature flip" id="triage">
+    <article class="feature" id="triage">
       <div class="text">
         <span class="tag">Scan review and triage</span>
         <h3>Subswarms with separate roles</h3>
@@ -297,17 +308,6 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       </div>
     </article>
 
-    <article class="feature" id="roles">
-      <div class="text">
-        <span class="tag">Multiple roles</span>
-        <h3>An operator and an analyst on one swarm</h3>
-        <p>Several people can work on one live simulation, each in their own role. The operator plans the search while the analyst reviews what the drones find: asking for a sharper image sends a drone back, and every call the analyst makes clears a target from the operator's map.</p>
-        <a class="paper" href="https://williamhunt518.github.io/papers/paper-digital-twin/">Read the chapter</a>
-      </div>
-      <div class="media">
-        <figure class="stage"><video id="roles-v" src="media/roles.mp4" poster="media/roles.webp" width="1600" height="900" muted loop playsinline autoplay preload="none" aria-label="Two screens of one simulation side by side: the operator draws search areas and allocates drones; the analyst reviews the scans, asks for a sharper image, and a drone on the operator's map turns back for it"></video></figure>
-      </div>
-    </article>
 
     <article class="feature flip" id="resolution">
       <div class="text">

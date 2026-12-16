@@ -5,7 +5,7 @@
 #                                pans, draws or allocates, then the vehicles go to work (4x, labelled)
 #   site/media/hero_<area>.mp4   map-only loops of the vehicles at work, the backdrop at the top of the page
 #   site/media/overview.mp4      the top video: overview_base.mp4 plus two of those shots
-#   site/media/roles.mp4         Multiple roles: the resolution study on two screens, operator and analyst
+#   site/media/roles.mp4         Multiple roles: the hurricane-response use case on two screens, operator and analyst
 # Recorded on the hosted demo through its gateway (its map has a key), one player seat for about 8 minutes and five
 # map loads (the roles clip loads the map twice). Arguments name the clips (default: all four).
 set -euo pipefail

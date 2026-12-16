@@ -47,10 +47,23 @@ var MapTargetController = {
             setTimeout(function () {
                 var scouting = mapView.state.get("scouting");
                 var result = scouting && scouting.results ? scouting.results[target.getId()] : null;
+                var marker = mapView.$el.gmap("get", "markers")[target.getId()];
                 if (result && result.by === "agent") {
-                    var marker = mapView.$el.gmap("get", "markers")[target.getId()];
                     MapTargetController.clearReviewedTarget(marker);
                     MapTargetController.placeEmptyTargetMarker(target.getPosition(), target.getId(), result.status);
+                } else if (marker && marker.getMap() && marker.getVisible() !== false && !MapTargetController.classifiedIds.includes(target.getId())) {
+                    // Someone else (another role sharing this sim, e.g. the analyst) classified it: a triaged
+                    // casualty leaves a ground (rescue) task at its spot, a dismissed one leaves none
+                    var pos = target.getPosition(), ground = null;
+                    mapView.state.tasks.each(function (t) {
+                        if (ground || t.getType() !== mapView.state.tasks.TASK_GROUND) return;
+                        var p = t.getPosition && t.getPosition();
+                        if (p && Math.abs(p.lat() - pos.lat()) < 1e-6 && Math.abs(p.lng() - pos.lng()) < 1e-6) ground = t;
+                    });
+                    MapTargetController.classifiedIds.push(target.getId());
+                    MapTargetController.clearReviewedTarget(marker);
+                    if (ground) MapTargetController.placeEmptyTargetMarkerByPrio(pos, target.getId(), ground.getPriority());
+                    else MapTargetController.placeEmptyTargetMarker(pos, target.getId(), false);
                 }
             }, 0);
         });
