@@ -87,7 +87,8 @@ public class Allocator {
         // Remove and ignore deep scans that have been assigned
 
         //tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_DEEP_SCAN || task.getType() == Task.TASK_GROUND && ((DeepScanTask) task).isBeingWorked());
-        tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_GROUND && ((DeepScanTask) task).isBeingWorked());
+        // Rescue (ground) tasks are for the ground crews, which pick them up themselves; drones never take them
+        tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_GROUND);
 
         String allocationMethod = simulator.getState().getAllocationMethod();
 

@@ -615,6 +615,8 @@ async function bgAnalyst(s,f,skip,ctl){let n=0;const done=[];
     done.push(k);skip.add(k);await sleep(700);}}
 // Checks a condition in the background, so the recording isn't held up by each check (which made it judder)
 function poller(fn,ms=350){const o={v:false,stop:false};(async()=>{while(!o.stop&&!o.v){try{if(await fn())o.v=true;}catch(e){}await sleep(ms);}})();return o;}
+// Keep recording while background work p runs, so the video never freezes on one frame while it waits
+async function recDuring(s,p,max=20){let d=false;p.then(()=>{d=true;},()=>{d=true;});await s.recUntil(async()=>d,max);return p;}
 async function recUntilBg(s,fn,max){const p=poller(fn);const r=await s.recUntil(async()=>p.v,max);p.stop=true;return r;}
 // Run a background job while the recording carries on, and wait for it before the next step that needs both people
 const bgRun=fn=>fn().catch(e=>console.log('bg:',String(e).split('\n')[0]));
@@ -672,16 +674,17 @@ async function featureRoles(b){
   s.mark('areas');await fClick(s,f.op,'#pan_mode',0.5).catch(()=>{});
   await fClick(s,f.op,'text=Run Auto Allocation',0.8);await s.rec(1.0);
   await fClick(s,f.op,'text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(0.8);
-  await fClick(s,f.op,'text=Monitor',0.6).catch(()=>{});await unsay(s);await bg;
+  await fClick(s,f.op,'text=Monitor',0.6).catch(()=>{});await unsay(s);await recDuring(s,bg);
   // the drones search (sped up) until the first scan comes in
   const ob=await frameOff(s,'op');await s.glide(ob.x+ob.width*0.86,ob.y+ob.height*0.62,0.6);
   s.setSpeed(2);await recUntilBg(s,async()=>(await nScans())>=1,240);s.setSpeed(1);
   await say(s,'A drone reports a possible casualty','Its scan goes to the analyst');
   // circle it on the operator's map (no pause)
-  {const st0=await state();const k0=Object.keys(st0.storedImages||{})[0];const t0=(st0.targets||[]).find(x=>x.id===k0);
-    if(t0){const m=await fMapPx(s,f.op,'op',...ll(t0));if(m)await urCircle(s,m.x,m.y,'Possible casualty found');}}
+  // (found off camera: keep recording while it is worked out, or the video stops and then jumps ahead)
+  await recDuring(s,(async()=>{const st0=await state();const k0=Object.keys(st0.storedImages||{})[0];const t0=(st0.targets||[]).find(x=>x.id===k0);
+    if(t0){const m=await fMapPx(s,f.op,'op',...ll(t0));if(m)await urCircle(s,m.x,m.y,'Possible casualty found');}})());
   // the analyst, small, opens the scans as it comes in
-  await bgClick(s,f.an,'text=View Scans',0.9);await s.rec(1.6);await urUncircle(s);await unsay(s);
+  await recDuring(s,bgClick(s,f.an,'text=View Scans',0.9));await s.rec(1.2);await urUncircle(s);await unsay(s);
   // the analyst takes the big screen: zooms in, finds the scan too blurry, asks for a sharper one; meanwhile the
   // operator, now in the small window, adds a search area
   await focusOn(s,'an');s.mark('analyst');
@@ -699,7 +702,7 @@ async function featureRoles(b){
   await openCard(id1);
   await f.an.locator('.sv-act-deep >> visible=true').first().waitFor({timeout:5000}).catch(()=>console.log('no revisit button for',id1));
   await s.rec(1.0);s.mark('scan1');await anZoom(s,f.an,fig,6);await s.rec(1.0);
-  await bg;
+  await recDuring(s,bg);
   // a pause on the request: the pointer rests on the button while the caption says why
   {const bb=await f.an.locator('.sv-act-deep >> visible=true').first().boundingBox({timeout:4000}).catch(()=>null);
     if(bb)await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.9);}
@@ -753,7 +756,7 @@ async function featureRoles(b){
   await opZoom(la,ln,17);await s.rec(0.6);await opZoom(UR_VIEW[0],UR_VIEW[1],UR_VIEW[2]);await s.rec(1.0);
   await recUntilBg(s,hasDeep,30);
   if(!await hasDeep()){s.setSpeed(2);await recUntilBg(s,hasDeep,120);s.setSpeed(1);}
-  await s.rec(1.0);an.stop=true;await bg;await unsay(s);
+  await s.rec(1.0);an.stop=true;await recDuring(s,bg);await unsay(s);
   // back out to the whole search before the analyst takes over
   await opZoom(UR_VIEW[0],UR_VIEW[1],UR_VIEW[2]);await s.rec(0.4);
   // the sharper image arrives: the analyst zooms in on the detector's box and triages it; the operator adds an area
@@ -768,13 +771,13 @@ async function featureRoles(b){
   await fClick(s,f.an,real?'.sv-act-hi':'.sv-act-no',0.8).catch(async e=>{await s.page.screenshot({path:'/tmp/fail.png'});
     const t=(st.targets||[]).find(x=>x.id===id1);console.log('DEBUG',id1,JSON.stringify(t),'stored',Object.keys(st.storedImages||{}),'deep',st.deepScannedIds,'inProg',st.inProgress,
       await f.an.evaluate(()=>{const v=simulator.views.review;return JSON.stringify({cur:v.currentImageName,item:v.items&&v.items[v.currentImageName]&&v.items[v.currentImageName].status,bar:document.querySelector('.sv-actions')&&document.querySelector('.sv-actions').innerText});}));throw e;});s.mark('triaged');await s.rec(0.5);
-  {const ab=await frameOff(s,'an');await s.glide(ab.x+ab.width*0.45,ab.y+ab.height*0.8,0.7);}await s.rec(0.5);await bg;await unsay(s);
+  {const ab=await frameOff(s,'an');await s.glide(ab.x+ab.width*0.45,ab.y+ab.height*0.8,0.7);}await s.rec(0.5);await recDuring(s,bg);await unsay(s);
   // the operator's map: the rescue trucks set off along the paths, while the analyst carries on with the scans
   await f.op.evaluate(()=>{if(window.MapTerrainController)MapTerrainController.visible=true;});
   await focusOn(s,'op');s.mark('trucks');
   await say(s,'Ground teams set off','Rescue trucks drive to the casualties along the paths');
   an={stop:false};bg=bgRun(async()=>{await sleep(600);await bgAnalyst(s,f.an,skip,an);});
-  await s.rec(12.0);an.stop=true;await bg;await unsay(s);await s.rec(0.5);
+  await s.rec(12.0);an.stop=true;await recDuring(s,bg);await unsay(s);await s.rec(0.5);
   await s.page.evaluate(()=>{const d=document.createElement('div');d.id='mgend';d.style.cssText='position:fixed;inset:0;background:#fff;opacity:0;z-index:100002';document.body.appendChild(d);});
   await s.rec(1.0,async t=>s.page.evaluate(o=>{document.getElementById('mgend').style.opacity=o;},Math.min(1,t/0.9)));
   return s;}
