@@ -377,6 +377,8 @@ const UR_AREAS=[[50.92775,-1.41275,0.0022,0.0024],[50.93200,-1.40740,0.0017,0.00
 // The view: zoom 16, centred a little south-east of the Common's middle so the areas sit clear of the overlay panel.
 // (Google's map draws the same paths at zoom 16, 17 and 18, so zooming in shows no more of them.)
 const UR_VIEW=[50.9295,-1.4095,16];
+// The roles clip's later search area, added by the operator in the small window (east of the second area, clear of the panel)
+const ROLE_AREA4=[50.93160,-1.40275,0.0018,0.00125];
 // Where the person is in each casualty image (fractions of the image), for the zoom
 const UR_FIGURE={'ComplexLowT1.png':[0.64,0.24],'ComplexLowT2.png':[0.82,0.18],'ComplexLowT3.png':[0.78,0.69],
   'ComplexLowT4.png':[0.80,0.76],'ComplexLowT5.png':[0.56,0.10],'ComplexLowT6.png':[0.30,0.59],'ComplexLowT7.png':[0.60,0.57]};
@@ -586,6 +588,28 @@ async function bgTriage(s,f,skip,max=3){const done=[];
     const t=(st.targets||[]).find(x=>x.id===k);await bgClick(s,f,t&&t.real===false?'.sv-act-no':['.sv-act-med','.sv-act-hi','.sv-act-low'][i%3],0.6);
     done.push(k);skip.add(k);await sleep(500);}
   return done;}
+// The analyst keeps working in the small window until told to stop: opens each new scan, zooms in on it and decides
+// it (one false alarm is left, so the mission keeps running); with nothing new, looks back over a decided one
+async function bgZoom(s,f,fig,steps){for(let i=0;i<steps;i++){
+    const r=await f.evaluate(([fr,dy])=>{const st=document.querySelector('.sv-stage');if(!st)return null;
+      const m=[...st.querySelectorAll('.sv-media')].find(e=>e.offsetParent!==null&&e.getBoundingClientRect().width>0);if(!m)return null;
+      const b=m.getBoundingClientRect(),x=b.left+b.width*fr[0],y=b.top+b.height*fr[1];
+      st.dispatchEvent(new WheelEvent('wheel',{deltaY:dy,clientX:x,clientY:y,bubbles:true,cancelable:true}));return {x,y};},[fig,-120]).catch(()=>null);
+    if(!r)return;const o=await frameOff(s,'an'),K=o.width/1280;
+    if(i===0)await bgGlide(s,o.x+r.x*K,o.y+r.y*K,0.6);else await cur2(s,o.x+r.x*K,o.y+r.y*K);await sleep(320);}}
+async function bgAnalyst(s,f,skip,ctl){let n=0;const done=[];
+  while(!ctl.stop){const st=await state();const keep=((st.targets||[]).find(t=>t.real===false)||{}).id;
+    const ids=Object.keys(st.storedImages||{}).filter(k=>!skip.has(k)&&k!==keep&&!(st.pendingIds||[]).includes(k)&&!done.includes(k));
+    const k=ids[0];
+    if(!k){const any=Object.keys(st.storedImages||{});const b=any.length?any[(n++)%any.length]:null;
+      if(b&&await bgClick(s,f,`button.sv-g-item[data-id="${b}"]`,0.7)){await sleep(400);await bgZoom(s,f,[0.4+0.2*Math.random(),0.4+0.2*Math.random()],2);}
+      await sleep(1200);continue;}
+    if(!await bgClick(s,f,`button.sv-g-item[data-id="${k}"]`,0.7)){await sleep(800);continue;}
+    if(ctl.stop)break;await sleep(500);
+    const t=(st.targets||[]).find(x=>x.id===k)||{};const fig=UR_FIGURE[String(t.lowResFileName||'').split('/').pop()]||[0.5,0.5];
+    await bgZoom(s,f,fig,3);if(ctl.stop)break;await sleep(900);
+    await bgClick(s,f,t.real===false?'.sv-act-no':['.sv-act-med','.sv-act-hi','.sv-act-low'][n++%3],0.6);
+    done.push(k);skip.add(k);await sleep(700);}}
 // Run a background job while the recording carries on, and wait for it before the next step that needs both people
 const bgRun=fn=>fn().catch(e=>console.log('bg:',String(e).split('\n')[0]));
 // Where a frame's map point is on the page (the frame's scale is read from its window, which can change)
@@ -636,7 +660,7 @@ async function featureRoles(b){
   let bg=bgRun(async()=>{await sleep(600);await bgGlide(s,rs.l+rs.w*0.55,rs.t+rs.h*0.45,1.2);});
   await say(s,'The operator plans the search','Draws search areas and lets the planner assign the drones');
   await fClick(s,f.op,'text=Task Edit',0.7).catch(()=>{});await fClick(s,f.op,'#add_region_task_mode',0.7);
-  for(const [lat,lng,h,w] of UR_AREAS){const a=await fMapPx(s,f.op,'op',lat+h,lng-w),c=await fMapPx(s,f.op,'op',lat-h,lng+w);if(!a||!c)continue;
+  for(const [lat,lng,h,w] of UR_AREAS.slice(0,2)){const a=await fMapPx(s,f.op,'op',lat+h,lng-w),c=await fMapPx(s,f.op,'op',lat-h,lng+w);if(!a||!c)continue;
     await s.dragMap(c.x,c.y,a.x,a.y,1.0);await s.rec(0.3);if(!s.marks.area1)s.mark('area1');}
   s.mark('areas');await fClick(s,f.op,'#pan_mode',0.5).catch(()=>{});
   await fClick(s,f.op,'text=Run Auto Allocation',0.8);await s.rec(1.0);
@@ -653,7 +677,7 @@ async function featureRoles(b){
   await focusOn(s,'an');s.mark('analyst');
   let st=await state();const id1=Object.keys(st.storedImages||{})[0];const tg1=(st.targets||[]).find(x=>x.id===id1)||{};
   const fig=UR_FIGURE[String(tg1.lowResFileName||'').split('/').pop()]||[0.5,0.5];
-  bg=bgRun(async()=>{await sleep(800);await bgArea(s,f.op,[50.92525,-1.40710,0.0007,0.0016]);});
+  bg=bgRun(async()=>{await sleep(800);await bgArea(s,f.op,UR_AREAS[2]);});
   await say(s,'The analyst checks the scan','While the operator adds another search area');
   const card=id=>f.an.locator(`button.sv-g-item[data-id="${id}"]`);
   await card(id1).first().waitFor({state:'visible',timeout:8000}).catch(()=>{});
@@ -667,25 +691,26 @@ async function featureRoles(b){
   // through the other scans
   await focusOn(s,'op');
   await say(s,'A drone goes back for a closer look','While the analyst works through the other scans');
-  const skip=new Set([id1]);bg=bgRun(async()=>{await sleep(500);await bgTriage(s,f.an,skip,2);});
+  const skip=new Set([id1]);let an={stop:false};bg=bgRun(async()=>{await sleep(500);await bgAnalyst(s,f.an,skip,an);});
   if(tg1.coordinate){const m=await fMapPx(s,f.op,'op',...ll(tg1));if(m)await s.glide(m.x+60,m.y+50,0.9);}
-  await s.rec(4.0);await bg;await s.rec(0.4);
+  await s.rec(6.0);
   s.setSpeed(2);await s.recUntil(async()=>{const st=await state();return (st.deepScannedIds||[]).includes(id1)||st.inProgress===false;},120);
-  s.setSpeed(1);await s.rec(0.6);await unsay(s);
+  s.setSpeed(1);await s.rec(1.0);an.stop=true;await bg;await s.rec(0.4);await unsay(s);
   // the sharper image arrives: the analyst zooms in on the detector's box and triages it; the operator adds an area
   await focusOn(s,'an');
-  bg=bgRun(async()=>{await sleep(900);await bgArea(s,f.op,[50.93180,-1.40420,0.0006,0.0012]);});
+  bg=bgRun(async()=>{await sleep(900);await bgArea(s,f.op,ROLE_AREA4);});
   await say(s,'The sharper image arrives','The detector marks the person');
   if(await card(id1).count()){const bb=await card(id1).boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.8);await s.tap(()=>card(id1).click({timeout:3000}).catch(()=>{}));}
   s.mark('highres');await s.rec(1.0);await anZoom(s,f.an,fig,5);await s.rec(1.4);
   st=await state();const real=((st.targets||[]).find(x=>x.id===id1)||{}).real!==false;
-  await fClick(s,f.an,real?'.sv-act-hi':'.sv-act-no',0.8);s.mark('triaged');await s.rec(1.0);await bg;await unsay(s);
+  await fClick(s,f.an,real?'.sv-act-hi':'.sv-act-no',0.8);s.mark('triaged');await s.rec(0.5);
+  {const ab=await frameOff(s,'an');await s.glide(ab.x+ab.width*0.45,ab.y+ab.height*0.8,0.7);}await s.rec(0.5);await bg;await unsay(s);
   // the operator's map: the rescue trucks set off along the paths, while the analyst carries on with the scans
   await f.op.evaluate(()=>{if(window.MapTerrainController)MapTerrainController.visible=true;});
   await focusOn(s,'op');s.mark('trucks');
   await say(s,'Ground teams set off','Rescue trucks drive to the casualties along the paths');
-  bg=bgRun(async()=>{await sleep(600);await bgTriage(s,f.an,skip,2);});
-  await s.rec(9.0);await bg;await unsay(s);await s.rec(0.5);
+  an={stop:false};bg=bgRun(async()=>{await sleep(600);await bgAnalyst(s,f.an,skip,an);});
+  await s.rec(12.0);an.stop=true;await bg;await unsay(s);await s.rec(0.5);
   await s.page.evaluate(()=>{const d=document.createElement('div');d.id='mgend';d.style.cssText='position:fixed;inset:0;background:#fff;opacity:0;z-index:100002';document.body.appendChild(d);});
   await s.rec(1.0,async t=>s.page.evaluate(o=>{document.getElementById('mgend').style.opacity=o;},Math.min(1,t/0.9)));
   return s;}
