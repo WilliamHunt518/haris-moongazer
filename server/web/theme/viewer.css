@@ -46,7 +46,7 @@
 .sv-btn.is-on { background: var(--mg-orange); border-color: var(--mg-orange); color: #1d1100; }
 
 /* ---------- Body: stage + info column ---------- */
-.sv-body { display: grid; grid-template-columns: 1fr 270px; min-height: 0; }
+.sv-body { display: grid; grid-template-columns: 1fr; min-height: 0; }
 .sv-stage {
     position: relative; overflow: hidden; min-height: 0; cursor: grab; outline: none; touch-action: none;
     background: #070f17 radial-gradient(circle at 50% 40%, #12263a 0, #070f17 70%);
@@ -109,7 +109,7 @@
     font: 700 14px/1 var(--mg-font); color: #fff; background: #35505f;
 }
 /* The decisions are the main thing to press, so they get wide targets */
-.sv-act-yes, .sv-act-hi, .sv-act-med, .sv-act-low, .sv-act-no { min-width: 150px; height: 44px; padding: 0 22px; font-size: 15px; }
+.sv-act-yes, .sv-act-hi, .sv-act-med, .sv-act-low, .sv-act-no { min-width: 160px; height: 48px; padding: 0 24px; font-size: 18px; }
 .sv-act:hover:not(:disabled) { filter: brightness(1.12); }
 .sv-act:disabled { opacity: .45; cursor: default; }
 .sv-act-yes { background: #b8401f; }
@@ -159,4 +159,22 @@
 @keyframes sv-spin { to { transform: rotate(360deg); } }
 .sv-g-empty { padding: 14px; border: 1px dashed var(--mg-line-strong); border-radius: 8px; color: var(--mg-muted); font-size: 13px; line-height: 1.45; }
 
-@media (max-width: 1100px) { .sv-body { grid-template-columns: 1fr; } .sv-info { display: none; } }
+
+
+/* ---------- Open scan's details, in the side panel under the list ---------- */
+.sv-info-side { overflow: visible; padding: 0 10px 10px; background: transparent; border: 0; gap: 8px; }
+.sv-info-side .sv-card { background: #fff; border: 1px solid var(--mg-line); }
+.sv-info-side .sv-card h4 { color: var(--mg-muted); }
+.sv-info-side .sv-card-muted, .sv-info-side .sv-note, .sv-info-side .sv-version small, .sv-info-side .sv-det-list span { color: var(--mg-muted); }
+.sv-info-side .sv-dl { font-size: 13.5px; }
+.sv-info-side .sv-dl dt { color: var(--mg-muted); }
+.sv-info-side .sv-dl dd { color: var(--mg-navy); }
+.sv-info-side .sv-version { border-color: var(--mg-line); color: var(--mg-navy); }
+.sv-info-side .sv-version.is-active { border-color: var(--mg-orange); background: rgba(231, 132, 4, .08); }
+#scan_gallery { padding-bottom: 6px; }
+.sv-g-list { overflow-y: auto; }
+.sv-g-more {
+    display: block; width: 100%; margin: 4px 0 0; padding: 6px; border: 1px solid var(--mg-line); border-radius: 6px;
+    background: var(--mg-surface-2, #f3f6f8); color: var(--mg-navy); font: 700 13px/1 var(--mg-font); cursor: pointer;
+}
+.sv-g-more[hidden] { display: none; }
