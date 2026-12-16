@@ -31,6 +31,7 @@ _.provide("App.Views.SensorViewer");
  *
  * Detection (boxes are normalised to the image, so they do not depend on the resolution that was scanned):
  *   { label: "person", score: 0.91, box: [x, y, w, h] }   // x, y = top-left corner, all in 0..1
+ *   simulated: true marks an illustrative box (shown with a note saying so), e.g. one carried over from another image
  *
  * Built-in detection source: images/detections.json, if present, maps an image path (relative to images/) to a
  * list of detections, e.g. { "Water/Water1High.png": [{ "label": "person", "score": 0.88, "box": [.41,.52,.06,.11] }] }.
@@ -156,7 +157,10 @@ App.SensorViewer.addInfoPanel({
         el.innerHTML = "<ul class='sv-det-list'>" + viewer.detections.map(function (d, i) {
             return "<li><i style='background:" + App.SensorViewer.colourFor(d.label) + "'></i>" + _.escape(d.label) +
                 (d.score != null ? "<span>" + Math.round(d.score * 100) + "%</span>" : "") + "</li>";
-        }).join("") + "</ul><div class='sv-note'>Boxes are suggestions from an automatic detector. Check them against the image.</div>";
+        }).join("") + "</ul><div class='sv-note'>" + (_.some(viewer.detections, function (d) { return d.simulated; })
+            ? "Illustrative only. The scans are staged images, and this box is simulated: it was found on the full-resolution " +
+              "image and drawn on this compressed one, as a drone's onboard detector might flag something."
+            : "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
     }
 });
 
@@ -244,6 +248,7 @@ App.Views.SensorViewer = Backbone.View.extend({
             "      <button type='button' class='sv-btn sv-full' title='Full screen'>⤢</button>" +
             "    </div>" +
             "    <div class='sv-loading' hidden>Loading…</div>" +
+            "    <div class='sv-sim-note' hidden>Illustrative: simulated detection on a staged scan</div>" +
             "  </div>" +
             "</div>" +
             "<div class='sv-actions'></div>"
@@ -492,6 +497,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         ctx.clearRect(0, 0, c.width, c.height);
         var dets = this.detections || [];
         this.$(".sv-boxes").prop("hidden", !dets.length).toggleClass("is-on", this.showBoxes);
+        this.$(".sv-sim-note").prop("hidden", !this.showBoxes || !_.some(dets, function (d) { return d.simulated; }));
         if (!this.showBoxes || !dets.length) return;
         // Line and label sizes are fixed on screen, whatever the zoom; labels are kept inside the image
         var W = c.width, H = c.height, px = W / (this.naturalW || W) / (this.zoom.s || 1);

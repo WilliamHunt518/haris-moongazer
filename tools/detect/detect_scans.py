@@ -130,7 +130,7 @@ def onboard_box(sess, high_path, a, keep):
     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
     bw, bh = max(x2 - x1, 0.045 * W), max(y2 - y1, 0.075 * H)
     x1, y1, x2, y2 = max(0, cx - bw / 2), max(0, cy - bh / 2), min(W, cx + bw / 2), min(H, cy + bh / 2)
-    return [{"label": "possible casualty", "score": None,
+    return [{"label": "possible casualty", "score": None, "simulated": True,
              "box": [round(x1 / W, 4), round(y1 / H, 4), round((x2 - x1) / W, 4), round((y2 - y1) / H, 4)]}]
 
 

@@ -125,7 +125,8 @@
     0.158,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowNT2.png": [
@@ -137,7 +138,8 @@
     0.6109,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowNT3.png": [
@@ -149,7 +151,8 @@
     0.9116,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowNT4.png": [
@@ -161,7 +164,8 @@
     0.6209,
     0.0254,
     0.1129
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowNT5.png": [
@@ -173,7 +177,8 @@
     0.6139,
     0.0622,
     0.3861
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowT1.png": [
@@ -185,7 +190,8 @@
     0.203,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowT2.png": [
@@ -197,7 +203,8 @@
     0.7419,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowT3.png": [
@@ -209,7 +216,8 @@
     0.6597,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowT4.png": [
@@ -221,7 +229,8 @@
     0.7275,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowT5.png": [
@@ -233,7 +242,8 @@
     0.0592,
     0.0459,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowT6.png": [
@@ -245,7 +255,8 @@
     0.5456,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Complex/Complex - Low Res/ComplexLowT7.png": [
@@ -257,7 +268,8 @@
     0.5476,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - High Res/NonComplexHighNT1.png": [],
@@ -342,7 +354,8 @@
     0.5491,
     0.0274,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - Low Res/NonComplexLowNT2.png": [
@@ -354,7 +367,8 @@
     0.0455,
     0.045,
     0.1222
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - Low Res/NonComplexLowNT3.png": [
@@ -366,7 +380,8 @@
     0.5403,
     0.0463,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - Low Res/NonComplexLowT1.png": [
@@ -378,7 +393,8 @@
     0.0582,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - Low Res/NonComplexLowT2.png": [
@@ -390,7 +406,8 @@
     0.8171,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - Low Res/NonComplexLowT3.png": [
@@ -402,7 +419,8 @@
     0.15,
     0.0469,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - Low Res/NonComplexLowT4.png": [
@@ -414,7 +432,8 @@
     0.1073,
     0.045,
     0.0777
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Non-Complex/Non-Complex - Low Res/NonComplexLowT5.png": [
@@ -426,7 +445,8 @@
     0.7484,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Water/Water1High.png": [],
@@ -439,7 +459,8 @@
     0.5532,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ],
  "Water/Water2High.png": [],
@@ -452,7 +473,8 @@
     0.4909,
     0.045,
     0.075
-   ]
+   ],
+   "simulated": true
   }
  ]
 }
