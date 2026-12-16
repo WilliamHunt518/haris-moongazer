@@ -203,3 +203,4 @@
 .mg-vehicle-title { font-weight: 700; margin-bottom: 4px; }
 .mg-vehicle-actions { display: flex; gap: 6px; margin-top: 8px; }
 .mg-vehicle-actions button { flex: 1; padding: 5px 6px; border: 1px solid #9fb1bd; border-radius: 5px; background: #f3f6f8; cursor: pointer; }
+.mg-vehicle-open { display: block; margin-top: 6px; font-weight: 600; color: var(--mg-blue); }

@@ -281,7 +281,9 @@ var MapAgentController = {
                     (agent.get("vehicleMessage") ? row("Note", agent.get("vehicleMessage")) : "") +
                     "<div class='mg-vehicle-actions'><button type='button' data-cmd='hold'>Hold</button>" +
                     "<button type='button' data-cmd='rth'>Return home</button>" +
-                    "<button type='button' data-cmd='resume'>Resume tasks</button></div>";
+                    "<button type='button' data-cmd='resume'>Resume tasks</button></div>" +
+                    "<a class='mg-vehicle-open' target='haris-drone-" + _.escape(agent.getId()) + "' href='drone.html?id=" +
+                    encodeURIComponent(agent.getId()) + "'>Open drone screen (telemetry, camera, teleop)</a>";
                 $(v).find("button").on("click", function () {
                     $.ajax({url: "/vehicles/" + encodeURIComponent(agent.getId()) + "/command", type: "POST",
                         contentType: "application/json", data: JSON.stringify({type: $(this).attr("data-cmd")})});

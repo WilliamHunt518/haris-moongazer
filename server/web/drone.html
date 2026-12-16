@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Drone screen · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/drone.css">
+</head>
+<body>
+<header class="dr-top">
+    <img src="theme/hare.svg" alt="" class="dr-logo">
+    <div class="dr-title">
+        <div class="dr-name" id="dr-name">Drone screen</div>
+        <div class="dr-sub" id="dr-sub">Real vehicles connected to HARIS</div>
+    </div>
+    <label class="dr-pick">Drone
+        <select id="dr-select"></select>
+    </label>
+    <div class="dr-badges">
+        <span class="dr-badge" id="dr-link">Link</span>
+        <span class="dr-badge" id="dr-control">Control</span>
+    </div>
+</header>
+
+<div class="dr-banner" id="dr-banner" hidden></div>
+
+<main class="dr-main">
+    <section class="dr-left">
+        <div class="dr-camera" id="dr-camera">
+            <div class="dr-nocam" id="dr-nocam">No camera feed from this drone</div>
+            <div class="dr-hud">
+                <span id="hud-alt">ALT –</span>
+                <span id="hud-spd">SPD –</span>
+                <span id="hud-hdg">HDG –</span>
+                <span id="hud-bat">BAT –</span>
+            </div>
+            <div class="dr-camlabel" id="dr-camlabel"></div>
+        </div>
+
+        <div class="dr-card dr-control">
+            <div class="dr-card-head">
+                <h2>Control</h2>
+                <span class="dr-muted" id="dr-mode">–</span>
+            </div>
+            <div class="dr-modes">
+                <button type="button" data-cmd="resume" title="Fly the tasks HARIS allocates">Follow tasks</button>
+                <button type="button" data-cmd="hold" title="Stop and hover">Hold</button>
+                <button type="button" data-cmd="rth" title="The drone's own return to home (it lands there)">Return home</button>
+                <button type="button" data-cmd="teleop" class="dr-teleop-btn" title="Fly it yourself from this screen">Manual control</button>
+            </div>
+
+            <div class="dr-teleop" id="dr-teleop" hidden>
+                <div class="dr-pads">
+                    <div class="dr-pad" aria-label="Move">
+                        <span></span><button type="button" data-axis="fwd" data-dir="1" title="Forward (W, ↑)">▲</button><span></span>
+                        <button type="button" data-axis="right" data-dir="-1" title="Left (A, ←)">◀</button>
+                        <span class="dr-pad-mid">move</span>
+                        <button type="button" data-axis="right" data-dir="1" title="Right (D, →)">▶</button>
+                        <span></span><button type="button" data-axis="fwd" data-dir="-1" title="Back (S, ↓)">▼</button><span></span>
+                    </div>
+                    <div class="dr-pad" aria-label="Turn and climb">
+                        <span></span><button type="button" data-axis="up" data-dir="1" title="Climb (R, Page Up)">⤒</button><span></span>
+                        <button type="button" data-axis="yaw" data-dir="-1" title="Turn left (Q)">⟲</button>
+                        <span class="dr-pad-mid">turn / climb</span>
+                        <button type="button" data-axis="yaw" data-dir="1" title="Turn right (E)">⟳</button>
+                        <span></span><button type="button" data-axis="up" data-dir="-1" title="Descend (F, Page Down)">⤓</button><span></span>
+                    </div>
+                    <div class="dr-teleop-side">
+                        <label>Speed <b id="dr-speed-val">2.0 m/s</b>
+                            <input type="range" id="dr-speed" min="0.5" max="5" step="0.5" value="2">
+                        </label>
+                        <label class="dr-check"><input type="checkbox" id="dr-relative" checked> Relative to the drone's heading</label>
+                        <div class="dr-keys">Keys: W A S D or arrows to move, Q E to turn, R F to climb. A gamepad works too. The drone moves only while you hold a control.</div>
+                    </div>
+                </div>
+                <div class="dr-teleop-status" id="dr-teleop-status">Hold a control to fly.</div>
+            </div>
+            <p class="dr-safety">The pilot on the remote controller can take over at any time. HARIS never takes off or lands, and manual control stays inside the mission's geofence and altitude limits.</p>
+        </div>
+    </section>
+
+    <section class="dr-right">
+        <div class="dr-card">
+            <div class="dr-card-head"><h2>Telemetry</h2><span class="dr-muted" id="dr-age">–</span></div>
+            <dl class="dr-tel" id="dr-tel"></dl>
+        </div>
+        <div class="dr-card">
+            <div class="dr-card-head"><h2>Map</h2><span class="dr-muted">geofence, track and tasks · north up</span></div>
+            <canvas id="dr-map" width="440" height="300"></canvas>
+        </div>
+        <div class="dr-card dr-events-card">
+            <div class="dr-card-head"><h2>Events</h2></div>
+            <ol class="dr-events" id="dr-events"></ol>
+        </div>
+    </section>
+</main>
+
+<script src="app/drone/drone.js"></script>
+</body>
+</html>

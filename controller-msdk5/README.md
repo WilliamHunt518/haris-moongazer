@@ -72,6 +72,8 @@ To show the drone's camera in HARIS (View Scans), run the MediaMTX relay on the 
 | `Gateway.kt` | HTTP+JSON client for the gateway. |
 | `MainActivity.kt`, `Prefs.kt` | The screen and saved settings. |
 
+Manual control from the HARIS drone screen arrives as `velocity` commands; the app flies them with Virtual Stick for at most 1 s after it last heard one, clamped to the limits, and stops 2 s short of the fence. During manual control it talks to HARIS 10 times a second instead of 4.
+
 Who is in control: the app flies for HARIS only between **Give HARIS control** and the pilot taking over. If the drone leaves the geofence while HARIS is flying, the app hands control back to the pilot. Commands are re-checked against the limits on the phone, and speed is capped at 10 m/s whatever the mission says.
 
 Why calibration: DJI's documentation doesn't say clearly which Virtual Stick axis is north in the ground frame, and getting it wrong would fly the drone the wrong way. The app measures it in the simulator instead of guessing.
