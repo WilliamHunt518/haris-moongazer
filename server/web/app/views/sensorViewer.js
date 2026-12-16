@@ -461,7 +461,10 @@ App.Views.SensorViewer = Backbone.View.extend({
             if (!w) { self.renderEmpty(item, "This scan could not be loaded."); return; }
             self.naturalW = w; self.naturalH = h;
             self.world.style.width = w + "px"; self.world.style.height = h + "px";
-            self.overlay.width = w; self.overlay.height = h;
+            // The overlay is drawn at up to 4x the image's pixels, so labels stay sharp on small low-res scans
+            self.overlayK = Math.min(4, Math.max(1, 1920 / w));
+            self.overlay.width = Math.round(w * self.overlayK); self.overlay.height = Math.round(h * self.overlayK);
+            self.overlay.style.width = w + "px"; self.overlay.style.height = h + "px";
             self.fit();
             self.renderInfo();
             self.loadDetections(shown, token);
@@ -490,7 +493,9 @@ App.Views.SensorViewer = Backbone.View.extend({
         var dets = this.detections || [];
         this.$(".sv-boxes").prop("hidden", !dets.length).toggleClass("is-on", this.showBoxes);
         if (!this.showBoxes || !dets.length) return;
-        var W = c.width, H = c.height, lw = Math.max(2, Math.round(W / 480)), fs = Math.max(12, Math.round(W / 70));
+        // Line and label sizes are fixed on screen, whatever the zoom; labels are kept inside the image
+        var W = c.width, H = c.height, px = W / (this.naturalW || W) / (this.zoom.s || 1);
+        var lw = 2 * px, fs = 13 * px, pad = fs * 0.35, lh = fs * 1.45;
         ctx.font = "600 " + fs + "px sans-serif";
         dets.forEach(function (d) {
             var col = App.SensorViewer.colourFor(d.label);
@@ -498,10 +503,11 @@ App.Views.SensorViewer = Backbone.View.extend({
             ctx.lineWidth = lw; ctx.strokeStyle = col;
             ctx.strokeRect(x, y, w, h);
             var text = d.label + (d.score != null ? " " + Math.round(d.score * 100) + "%" : "");
-            var tw = ctx.measureText(text).width + fs * 0.6;
-            var ty = y - fs * 1.4 < 0 ? y : y - fs * 1.4;
-            ctx.fillStyle = col; ctx.fillRect(x - lw / 2, ty, tw, fs * 1.4);
-            ctx.fillStyle = "#0a1628"; ctx.fillText(text, x + fs * 0.3 - lw / 2, ty + fs * 1.05);
+            var tw = ctx.measureText(text).width + pad * 2;
+            var tx = Math.max(0, Math.min(x - lw / 2, W - tw));
+            var ty = y - lh < 0 ? Math.min(y + h, H - lh) : y - lh;
+            ctx.fillStyle = col; ctx.fillRect(tx, ty, tw, lh);
+            ctx.fillStyle = "#0a1628"; ctx.fillText(text, tx + pad, ty + fs * 1.08);
         });
     },
 
@@ -539,6 +545,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         z.y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, z.y));
         this.world.style.transform = "translate(" + z.x + "px," + z.y + "px) scale(" + z.s + ")";
         this.$(".sv-zoom").text(Math.round(z.s * 100) + "%");
+        if (this.detections && this.detections.length && this.showBoxes) this.drawOverlay();
         this.$stage.toggleClass("is-zoomed", !z.fit);
     },
 
