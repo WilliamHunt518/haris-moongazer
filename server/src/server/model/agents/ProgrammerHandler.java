@@ -452,6 +452,14 @@ public class ProgrammerHandler implements Serializable {
         broadcast(sb.toString(), communicationRange);
     }
 
+    /**
+     * Forgets that a task at this place was completed, so a new task there (a rescue at a casualty that already had a
+     * scan task) isn't taken for done and removed as soon as it's made.
+     */
+    public void forgetCompleted(Coordinate coord) {
+        completedTasks.removeIf(c -> c.equals(coord));
+    }
+
     /***
      * Handles a completion message. Adds this task to the completed list
      * @param coord Coordinate of the task

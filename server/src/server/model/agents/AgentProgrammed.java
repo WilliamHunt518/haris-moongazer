@@ -455,6 +455,11 @@ public class AgentProgrammed extends Agent {
         programmerHandler.setCommunicationRange(communicationRange);
     }
 
+    /** See ProgrammerHandler.forgetCompleted. */
+    public void forgetCompleted(server.model.Coordinate coord) {
+        programmerHandler.forgetCompleted(coord);
+    }
+
     public void addTaskFromBacked(GroundTask groundTask) {
         programmerHandler.addTask(groundTask);
     }

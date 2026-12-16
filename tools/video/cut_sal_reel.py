@@ -65,7 +65,9 @@ if os.path.exists(base) and add:
 c = 'feature-roles'
 if os.path.exists(f'{S}/{c}.mp4'):
     m, d = marks(c)
-    ff('-i', f'{S}/{c}.mp4', '-vf', 'scale=1600:-2', '-an', '-c:v', 'libx264', '-preset', 'slow', '-crf', '27',
+    # start once the scenario has started (the intro box is gone); the poster time is then relative to the cut
+    t0 = max(0, m.get('start', 0) + 0.3)
+    ff('-ss', f'{t0:.2f}', '-i', f'{S}/{c}.mp4', '-vf', 'scale=1600:-2', '-an', '-c:v', 'libx264', '-preset', 'slow', '-crf', '27',
        '-pix_fmt', 'yuv420p', '-movflags', '+faststart', f'{M}/roles.mp4')
-    ff('-ss', f"{m.get('highres', 40) + 2:.2f}", '-i', f'{M}/roles.mp4', '-frames:v', '1', '-c:v', 'libwebp', '-quality', '78', f'{M}/roles.webp')
+    ff('-ss', f"{m.get('highres', 40) + 2 - t0:.2f}", '-i', f'{M}/roles.mp4', '-frames:v', '1', '-c:v', 'libwebp', '-quality', '78', f'{M}/roles.webp')
 print('cut', sorted(f for f in os.listdir(M) if f.startswith(('sal_reel', 'hero_', 'overview', 'roles'))))

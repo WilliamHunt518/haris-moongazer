@@ -377,6 +377,8 @@ const UR_AREAS=[[50.92775,-1.41275,0.0022,0.0024],[50.93200,-1.40740,0.0017,0.00
 // The view: zoom 16, centred a little south-east of the Common's middle so the areas sit clear of the overlay panel.
 // (Google's map draws the same paths at zoom 16, 17 and 18, so zooming in shows no more of them.)
 const UR_VIEW=[50.9295,-1.4095,16];
+// The roles clip's later search area, added by the operator in the small window (east of the second area, clear of the panel)
+const ROLE_AREA4=[50.93160,-1.40275,0.0018,0.00125];
 // Where the person is in each casualty image (fractions of the image), for the zoom
 const UR_FIGURE={'ComplexLowT1.png':[0.64,0.24],'ComplexLowT2.png':[0.82,0.18],'ComplexLowT3.png':[0.78,0.69],
   'ComplexLowT4.png':[0.80,0.76],'ComplexLowT5.png':[0.56,0.10],'ComplexLowT6.png':[0.30,0.59],'ComplexLowT7.png':[0.60,0.57]};
@@ -559,24 +561,26 @@ async function focusOn(s,who,sec=1.0){if(s._focus===who)return;const other=who==
   const [bx,by]=at(B,fSmall),[sx,sy]=at(S,fBig);await s.cursor(bx,by);await cur2(s,sx,sy);
   s._focus=who;await sleep(200);}
 // The other person at work in the small window, while the recording runs (these use wall time, so only at 1x)
-async function bgGlide(s,x,y,sec=0.8){const p=s._p2||{x,y},n=Math.max(1,Math.round(sec*30)),e=k=>k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
-  for(let i=1;i<=n;i++){const k=e(i/n);await cur2(s,p.x+(x-p.x)*k,p.y+(y-p.y)*k);await sleep(33);}}
-async function bgClick(s,f,sel,sec=0.8){const loc=f.locator(sel+' >> visible=true').first();const bb=await loc.boundingBox({timeout:4000}).catch(()=>null);if(!bb)return false;
+// (timed by the clock, not by steps: while frames are being captured each step is slow)
+async function bgGlide(s,x,y,sec=0.8){const p=s._p2||{x,y},t0=Date.now(),e=k=>k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+  for(;;){const u=Math.min(1,(Date.now()-t0)/1000/sec),k=e(u);await cur2(s,p.x+(x-p.x)*k,p.y+(y-p.y)*k);if(u>=1)break;await sleep(25);}}
+async function bgClick(s,f,sel,sec=0.8){const loc=f.locator(sel+' >> visible=true').first();const bb=await loc.boundingBox({timeout:1500}).catch(()=>null);if(!bb){console.log('bg: no',sel);return false;}
   await bgGlide(s,bb.x+bb.width/2,bb.y+bb.height/2,sec);await sleep(150);await cur2(s,s._p2.x,s._p2.y,true);
   await loc.evaluate(el=>el.click()).catch(()=>{});await sleep(250);await cur2(s,s._p2.x,s._p2.y,false);await sleep(250);return true;}
 // The operator, in the small window, draws a search area and has the planner allocate it
-async function bgArea(s,f,[lat,lng,h,w]){
+async function bgArea(s,f,[lat,lng,h,w]){const T0=Date.now();try{
   await bgClick(s,f,'text=Task Edit',0.7);await bgClick(s,f,'#add_region_task_mode',0.6);
   const a=await fMapPx(s,f,'op',lat+h,lng-w),c=await fMapPx(s,f,'op',lat-h,lng+w);if(!a||!c)return;
   await bgGlide(s,c.x,c.y,0.7);await cur2(s,c.x,c.y,true);
-  const n=36;for(let i=1;i<=n;i++){const k=i/n,x=c.x+(a.x-c.x)*k,y=c.y+(a.y-c.y)*k;await cur2(s,x,y,true);
+  const t0=Date.now();for(let u=0;u<1;){u=Math.min(1,(Date.now()-t0)/1100);const k=u,x=c.x+(a.x-c.x)*k,y=c.y+(a.y-c.y)*k;await cur2(s,x,y,true);
     await s.page.evaluate(([l,t,r,b])=>{let d=document.getElementById('mgdrag');if(!d){d=document.createElement('div');d.id='mgdrag';document.body.appendChild(d);}
       d.style.cssText=`position:fixed;z-index:99990;left:${l}px;top:${t}px;width:${r-l}px;height:${b-t}px;border:2px solid #e53935;background:rgba(229,57,53,.25);pointer-events:none`;},
       [Math.min(x,c.x),Math.min(y,c.y),Math.max(x,c.x),Math.max(y,c.y)]);await sleep(33);}
   await post('/tasks/region',{corners:box(lat,lng,h,w)});await cur2(s,a.x,a.y,false);await sleep(500);
   await s.page.evaluate(()=>{const d=document.getElementById('mgdrag');if(d)d.remove();});
   await bgClick(s,f,'#pan_mode',0.5);await bgClick(s,f,'text=Run Auto Allocation',0.7);await sleep(600);
-  await bgClick(s,f,'text=Confirm Allocation',0.6);await fillAllocation();await bgClick(s,f,'text=Monitor',0.6);}
+  await bgClick(s,f,'text=Confirm Allocation',0.6);await fillAllocation();await bgClick(s,f,'text=Monitor',0.6);
+  }finally{console.log('bgArea took',((Date.now()-T0)/1000).toFixed(1),'s');}}
 // The analyst, in the small window, decides the scans waiting in the list (one false alarm is left, so the mission
 // keeps running); returns the ids decided
 async function bgTriage(s,f,skip,max=3){const done=[];
@@ -586,6 +590,34 @@ async function bgTriage(s,f,skip,max=3){const done=[];
     const t=(st.targets||[]).find(x=>x.id===k);await bgClick(s,f,t&&t.real===false?'.sv-act-no':['.sv-act-med','.sv-act-hi','.sv-act-low'][i%3],0.6);
     done.push(k);skip.add(k);await sleep(500);}
   return done;}
+// The analyst keeps working in the small window until told to stop: opens each new scan, zooms in on it and decides
+// it (one false alarm is left, so the mission keeps running); with nothing new, looks back over a decided one
+async function bgZoom(s,f,fig,steps){for(let i=0;i<steps;i++){
+    const r=await f.evaluate(([fr,dy])=>{const V=window.simulator&&simulator.views&&simulator.views.review,D=V&&V.detections&&V.detections[0];if(D&&D.box)fr=[D.box[0]+D.box[2]/2,D.box[1]+D.box[3]/2];const st=document.querySelector('.sv-stage');if(!st)return null;
+      const m=[...st.querySelectorAll('.sv-media')].find(e=>e.offsetParent!==null&&e.getBoundingClientRect().width>0);if(!m)return null;
+      const b=m.getBoundingClientRect(),x=b.left+b.width*fr[0],y=b.top+b.height*fr[1];
+      st.dispatchEvent(new WheelEvent('wheel',{deltaY:dy,clientX:x,clientY:y,bubbles:true,cancelable:true}));return {x,y};},[fig,-120]).catch(()=>null);
+    if(!r)return;const o=await frameOff(s,'an'),K=o.width/1280;
+    if(i===0)await bgGlide(s,o.x+r.x*K,o.y+r.y*K,0.6);else await cur2(s,o.x+r.x*K,o.y+r.y*K);await sleep(320);}}
+async function bgAnalyst(s,f,skip,ctl){let n=0;const done=[];
+  while(!ctl.stop){const st=await state();const keep=((st.targets||[]).find(t=>t.real===false)||{}).id;
+    const ids=Object.keys(st.storedImages||{}).filter(k=>!skip.has(k)&&k!==keep&&!(st.pendingIds||[]).includes(k)&&!done.includes(k));
+    // the newest scan is always left for later: deciding every report found so far can end the scenario early
+    const k=ids.length>=2?ids[0]:null;
+    if(!k){const any=Object.keys(st.storedImages||{});const b=any.length?any[(n++)%any.length]:null;
+      if(b&&await bgClick(s,f,`button.sv-g-item[data-id="${b}"]`,0.7)){await sleep(400);await bgZoom(s,f,[0.4+0.2*Math.random(),0.4+0.2*Math.random()],2);}
+      await sleep(1200);continue;}
+    if(!await bgClick(s,f,`button.sv-g-item[data-id="${k}"]`,0.7)){await sleep(800);continue;}
+    if(ctl.stop)break;await sleep(500);
+    const t=(st.targets||[]).find(x=>x.id===k)||{};const fig=UR_FIGURE[String(t.lowResFileName||'').split('/').pop()]||[0.5,0.5];
+    await bgZoom(s,f,fig,3);if(ctl.stop)break;await sleep(900);
+    await bgClick(s,f,t.real===false?'.sv-act-no':['.sv-act-med','.sv-act-hi','.sv-act-low'][n++%3],0.6);
+    done.push(k);skip.add(k);await sleep(700);}}
+// Checks a condition in the background, so the recording isn't held up by each check (which made it judder)
+function poller(fn,ms=350){const o={v:false,stop:false};(async()=>{while(!o.stop&&!o.v){try{if(await fn())o.v=true;}catch(e){}await sleep(ms);}})();return o;}
+// Keep recording while background work p runs, so the video never freezes on one frame while it waits
+async function recDuring(s,p,max=20){let d=false;p.then(()=>{d=true;},()=>{d=true;});await s.recUntil(async()=>d,max);return p;}
+async function recUntilBg(s,fn,max){const p=poller(fn);const r=await s.recUntil(async()=>p.v,max);p.stop=true;return r;}
 // Run a background job while the recording carries on, and wait for it before the next step that needs both people
 const bgRun=fn=>fn().catch(e=>console.log('bg:',String(e).split('\n')[0]));
 // Where a frame's map point is on the page (the frame's scale is read from its window, which can change)
@@ -596,8 +628,8 @@ async function fMapPx(s,f,name,lat,lng){const r=await f.evaluate(([lat,lng,GM])=
   return {x:r.left+(w.x-nw.x)*k,y:r.top+(w.y-nw.y)*k,box:{l:r.left,t:r.top,r:r.right,b:r.bottom}};},[lat,lng,GM]);
   if(!r)return null;const o=await frameOff(s,name),K=o.width/1280;
   return {x:o.x+r.x*K,y:o.y+r.y*K,box:{l:o.x+r.box.l*K,t:o.y+r.box.t*K,r:o.x+r.box.r*K,b:o.y+r.box.b*K}};}
-async function fClick(s,f,sel,sec=0.9){const v=sel+' >> visible=true';const bb=await f.locator(v).first().boundingBox({timeout:4000});if(!bb)throw new Error('no box '+sel);
-  await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,sec);await s.tap(()=>f.click(v,{timeout:3000}).catch(()=>{}));}
+async function fClick(s,f,sel,sec=0.9,after){const v=sel+' >> visible=true';const bb=await f.locator(v).first().boundingBox({timeout:4000});if(!bb)throw new Error('no box '+sel);
+  await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,sec);await s.tap(async()=>{await f.click(v,{timeout:3000}).catch(()=>{});if(after)await after();});}
 // A caption in the space under the big window
 async function say(s,title,sub=''){await s.page.evaluate(([a,b])=>{window.__mgCaption(a,b);const c=document.getElementById('mgcap');
   if(c){c.style.right='auto';c.style.bottom='auto';c.style.maxWidth='1120px';c.style.left='24px';c.style.top='738px';}
@@ -605,7 +637,7 @@ async function say(s,title,sub=''){await s.page.evaluate(([a,b])=>{window.__mgCa
 async function unsay(s){await s.page.evaluate(()=>window.__mgCapOpacity(0)).catch(()=>{});}
 // The analyst zooms the scan in on the person: scroll steps at their place in the image (fractions `fig`)
 async function anZoom(s,f,fig,steps=6){
-  const where=async()=>{const r=await f.evaluate(fr=>{const st=document.querySelector('.sv-stage');if(!st)return null;
+  const where=async()=>{const r=await f.evaluate(fr=>{const V=window.simulator&&simulator.views&&simulator.views.review,D=V&&V.detections&&V.detections[0];if(D&&D.box)fr=[D.box[0]+D.box[2]/2,D.box[1]+D.box[3]/2];const st=document.querySelector('.sv-stage');if(!st)return null;
       const m=[...st.querySelectorAll('.sv-media')].find(e=>e.offsetParent!==null&&e.getBoundingClientRect().width>0);if(!m)return null;
       const r=m.getBoundingClientRect();return {x:r.left+r.width*fr[0],y:r.top+r.height*fr[1]};},fig);
     if(!r)return null;const o=await frameOff(s,'an'),K=o.width/1280;return {x:o.x+r.x*K,y:o.y+r.y*K};};
@@ -626,66 +658,126 @@ async function featureRoles(b){
     window.addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent='.spop-container,.spop{display:none!important}';document.head.appendChild(st);});`});
   await s.start(UR_FILE,{simSpeed:1,startButton:false});
   const f=await rolesHost(s,s.page.url());
+  s.page.on('dialog',d=>{console.log('DIALOG',d.message());d.dismiss().catch(()=>{});});
   for(const k of ['op','an'])await f[k].evaluate(([v,GM])=>{const m=eval(GM);if(m){m.setZoom(v[2]);m.setCenter(new google.maps.LatLng(v[0],v[1]));}},[UR_VIEW,GM]).catch(()=>{});
   await sleep(1500);
   const rs=roleRect(ROLE_SLOT.small);await cur2(s,rs.l+rs.w*0.8,rs.t+rs.h*0.35);await s.rec(1.0);
   await fClick(s,f.op,'text=Start Scenario',0.8).catch(()=>post('/mode/scenario/start'));
-  await f.an.click('text=Start Scenario >> visible=true',{timeout:1500}).catch(()=>{});
+  await f.an.click('text=Start Scenario >> visible=true',{timeout:1500}).catch(()=>{});s.mark('start');
   await f.op.click('text=Monitor >> visible=true',{timeout:3000}).catch(()=>{});await sleep(400);
   // the analyst watches the map in the small window while the operator plans the search in the big one
   let bg=bgRun(async()=>{await sleep(600);await bgGlide(s,rs.l+rs.w*0.55,rs.t+rs.h*0.45,1.2);});
   await say(s,'The operator plans the search','Draws search areas and lets the planner assign the drones');
   await fClick(s,f.op,'text=Task Edit',0.7).catch(()=>{});await fClick(s,f.op,'#add_region_task_mode',0.7);
-  for(const [lat,lng,h,w] of UR_AREAS){const a=await fMapPx(s,f.op,'op',lat+h,lng-w),c=await fMapPx(s,f.op,'op',lat-h,lng+w);if(!a||!c)continue;
+  for(const [lat,lng,h,w] of UR_AREAS.slice(0,2)){const a=await fMapPx(s,f.op,'op',lat+h,lng-w),c=await fMapPx(s,f.op,'op',lat-h,lng+w);if(!a||!c)continue;
     await s.dragMap(c.x,c.y,a.x,a.y,1.0);await s.rec(0.3);if(!s.marks.area1)s.mark('area1');}
   s.mark('areas');await fClick(s,f.op,'#pan_mode',0.5).catch(()=>{});
   await fClick(s,f.op,'text=Run Auto Allocation',0.8);await s.rec(1.0);
   await fClick(s,f.op,'text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(0.8);
-  await fClick(s,f.op,'text=Monitor',0.6).catch(()=>{});await unsay(s);await bg;
+  await fClick(s,f.op,'text=Monitor',0.6).catch(()=>{});await unsay(s);await recDuring(s,bg);
   // the drones search (sped up) until the first scan comes in
   const ob=await frameOff(s,'op');await s.glide(ob.x+ob.width*0.86,ob.y+ob.height*0.62,0.6);
-  s.setSpeed(4);await s.recUntil(async()=>(await nScans())>=1,240);s.setSpeed(1);
+  s.setSpeed(2);await recUntilBg(s,async()=>(await nScans())>=1,240);s.setSpeed(1);
   await say(s,'A drone reports a possible casualty','Its scan goes to the analyst');
+  // circle it on the operator's map (no pause)
+  // (found off camera: keep recording while it is worked out, or the video stops and then jumps ahead)
+  await recDuring(s,(async()=>{const st0=await state();const k0=Object.keys(st0.storedImages||{})[0];const t0=(st0.targets||[]).find(x=>x.id===k0);
+    if(t0){const m=await fMapPx(s,f.op,'op',...ll(t0));if(m)await urCircle(s,m.x,m.y,'Possible casualty found');}})());
   // the analyst, small, opens the scans as it comes in
-  await bgClick(s,f.an,'text=View Scans',0.9);await s.rec(1.2);await unsay(s);
+  await recDuring(s,bgClick(s,f.an,'text=View Scans',0.9));await s.rec(1.2);await urUncircle(s);await unsay(s);
   // the analyst takes the big screen: zooms in, finds the scan too blurry, asks for a sharper one; meanwhile the
   // operator, now in the small window, adds a search area
   await focusOn(s,'an');s.mark('analyst');
   let st=await state();const id1=Object.keys(st.storedImages||{})[0];const tg1=(st.targets||[]).find(x=>x.id===id1)||{};
   const fig=UR_FIGURE[String(tg1.lowResFileName||'').split('/').pop()]||[0.5,0.5];
-  bg=bgRun(async()=>{await sleep(800);await bgArea(s,f.op,[50.92525,-1.40710,0.0007,0.0016]);});
+  bg=bgRun(async()=>{await sleep(800);await bgArea(s,f.op,UR_AREAS[2]);});
   await say(s,'The analyst checks the scan','While the operator adds another search area');
   const card=id=>f.an.locator(`button.sv-g-item[data-id="${id}"]`);
-  await card(id1).first().waitFor({state:'visible',timeout:8000}).catch(()=>{});
-  if(await card(id1).count()){const bb=await card(id1).boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.8);await s.tap(()=>card(id1).click({timeout:3000}).catch(()=>{}));}
+  // opens a scan from the list (scrolled into view first: the list can be longer than its box)
+  const openCard=async id=>{const c=card(id).first();await c.waitFor({state:'attached',timeout:8000}).catch(()=>{});
+    await c.evaluate(el=>el.scrollIntoView({block:'nearest'})).catch(()=>{});await s.rec(0.2);
+    const bb=await c.boundingBox().catch(()=>null);if(!bb){console.log('no card',id);return;}
+    await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.8);await s.tap(()=>c.click({timeout:3000}).catch(()=>{}));
+    await f.an.locator('.sv-actions .sv-act-no').first().waitFor({state:'visible',timeout:6000}).catch(()=>{}),await f.an.locator('.sv-actions').first().waitFor({timeout:6000}).catch(()=>console.log('no decision bar for',id));};
+  await openCard(id1);
   await f.an.locator('.sv-act-deep >> visible=true').first().waitFor({timeout:5000}).catch(()=>console.log('no revisit button for',id1));
   await s.rec(1.0);s.mark('scan1');await anZoom(s,f.an,fig,6);await s.rec(1.0);
-  await say(s,'Too blurry to call','The analyst asks for a sharper image');await s.rec(1.2);
-  await fClick(s,f.an,'.sv-act-deep',0.8);s.mark('request');await s.rec(1.2);
-  await bg;await s.rec(0.6);await unsay(s);
-  // the operator takes the big screen: a drone leaves its search to go back for the image; the analyst, small, works
-  // through the other scans
+  await recDuring(s,bg);
+  // a pause on the request: the pointer rests on the button while the caption says why
+  {const bb=await f.an.locator('.sv-act-deep >> visible=true').first().boundingBox({timeout:4000}).catch(()=>null);
+    if(bb)await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.9);}
+  await say(s,'The image is too blurry to call','So the analyst requests a higher resolution image');await s.rec(2.6);
+  // the drone that takes the revisit gets there in a second or two, so the sim runs in slow motion (labelled) from
+  // the click until the operator has zoomed in on it
+  const simSpeed=async(v,label)=>{await post('/mode/timing',{speed:v}).catch(()=>{});await s.page.evaluate(t=>{const e=document.getElementById('mgspeed');if(!e)return;
+      e.textContent=t||'';e.style.display=t?'block':'none';},label||'').catch(()=>{});if(!label){s.shown=null;s.setSpeed(1);}};
+  await fClick(s,f.an,'.sv-act-deep',0.3,()=>simSpeed(0.25,'Slow motion \u00bc\u00d7'));s.mark('request');await s.rec(0.5);await unsay(s);
+  await sleep(300);let deepTask=null,deepDrone=null;
+  {const st=await state();deepTask=(st.tasks||[]).filter(t=>t.type===4).map(t=>t.id).pop();
+    const a=(st.agents||[]).find(x=>deepTask&&x.allocatedTaskId===deepTask)||(st.agents||[]).find(x=>(x.taskQueue||[]).some?.(q=>q===deepTask||(q&&q.id===deepTask)));
+    deepDrone=a?a.id:null;console.log('revisit',deepTask,'by',deepDrone);}
+  // straight to the operator's screen, where a drone turns back for it; the analyst, small, works through the
+  // other scans
   await focusOn(s,'op');
-  await say(s,'A drone goes back for a closer look','While the analyst works through the other scans');
-  const skip=new Set([id1]);bg=bgRun(async()=>{await sleep(500);await bgTriage(s,f.an,skip,2);});
-  if(tg1.coordinate){const m=await fMapPx(s,f.op,'op',...ll(tg1));if(m)await s.glide(m.x+60,m.y+50,0.9);}
-  await s.rec(4.0);await bg;await s.rec(0.4);
-  s.setSpeed(2);await s.recUntil(async()=>{const st=await state();return (st.deepScannedIds||[]).includes(id1)||st.inProgress===false;},120);
-  s.setSpeed(1);await s.rec(0.6);await unsay(s);
+  const skip=new Set([id1]);let an={stop:false};bg=bgRun(async()=>{await sleep(500);await bgAnalyst(s,f.an,skip,an);});
+  await say(s,'Request sent: the nearest drone turns back for it','While the analyst works through the other scans');
+  // the operator zooms in on the casualty to watch a drone come back for it
+  const opZoom=async(lat,lng,z)=>f.op.evaluate(([lat,lng,z,GM])=>{const m=eval(GM);if(m){m.panTo(new google.maps.LatLng(lat,lng));m.setZoom(z);}},[lat,lng,z,GM]).catch(()=>{});
+  // the sharper image is in once the stored scan for it is the high-resolution file
+  const hasDeep=async()=>{const st=await state();return /High Res/i.test(String((st.storedImages||{})[id1]||''))||st.inProgress===false;};
+  // which drone took the revisit: the one whose route now ends at the casualty
+  const [la,ln]=ll(tg1);let rd=null;
+  for(let i=0;i<10&&!rd;i++){const st=await state();rd=(st.agents||[]).find(a=>a.id===deepDrone)||(st.agents||[]).find(a=>deepTask&&a.allocatedTaskId===deepTask)||(st.agents||[]).find(a=>{const r=a.route||[];const e=r[r.length-1];return e&&Math.hypot(e.latitude-la,e.longitude-ln)<0.0004;});if(!rd)await s.rec(0.3);}
+  if(!rd)console.log('revisit drone not found');
+  // zoom so the drone and the casualty fill the map, slowly, and keep a ring on the drone as it flies
+  const fit=async()=>f.op.evaluate(([la,ln,dl,dn,GM])=>{const m=eval(GM);if(!m)return;const b=new google.maps.LatLngBounds();b.extend(new google.maps.LatLng(la,ln));
+      if(dl!=null)b.extend(new google.maps.LatLng(dl,dn));m.fitBounds(b,110);google.maps.event.addListenerOnce(m,'idle',()=>{if(m.getZoom()>18)m.setZoom(18);});},
+    [la,ln,rd&&rd.coordinate.latitude,rd&&rd.coordinate.longitude,GM]).catch(()=>{});
+  {let m=await fMapPx(s,f.op,'op',la,ln);if(m)await s.glide(m.x+70,m.y+60,0.7);}
+  await opZoom(la,ln,17);await s.rec(1.0);await fit();await s.rec(1.2);
+  {const m=await fMapPx(s,f.op,'op',la,ln);const ob=await frameOff(s,'op');if(m)await s.glide(Math.min(m.x+150,ob.x+ob.width*0.7),m.y+110,0.8);}
+  // a ring on the drone for its first stretch only: its marker's place is read straight from the operator's map, so
+  // the ring keeps up with it
+  let ring={stop:false};const ob0=await frameOff(s,'op'),K0=ob0.width/1280;
+  const ringJob=(async()=>{const t0=Date.now();while(!ring.stop&&rd&&Date.now()-t0<6000){
+      const p=await f.op.evaluate(([id,GM])=>{const m=eval(GM),mk=$('#map_canvas').gmap('get','markers')[id];if(!m||!mk)return null;
+        const pr=m.getProjection(),b=m.getBounds();if(!pr||!b)return null;const k=Math.pow(2,m.getZoom());
+        const nw=pr.fromLatLngToPoint(new google.maps.LatLng(b.getNorthEast().lat(),b.getSouthWest().lng())),w=pr.fromLatLngToPoint(mk.getPosition());
+        const r=m.getDiv().getBoundingClientRect();return {x:r.left+(w.x-nw.x)*k,y:r.top+(w.y-nw.y)*k};},[rd.id,GM]).catch(()=>null);
+      if(p&&!ring.stop)await urCircle(s,ob0.x+p.x*K0,ob0.y+p.y*K0,'Going back for a sharper image');await sleep(30);}
+    await urUncircle(s);})();
+  // half speed while the drone reaches the casualty and scans it, then real time while it carries the image home
+  await simSpeed(0.5,'Slow motion \u00bd\u00d7');
+  await recUntilBg(s,async()=>{const st=await state();const a=(st.agents||[]).find(x=>rd&&x.id===rd.id);const r=a&&a.route||[];const e=r[r.length-1];
+    // until it is over the casualty (or the image is in)
+    return !a||Math.hypot(a.coordinate.latitude-la,a.coordinate.longitude-ln)<0.00025||/High Res/i.test(String((st.storedImages||{})[id1]||''));},14);
+  ring.stop=true;await ringJob;await s.rec(0.6);await simSpeed(1);
+  await say(s,'The drone brings the sharper image back','While the analyst works through the other scans');
+  await opZoom(la,ln,17);await s.rec(0.6);await opZoom(UR_VIEW[0],UR_VIEW[1],UR_VIEW[2]);await s.rec(1.0);
+  await recUntilBg(s,hasDeep,30);
+  if(!await hasDeep()){s.setSpeed(2);await recUntilBg(s,hasDeep,120);s.setSpeed(1);}
+  await s.rec(1.0);an.stop=true;await recDuring(s,bg);await unsay(s);
+  // back out to the whole search before the analyst takes over
+  await opZoom(UR_VIEW[0],UR_VIEW[1],UR_VIEW[2]);await s.rec(0.4);
   // the sharper image arrives: the analyst zooms in on the detector's box and triages it; the operator adds an area
   await focusOn(s,'an');
-  bg=bgRun(async()=>{await sleep(900);await bgArea(s,f.op,[50.93180,-1.40420,0.0006,0.0012]);});
+  bg=bgRun(async()=>{await sleep(900);await bgArea(s,f.op,ROLE_AREA4);});
   await say(s,'The sharper image arrives','The detector marks the person');
-  if(await card(id1).count()){const bb=await card(id1).boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.8);await s.tap(()=>card(id1).click({timeout:3000}).catch(()=>{}));}
+  await openCard(id1);
+  // the analyst's screen can take a moment to show the new image
+  await s.recUntil(async()=>await f.an.locator('.sv-actions .sv-act-hi').first().isVisible().catch(()=>false),12);
   s.mark('highres');await s.rec(1.0);await anZoom(s,f.an,fig,5);await s.rec(1.4);
   st=await state();const real=((st.targets||[]).find(x=>x.id===id1)||{}).real!==false;
-  await fClick(s,f.an,real?'.sv-act-hi':'.sv-act-no',0.8);s.mark('triaged');await s.rec(1.0);await bg;await unsay(s);
+  await fClick(s,f.an,real?'.sv-act-hi':'.sv-act-no',0.8).catch(async e=>{await s.page.screenshot({path:'/tmp/fail.png'});
+    const t=(st.targets||[]).find(x=>x.id===id1);console.log('DEBUG',id1,JSON.stringify(t),'stored',Object.keys(st.storedImages||{}),'deep',st.deepScannedIds,'inProg',st.inProgress,
+      await f.an.evaluate(()=>{const v=simulator.views.review;return JSON.stringify({cur:v.currentImageName,item:v.items&&v.items[v.currentImageName]&&v.items[v.currentImageName].status,bar:document.querySelector('.sv-actions')&&document.querySelector('.sv-actions').innerText});}));throw e;});s.mark('triaged');await s.rec(0.5);
+  {const ab=await frameOff(s,'an');await s.glide(ab.x+ab.width*0.45,ab.y+ab.height*0.8,0.7);}await s.rec(0.5);await recDuring(s,bg);await unsay(s);
   // the operator's map: the rescue trucks set off along the paths, while the analyst carries on with the scans
   await f.op.evaluate(()=>{if(window.MapTerrainController)MapTerrainController.visible=true;});
   await focusOn(s,'op');s.mark('trucks');
   await say(s,'Ground teams set off','Rescue trucks drive to the casualties along the paths');
-  bg=bgRun(async()=>{await sleep(600);await bgTriage(s,f.an,skip,2);});
-  await s.rec(9.0);await bg;await unsay(s);await s.rec(0.5);
+  an={stop:false};bg=bgRun(async()=>{await sleep(600);await bgAnalyst(s,f.an,skip,an);});
+  await s.rec(12.0);an.stop=true;await recDuring(s,bg);await unsay(s);await s.rec(0.5);
   await s.page.evaluate(()=>{const d=document.createElement('div');d.id='mgend';d.style.cssText='position:fixed;inset:0;background:#fff;opacity:0;z-index:100002';document.body.appendChild(d);});
   await s.rec(1.0,async t=>s.page.evaluate(o=>{document.getElementById('mgend').style.opacity=o;},Math.min(1,t/0.9)));
   return s;}

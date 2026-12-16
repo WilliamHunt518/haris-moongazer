@@ -99,6 +99,7 @@ class LiveScene extends Scene{
     const list=path.join(this.dir,'list.txt');let s='';
     for(let i=0;i<this.n;i++){const f=String(i).padStart(6,'0')+'.jpg';
       const d=i+1<this.n?(this.times[i+1]-this.times[i])/1000/this.speeds[i+1]:1/FPS;
+      if(d>0.6&&i+1<this.n)console.log('long frame: '+d.toFixed(2)+' s shown at frame '+i+' (the script stopped recording while it waited)');
       s+=`file '${f}'\nduration ${Math.max(d,0.001).toFixed(4)}\n`;}
     s+=`file '${String(this.n-1).padStart(6,'0')}.jpg'\n`;fs.writeFileSync(list,s);
     execFileSync('ffmpeg',['-y','-loglevel','error','-f','concat','-safe','0','-i',list,'-vf','fps=30,scale=1920:1080,format=yuv420p',

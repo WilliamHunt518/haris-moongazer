@@ -114,7 +114,9 @@
     font: 700 14px/1 var(--mg-font); color: #fff; background: #35505f;
 }
 /* The decisions are the main thing to press, so they get wide targets */
-.sv-act-yes, .sv-act-hi, .sv-act-med, .sv-act-low, .sv-act-no { min-width: 130px; height: 48px; padding: 0 18px; font-size: 17px; }
+.sv-act-yes, .sv-act-hi, .sv-act-med, .sv-act-low, .sv-act-no { min-width: 100px; height: 46px; padding: 0 12px; font-size: 15px; }
+/* on a narrow screen the buttons wrap to a second row rather than run off the edge */
+.sv-actions { flex-wrap: wrap; row-gap: 8px; }
 .sv-act { white-space: nowrap; flex: none; }
 .sv-act:hover:not(:disabled) { filter: brightness(1.12); }
 .sv-act:disabled { opacity: .45; cursor: default; }
@@ -125,7 +127,7 @@
 .sv-act-low { background: #8a7a12; }
 .sv-act-spacer { flex: 1; }
 .sv-act-sep { width: 1px; align-self: stretch; margin: 2px 6px; background: rgba(255, 255, 255, .15); }
-.sv-act-deep { background: transparent; border: 1px solid var(--mg-blue-300); color: #cfe6f5; }
+.sv-act-deep { background: #1f6fb2; color: #fff; height: 46px; padding: 0 12px; font-size: 15px; }
 .sv-act-done { font-size: 14px; color: #cfe0ea; padding: 9px 0; }
 .sv-act-wait { color: #ffe7a6; }
 
