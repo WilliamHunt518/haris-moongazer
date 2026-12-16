@@ -388,7 +388,8 @@ async function urCircle(s,x,y,label){await s.page.evaluate(([x,y,label])=>{let r
   r.style.cssText=`position:fixed;z-index:99998;left:${x-42}px;top:${y-42}px;width:84px;height:84px;border:5px solid #b3121f;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.85);pointer-events:none`;
   let p=document.getElementById('mgpop');if(!label){if(p)p.remove();return;}
   if(!p){p=document.createElement('div');p.id='mgpop';document.body.appendChild(p);}
-  p.textContent=label;const left=x+56,top=y-26;
+  p.textContent=label;const mr=(document.getElementById('map_canvas')||document.body).getBoundingClientRect().right;
+  const left=x+56+250>mr?x-56-250:x+56,top=y-26;
   p.style.cssText=`position:fixed;z-index:99999;left:${left}px;top:${top}px;padding:10px 16px;background:#fff;color:#14213d;border:2px solid #14213d;border-radius:4px;font:600 20px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 6px 20px rgba(20,33,61,.3);white-space:nowrap;pointer-events:none`;},[x,y,label]);}
 async function urUncircle(s){await s.page.evaluate(()=>{for(const id of ['mgring','mgpop']){const e=document.getElementById(id);if(e)e.remove();}});s.shown=null;s.setSpeed(s.speed);}
 // The scan buttons themselves (their wrapper holds every scan's text, so it would match too)
@@ -453,7 +454,10 @@ async function urShowcase(b){const s=await feature(b,'dt_roads');await s.start(U
     // keep triaging quietly, off screen, so the trucks keep busy
     for(const [k,ref] of Object.entries(st.storedImages||{})){if(done.has(k)||k===keep)continue;done.add(k);const t=(st.targets||[]).find(x=>x.id===k);
       await post('/review/classify',t&&t.real===false?{ref,status:false}:{ref,priority:[3,2,1][done.size%3]});}
-    return s.outTime()-t1>=60||st.inProgress===false;},900);
+    // stop after a minute, or sooner once the trucks have been parked for a few seconds
+    if(st.agents.some(a=>/GROUND/.test(String(a.movement))&&(a.route||[]).length))s._truckAt=s.outTime();
+    const parked=s.outTime()-t1>=30&&s.outTime()-(s._truckAt||t1)>=5;
+    return s.outTime()-t1>=60||parked||st.inProgress===false;},900);
   s.setSpeed(1);await s.rec(1.0);return s;}
 
 

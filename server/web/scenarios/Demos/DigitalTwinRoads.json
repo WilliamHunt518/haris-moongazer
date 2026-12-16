@@ -213,9 +213,9 @@
   "terrain": {
     "file": "terrain/CommonDrivable.geojson",
     "speeds": {
-      "open": 1.0,
-      "road": 6,
-      "track": 6,
+      "open": 0.7,
+      "road": 3.5,
+      "track": 3.5,
       "water": 6
     }
   },
