@@ -230,6 +230,7 @@ App.Views.SensorViewer = Backbone.View.extend({
             "  <div class='sv-nav'><button type='button' class='sv-btn sv-prev' title='Previous scan (←)'>‹</button>" +
             "    <span class='sv-pos'></span><button type='button' class='sv-btn sv-next' title='Next scan (→)'>›</button></div>" +
             "</div>" +
+            "<div class='sv-actions'></div>" +
             "<div class='sv-body'>" +
             "  <div class='sv-stage' tabindex='0' aria-label='Scan image. Scroll to zoom, drag to pan.'>" +
             "    <div class='sv-world'><canvas class='sv-overlay'></canvas></div>" +
@@ -245,8 +246,7 @@ App.Views.SensorViewer = Backbone.View.extend({
             "    </div>" +
             "    <div class='sv-loading' hidden>Loading…</div>" +
             "  </div>" +
-            "</div>" +
-            "<div class='sv-actions'></div>"
+            "</div>"
         );
         this.$stage = this.$(".sv-stage");
         this.world = this.$(".sv-world")[0];
@@ -609,7 +609,7 @@ App.Views.SensorViewer = Backbone.View.extend({
                 _.escape(item.id) + ". You can decide when it arrives.</div>");
             return;
         }
-        // Right-aligned: the bottom-left corner is where notifications pop up
+        // Right-aligned, under the scan's title
         bar.append("<span class='sv-act-spacer'></span>");
         // The revisit is offered whenever the scenario allows it, with either set of decision buttons
         if (this.state.getDeepAllowed() && (opt("scanButtons") || opt("triageButtons"))) {
