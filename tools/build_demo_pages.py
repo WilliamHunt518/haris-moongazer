@@ -162,18 +162,15 @@ STUDIES = [
         "modern": {
             "heading": "The Moongazer version: rescue trucks on the roads",
             "lede": "The same use case on the same part of Southampton Common, in the current HARIS look. The rescue "
-                    "trucks now drive along the Common's roads, tracks and paths, and only crawl across open grass, so "
-                    "the quickest route to a casualty is rarely a straight line. Roads and water shows the map they "
-                    "use and the route each truck plans.",
+                    "trucks can drive along any road or path on the Common, and only crawl across open grass, so the "
+                    "quickest route to a casualty is rarely a straight line. Tick Roads and water to see the paths and "
+                    "the route each truck plans.",
             "play": [("the Moongazer version", "Demos/DigitalTwinRoads.json")],
             "clips": [
-                ("paper-digital-twin-roads-operator", "Operator",
-                 "The operator draws search areas and a patrol around the hub, auto-allocates the drones and turns on "
-                 "the map overlays."),
-                ("paper-digital-twin-roads-analyst", "Analyst",
-                 "Scans are triaged as high, medium or low priority, and the trucks set off along the paths."),
-                ("paper-digital-twin-roads-ground-teams", "Ground teams",
-                 "A rescue truck follows its planned route (purple) along the Common's tracks to a triaged casualty."),
+                ("paper-digital-twin-roads", "Search, triage and rescue",
+                 "The operator draws search areas and lets the planner allocate the drones. When the first possible "
+                 "casualty is found, the operator zooms in on its scan and triages it, and the trucks drive out along "
+                 "the Common's paths to each triaged casualty."),
             ],
         },
     },
