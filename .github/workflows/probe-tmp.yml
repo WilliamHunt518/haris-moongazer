@@ -1,0 +1,19 @@
+name: Probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-qobquc]
+    paths: [.github/workflows/probe-tmp.yml]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: cd tools/video && npm init -y >/dev/null && npm install --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - env: {HARIS_URL: 'https://haris-moongazer.fly.dev', HARIS_GATEWAY: '1', HARIS_REAL_TIME: '1', HARIS_STUDY_OUT: out/probe}
+        run: cd tools/video && node studies.js probe-ur-zoom
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: probe, path: tools/video/out/probe/*.png}

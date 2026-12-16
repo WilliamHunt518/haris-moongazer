@@ -600,8 +600,20 @@ async function featureRoles(b){
   await fClick(s,f.op,'text=Confirm Allocation',0.7).catch(()=>{});await fillAllocation();s.mark('moved');await s.rec(2.5);await unsay(s);
   s.setSpeed(2);await s.rec(5);s.setSpeed(1);await s.rec(0.5);return s;}
 
+
+// TEMP probe: which paths Google draws at each zoom (screenshots only)
+async function probeUrZoom(b){const s=await feature(b,'probe');await s.start(UR_FILE,{simSpeed:1});await zoomBy(s,0);
+  const shot=async n=>{await sleep(3500);await s.page.screenshot({path:path.join(OUT,'probe-'+n+'.png')});};
+  const view=async(z,lat,lng,terr,sat)=>{await s.page.evaluate(([z,lat,lng,sat,GM])=>{const m=eval(GM);m.setMapTypeId(sat?'satellite':'roadmap');m.setZoom(z);m.setCenter(new google.maps.LatLng(lat,lng));},[z,lat,lng,!!sat,GM]);
+    const c=s.page.locator('input[type=checkbox]').filter({has:s.page.locator('xpath=.')});
+    await s.page.evaluate(on=>{const el=[...document.querySelectorAll('input[type=checkbox]')].find(e=>/terrain/i.test(e.id+e.name+e.value+(e.parentElement&&e.parentElement.textContent)));if(el&&el.checked!==on)el.click();},!!terr);};
+  for(const [n,z,lat,lng,t,sat] of [['z16',16,50.9306,-1.41185,0],['z16-paths',16,50.9306,-1.41185,1],['z17',17,50.9295,-1.4095,0],['z17-paths',17,50.9295,-1.4095,1],
+    ['z17b',17,50.9325,-1.4110,0],['z17b-paths',17,50.9325,-1.4110,1],['z18',18,50.9295,-1.4095,0],['z16-sat',16,50.9306,-1.41185,0,1]]){await view(z,lat,lng,t,sat);await shot(n);}
+  await s.rec(0.5);return s;}
+
 // ---- registry ----------------------------------------------------------------------------------------------------
 const CLIPS={
+  'probe-ur-zoom':probeUrZoom,
   'paper-swarm-size-workload-task':swarmTask,
   'paper-swarm-size-workload-size-change':swarmSizeChange,
   'paper-user-study-predictive-modelling-with-prediction':pfmWith,
