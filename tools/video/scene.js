@@ -22,6 +22,9 @@ class Scene{
     // The app draws a plain grid itself when the server has no Maps key (web/theme/basemap.js); FORCE_GRID=1 forces the
     // grid even with a key.
     if(this.opts.forceGrid||process.env.FORCE_GRID) await this.ctx.addInitScript({content:BASEMAP});
+    // With no network to Google (local previews), its blank marker image would show as a broken-image icon
+    if(process.env.FORCE_GRID) await this.ctx.route(/maps\.gstatic\.com\/mapfiles\/transparent\.png/,r=>r.fulfill({contentType:'image/png',
+      body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=','base64')}));
     await this.ctx.addInitScript({content:OVJS});
     // The interface look (theme/look.js reads it from localStorage): "classic" is the original interface the studies
     // ran on, "modern" the Moongazer one. opts.look, else HARIS_LOOK, else the app's default.

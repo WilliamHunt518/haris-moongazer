@@ -1123,8 +1123,11 @@ public class Simulator {
                     Double lat = GsonUtils.getValue(targetJson, "lat");
                     Double lng = GsonUtils.getValue(targetJson, "lng");
                     int type = ((Double) GsonUtils.getValue(targetJson, "type")).intValue();
+                    // Several scenarios have a stray space after the file name, which made those scans fail to load
                     String highRes = GsonUtils.getValue(targetJson, "highRes");
                     String lowRes = GsonUtils.getValue(targetJson, "lowRes");
+                    if (highRes != null) highRes = highRes.strip();
+                    if (lowRes != null) lowRes = lowRes.strip();
                     Target target;
                     if (GsonUtils.hasKey(targetJson, "real")) {
                         boolean isReal = GsonUtils.getValue(targetJson, "real");

@@ -82,13 +82,16 @@ class LiveScene extends Scene{
     if(!r){this.stalls=(this.stalls||0)+1;console.log('capture stalled');
       try{this.cdp=await this.ctx.newCDPSession(this.page);}catch(e){}
       return;}
-    this.times.push(Date.now());this.speeds.push(this.speed);
+    this.times.push(Date.now()+(this.toff||0));this.speeds.push(this.speed);
     fs.writeFileSync(path.join(this.dir,String(this.n++).padStart(6,'0')+'.jpg'),Buffer.from(r.data,'base64'));
   }
   // Record for `sec` wall seconds; fn(elapsedSec) runs before each frame and may act on the page.
   async rec(sec,fn){const t0=Date.now();let next=t0;
     while(Date.now()-t0<sec*1000){if(fn)await fn((Date.now()-t0)/1000);await this.frame();
       next+=1000/FPS;const w=next-Date.now();if(w>0)await sleep(w);else next=Date.now();}}
+  // Hold the current view for `sec` seconds of output, as if the video were paused (the simulation runs on meanwhile,
+  // but only for the moment a capture takes)
+  async hold(sec){await this.frame();this.toff=(this.toff||0)+sec*1000*this.speed;}
   // Record until cond() is true (checked about every frame) or `max` seconds pass.
   async recUntil(cond,max=60){max*=this.slow||1;const t0=Date.now();while(Date.now()-t0<max*1000){if(await cond())return true;await this.rec(0.25);}return false;}
   // Encode to H.264 1080p30, each frame shown for its real duration divided by its segment's speed-up.
