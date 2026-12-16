@@ -175,3 +175,6 @@ server/log/recordings/
 server/log/strattac/
 server/log/duo/
 __pycache__/
+
+# Detector weights for tools/detect (downloaded, not committed)
+*.onnx

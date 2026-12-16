@@ -1,0 +1,216 @@
+{
+ "_about": {
+  "model": "yolov5x.onnx",
+  "conf": 0.4,
+  "classes": "person",
+  "tile": 640,
+  "box": "[x, y, w, h], top-left corner and size as fractions of the image"
+ },
+ "Complex/Complex - High Res/ComplexHighNT1.png": [
+  {
+   "label": "person",
+   "score": 0.411,
+   "box": [
+    0.7579,
+    0.1693,
+    0.0226,
+    0.0524
+   ]
+  }
+ ],
+ "Complex/Complex - High Res/ComplexHighNT2.png": [],
+ "Complex/Complex - High Res/ComplexHighNT3.png": [],
+ "Complex/Complex - High Res/ComplexHighNT4.png": [],
+ "Complex/Complex - High Res/ComplexHighNT5.png": [
+  {
+   "label": "person",
+   "score": 0.461,
+   "box": [
+    0.2502,
+    0.6642,
+    0.0479,
+    0.3354
+   ]
+  }
+ ],
+ "Complex/Complex - High Res/ComplexHighT1.png": [
+  {
+   "label": "person",
+   "score": 0.941,
+   "box": [
+    0.6294,
+    0.2208,
+    0.0263,
+    0.0394
+   ]
+  },
+  {
+   "label": "person",
+   "score": 0.432,
+   "box": [
+    0.2077,
+    0.8162,
+    0.0401,
+    0.0411
+   ]
+  }
+ ],
+ "Complex/Complex - High Res/ComplexHighT2.png": [],
+ "Complex/Complex - High Res/ComplexHighT3.png": [
+  {
+   "label": "person",
+   "score": 0.948,
+   "box": [
+    0.7682,
+    0.6703,
+    0.0298,
+    0.0539
+   ]
+  }
+ ],
+ "Complex/Complex - High Res/ComplexHighT4.png": [
+  {
+   "label": "person",
+   "score": 0.942,
+   "box": [
+    0.7887,
+    0.741,
+    0.032,
+    0.0481
+   ]
+  }
+ ],
+ "Complex/Complex - High Res/ComplexHighT5.png": [
+  {
+   "label": "person",
+   "score": 0.876,
+   "box": [
+    0.5376,
+    0.0787,
+    0.0353,
+    0.036
+   ]
+  }
+ ],
+ "Complex/Complex - High Res/ComplexHighT6.png": [
+  {
+   "label": "person",
+   "score": 0.928,
+   "box": [
+    0.2922,
+    0.5547,
+    0.0333,
+    0.0569
+   ]
+  }
+ ],
+ "Complex/Complex - High Res/ComplexHighT7.png": [
+  {
+   "label": "person",
+   "score": 0.942,
+   "box": [
+    0.5901,
+    0.5647,
+    0.0333,
+    0.0407
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowNT1.png": [],
+ "Complex/Complex - Low Res/ComplexLowNT2.png": [],
+ "Complex/Complex - Low Res/ComplexLowNT3.png": [],
+ "Complex/Complex - Low Res/ComplexLowNT4.png": [],
+ "Complex/Complex - Low Res/ComplexLowNT5.png": [],
+ "Complex/Complex - Low Res/ComplexLowT1.png": [],
+ "Complex/Complex - Low Res/ComplexLowT2.png": [],
+ "Complex/Complex - Low Res/ComplexLowT3.png": [],
+ "Complex/Complex - Low Res/ComplexLowT4.png": [],
+ "Complex/Complex - Low Res/ComplexLowT5.png": [],
+ "Complex/Complex - Low Res/ComplexLowT6.png": [],
+ "Complex/Complex - Low Res/ComplexLowT7.png": [],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighNT1.png": [],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighNT2.png": [],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighNT3.png": [],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighT1.png": [
+  {
+   "label": "person",
+   "score": 0.943,
+   "box": [
+    0.133,
+    0.0729,
+    0.0244,
+    0.0455
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighT2.png": [
+  {
+   "label": "person",
+   "score": 0.937,
+   "box": [
+    0.3297,
+    0.8284,
+    0.019,
+    0.0524
+   ]
+  },
+  {
+   "label": "person",
+   "score": 0.435,
+   "box": [
+    0.5984,
+    0.4079,
+    0.0811,
+    0.1212
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighT3.png": [
+  {
+   "label": "person",
+   "score": 0.943,
+   "box": [
+    0.2322,
+    0.1634,
+    0.0361,
+    0.0483
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighT4.png": [
+  {
+   "label": "person",
+   "score": 0.716,
+   "box": [
+    0.94,
+    0.1163,
+    0.0216,
+    0.0598
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - High Res/NonComplexHighT5.png": [
+  {
+   "label": "person",
+   "score": 0.831,
+   "box": [
+    0.6356,
+    0.7689,
+    0.0335,
+    0.034
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowNT1.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowNT2.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowNT3.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT1.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT2.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT3.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT4.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT5.png": [],
+ "Water/Water1High.png": [],
+ "Water/Water1Low.png": [],
+ "Water/Water2High.png": [],
+ "Water/Water2Low.png": []
+}
