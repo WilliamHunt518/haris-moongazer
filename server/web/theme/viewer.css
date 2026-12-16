@@ -108,6 +108,8 @@
     height: 38px; padding: 0 16px; border-radius: var(--mg-radius-sm); border: 0; cursor: pointer;
     font: 700 14px/1 var(--mg-font); color: #fff; background: #35505f;
 }
+/* The decisions are the main thing to press, so they get wide targets */
+.sv-act-yes, .sv-act-hi, .sv-act-med, .sv-act-low, .sv-act-no { min-width: 150px; height: 44px; padding: 0 22px; font-size: 15px; }
 .sv-act:hover:not(:disabled) { filter: brightness(1.12); }
 .sv-act:disabled { opacity: .45; cursor: default; }
 .sv-act-yes { background: #b8401f; }
