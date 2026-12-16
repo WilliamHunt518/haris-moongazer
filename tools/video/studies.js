@@ -630,7 +630,7 @@ async function featureRoles(b){
   await sleep(1500);
   const rs=roleRect(ROLE_SLOT.small);await cur2(s,rs.l+rs.w*0.8,rs.t+rs.h*0.35);await s.rec(1.0);
   await fClick(s,f.op,'text=Start Scenario',0.8).catch(()=>post('/mode/scenario/start'));
-  await f.an.click('text=Start Scenario >> visible=true',{timeout:1500}).catch(()=>{});
+  await f.an.click('text=Start Scenario >> visible=true',{timeout:1500}).catch(()=>{});s.mark('start');
   await f.op.click('text=Monitor >> visible=true',{timeout:3000}).catch(()=>{});await sleep(400);
   // the analyst watches the map in the small window while the operator plans the search in the big one
   let bg=bgRun(async()=>{await sleep(600);await bgGlide(s,rs.l+rs.w*0.55,rs.t+rs.h*0.45,1.2);});
