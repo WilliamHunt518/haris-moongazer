@@ -41,6 +41,12 @@ class Adapter(
     private var cmdReason = ""
     private var holdAlt = Double.NaN
     private var rthSent = false
+    // Teleop (operator velocity from the HARIS drone screen)
+    private var tele = DoubleArray(4)            // vn, ve, vu (m/s), yawRate (deg/s)
+    private var teleUntil = 0L                   // dead-man: hover once HARIS stops repeating the command
+    private var teleAlt = Double.NaN
+    private var teleYaw = Double.NaN
+    private var lastPost = 0L
 
     // Link
     @Volatile private var lastAnswer = 0L
@@ -60,7 +66,8 @@ class Adapter(
         }
         running = true
         lastAnswer = System.currentTimeMillis()
-        exec.scheduleWithFixedDelay({ safe { gatewayTick() } }, 0, 250, TimeUnit.MILLISECONDS)
+        // 10 Hz loop; telemetry goes out 4 times a second, or 10 during teleop so the drone reacts quickly
+        exec.scheduleWithFixedDelay({ safe { gatewayTick() } }, 0, 100, TimeUnit.MILLISECONDS)
         exec.scheduleWithFixedDelay({ safe { controlTick() } }, 0, 100, TimeUnit.MILLISECONDS)
     }
 
@@ -103,6 +110,9 @@ class Adapter(
         if (!running) return
         val g = gateway ?: return
         if (!drone.hasPosition) { status = "Waiting for the drone's GPS"; return }
+        val now = System.currentTimeMillis()
+        if (cmdType != "velocity" && now - lastPost < 240) return
+        lastPost = now
         try {
             if (!g.registered) {
                 val body = JSONObject(regBody.toString())
@@ -115,7 +125,10 @@ class Adapter(
             lastAnswer = System.currentTimeMillis()
             if (linkLost) { linkLost = false; message = ""; log("HARIS link back") }
             status = "Connected as ${g.id}"
-            if (cmd != null) onCommand(cmd)
+            if (cmd != null) {
+                onCommand(cmd)
+                if (cmd.optString("type") == "velocity") refreshTeleop(cmd)   // HARIS still wants it
+            }
         } catch (e: Gateway.HttpError) {
             if (e.code == 404) { g.forget(); log("HARIS forgot this drone (new mission?); registering again") }
             else { status = "HARIS refused: ${e.message}"; log(status) }
@@ -147,8 +160,14 @@ class Adapter(
         val type = c.optString("type")
         cmdReason = ""
         when (type) {
+            "velocity" -> {
+                cmdType = "velocity"; waypoints.clear()
+                if (teleAlt.isNaN()) teleAlt = Geo.clamp(drone.alt, limits.minAltitude, limits.maxAltitude)
+                if (teleYaw.isNaN()) teleYaw = drone.heading
+                refreshTeleop(c)
+            }
             "hold" -> { cmdType = "hold"; waypoints.clear(); holdAlt = Geo.clamp(drone.alt, limits.minAltitude, limits.maxAltitude) }
-            "rth" -> { cmdType = "rth"; waypoints.clear(); rthSent = false }
+            "rth" -> { cmdType = "rth"; waypoints.clear(); rthSent = false; teleAlt = Double.NaN; teleYaw = Double.NaN }
             "mission" -> {
                 val arr: JSONArray = c.optJSONArray("waypoints") ?: JSONArray()
                 val wps = ArrayList<DoubleArray>()
@@ -172,6 +191,19 @@ class Adapter(
         cmdStatus = "accepted"
         log("Command $id: $type" + if (type == "mission") " (${waypoints.size} waypoints)" else "")
         updateText()
+    }
+
+    /** Takes the latest teleop velocity, clamped again on the phone, valid for the command's ttl. */
+    @Synchronized
+    private fun refreshTeleop(c: JSONObject) {
+        if (cmdType != "velocity") return
+        val limits = gateway?.limits ?: return
+        var vn = c.optDouble("vn", 0.0); var ve = c.optDouble("ve", 0.0)
+        val h = Geo.norm(vn, ve)
+        val vmax = min(limits.maxSpeed, Limits.APP_MAX_SPEED)
+        if (h > vmax) { vn *= vmax / h; ve *= vmax / h }
+        tele = doubleArrayOf(vn, ve, Geo.clamp(c.optDouble("vu", 0.0), -2.0, 2.0), Geo.clamp(c.optDouble("yawRate", 0.0), -45.0, 45.0))
+        teleUntil = System.currentTimeMillis() + (Geo.clamp(c.optDouble("ttl", 1.0), 0.2, 2.0) * 1000).toLong()
     }
 
     private fun onLinkLost() {
@@ -223,6 +255,22 @@ class Adapter(
                 val k = v / maxOf(Geo.norm(n, e), 1e-6)
                 val yaw = Geo.bearing(drone.lat, drone.lng, wp[0], wp[1])
                 drone.sendVelocity(n * k, e * k, Geo.clamp(wp[2], limits.minAltitude, limits.maxAltitude), yaw, axes)
+            }
+            "velocity" -> {
+                if (System.currentTimeMillis() > teleUntil) {
+                    // Nothing fresh from HARIS: stop here (dead-man)
+                    cmdType = "hold"; holdAlt = Geo.clamp(drone.alt, limits.minAltitude, limits.maxAltitude)
+                    teleAlt = Double.NaN; teleYaw = Double.NaN
+                    log("Teleop stopped: no fresh command"); updateText()
+                    return hover(limits, axes)
+                }
+                var (vn, ve, vu, yawRate) = tele.toList()
+                // Stop short of the fence: look 2 s ahead
+                val (aLat, aLng) = Geo.offset(drone.lat, drone.lng, vn * 2, ve * 2)
+                if (!limits.insideFence(aLat, aLng)) { vn = 0.0; ve = 0.0 }
+                teleAlt = Geo.clamp(teleAlt + vu * 0.1, limits.minAltitude, limits.maxAltitude)
+                teleYaw = ((teleYaw + yawRate * 0.1) % 360 + 360) % 360
+                drone.sendVelocity(vn, ve, teleAlt, teleYaw, axes)
             }
             else -> hover(limits, axes)
         }

@@ -13,7 +13,9 @@ Use it to test a mission with "real" vehicles without hardware, and as the refer
 What it does, like a real adapter must:
   * registers (POST /vehicles), then sends telemetry 4 times a second (POST /vehicles/<id>/telemetry);
   * "takes off" by itself after a moment (on a real drone the PILOT takes off; HARIS never sends take-off);
-  * runs the latest command whose id is new: mission (fly the waypoints, then hold), hold, rth (fly home, land);
+  * runs the latest command whose id is new: mission (fly the waypoints, then hold), hold, rth (fly home, land),
+    velocity (teleop: fly at vn/ve/vu m/s and turn at yawRate deg/s, but only for ttl seconds after HARIS last
+    repeated it, so a dropped link or a released key stops the drone);
   * reports each command as accepted, then done or rejected;
   * while "control" is "pilot", ignores HARIS completely;
   * if HARIS stops answering for limits.linkLossSeconds, does limits.linkLossAction (hold or rth) on its own;
@@ -60,6 +62,27 @@ def move(a, b, metres):
     return (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)
 
 
+def offset(p, north, east):
+    return (p[0] + north / 111320.0, p[1] + east / (111320.0 * math.cos(math.radians(p[0]))))
+
+
+def inside_fence(limits, p):
+    f = limits.get("geofence") or {}
+    if f.get("polygon"):
+        pts = [(q["lat"], q["lng"]) for q in f["polygon"]]
+        inside = False
+        j = len(pts) - 1
+        for i in range(len(pts)):
+            if (pts[i][1] > p[1]) != (pts[j][1] > p[1]) and \
+                    p[0] < (pts[j][0] - pts[i][0]) * (p[1] - pts[i][1]) / (pts[j][1] - pts[i][1]) + pts[i][0]:
+                inside = not inside
+            j = i
+        return inside
+    if f.get("centre"):
+        return dist(p, (f["centre"]["lat"], f["centre"]["lng"])) <= f.get("radius", 300)
+    return True
+
+
 class FakeDrone:
     def __init__(self, args, index, start):
         self.a = args
@@ -84,6 +107,9 @@ class FakeDrone:
         self.link_action_taken = False
         self.t0 = time.time()
         self.message = ""
+        self.target_alt = None     # altitude it climbs or descends to; None = cruise
+        self.vel = None            # teleop: (vn, ve, vu, yawRate)
+        self.vel_until = 0.0       # teleop dead-man: stop if HARIS stops repeating the velocity command
 
     def log(self, *m):
         print("[%5.1f] %s:" % (time.time() - self.t0, self.id or self.name), *m, flush=True)
@@ -117,20 +143,40 @@ class FakeDrone:
     def accept(self, cmd):
         self.last_cmd_id = cmd["id"]
         t = cmd.get("type")
-        if t == "mission":
+        if t == "velocity":
+            self.waypoints = []
+            self.set_velocity(cmd)
+        elif t == "mission":
             self.waypoints = [(w["lat"], w["lng"], w.get("alt", self.cruise)) for w in cmd.get("waypoints", [])]
             self.speed = min(self.a.speed, cmd.get("speed", self.speed))
         elif t == "hold":
             self.waypoints = []
+            self.vel = None
         elif t == "rth":
             self.waypoints = [(self.home[0], self.home[1], self.cruise)]
         else:
             self.cmd_status = (cmd["id"], "rejected", "unknown command " + str(t))
             self.log("rejected", t)
             return
+        if t != "velocity":
+            self.vel = None
         self.cmd = cmd
         self.cmd_status = (cmd["id"], "accepted", "")
-        self.log("command", cmd["id"], t, len(self.waypoints), "waypoints")
+        if t == "velocity":
+            self.log("teleop", cmd["id"], "vn %.1f ve %.1f vu %.1f yaw %.0f" % self.vel)
+        else:
+            self.log("command", cmd["id"], t, len(self.waypoints), "waypoints")
+
+    def set_velocity(self, cmd):
+        # Clamp again on the drone side, as a real adapter must
+        vmax = self.limits.get("maxSpeed", 5)
+        vn, ve = float(cmd.get("vn", 0)), float(cmd.get("ve", 0))
+        h = math.hypot(vn, ve)
+        if h > vmax:
+            vn, ve = vn * vmax / h, ve * vmax / h
+        vu = max(-2.0, min(2.0, float(cmd.get("vu", 0))))
+        self.vel = (vn, ve, vu, float(cmd.get("yawRate", 0)))
+        self.vel_until = time.time() + float(cmd.get("ttl", 1.0))
 
     def physics(self, dt, now):
         el = now - self.t0
@@ -147,9 +193,24 @@ class FakeDrone:
             self.log("control:", new_control)
             if new_control == "pilot":
                 self.waypoints = []
+                self.vel = None
         if self.flight == "flying":
-            target_alt = self.cruise
-            self.alt += max(-3 * dt, min(3 * dt, target_alt - self.alt))
+            if self.vel and (now > self.vel_until or self.control != "haris"):
+                self.vel = None
+                self.log("teleop stopped (no fresh velocity command)")
+            if self.target_alt is None:
+                self.target_alt = self.cruise
+            lo, hi = self.limits.get("minAltitude", 2), self.limits.get("maxAltitude", 120)
+            if self.vel:
+                vn, ve, vu, yr = self.vel
+                self.target_alt = max(lo, min(hi, self.target_alt + vu * dt))
+                self.heading = (self.heading + yr * dt) % 360
+                ahead = offset(self.pos, vn * dt, ve * dt)
+                if inside_fence(self.limits, offset(self.pos, vn * 2, ve * 2)):
+                    self.pos = ahead
+            elif self.waypoints:
+                self.target_alt = self.waypoints[0][2]
+            self.alt += max(-3 * dt, min(3 * dt, self.target_alt - self.alt))
             if self.waypoints and self.control == "haris":
                 wp = self.waypoints[0]
                 self.heading = bearing(self.pos, wp)
@@ -162,6 +223,8 @@ class FakeDrone:
                         self.cmd_status = (self.cmd["id"], "done", "")
                         self.log("command", self.cmd["id"], "done")
             self.battery = max(0.0, self.battery - dt / 1500)
+            if self.flight == "landing":
+                self.target_alt = None
         elif self.flight == "landing":
             self.alt = max(0.0, self.alt - 2 * dt)
             if self.alt == 0:
@@ -202,6 +265,8 @@ class FakeDrone:
                 cmd = r.get("command")
                 if cmd and cmd.get("id", -1) > self.last_cmd_id and self.control == "haris" and self.flight == "flying":
                     self.accept(cmd)
+                elif cmd and cmd.get("type") == "velocity" and self.vel:
+                    self.set_velocity(cmd)   # HARIS still wants it: keep flying for another ttl
             except urllib.error.HTTPError as e:
                 if e.code == 404:          # HARIS forgot us (new scenario): register again
                     self.id = None
@@ -213,7 +278,8 @@ class FakeDrone:
             if now - self.last_answer > self.limits.get("linkLossSeconds", 5) and not self.link_action_taken:
                 self.link_action_taken = True
                 self.link_lost()
-            time.sleep(max(0.0, 1.0 / hz - (time.time() - now)))
+            rate = max(hz, 10.0) if self.vel or (self.cmd and self.cmd.get("type") == "velocity") else hz
+            time.sleep(max(0.0, 1.0 / rate - (time.time() - now)))
         if self.id:
             try:
                 http("DELETE", "%s/vehicles/%s" % (self.a.server, self.id), token=self.token)

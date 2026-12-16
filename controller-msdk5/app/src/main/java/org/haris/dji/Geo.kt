@@ -43,4 +43,8 @@ object Geo {
     fun clamp(v: Double, lo: Double, hi: Double) = if (v < lo) lo else if (v > hi) hi else v
 
     fun norm(n: Double, e: Double) = sqrt(n * n + e * e)
+
+    /** The point [north] and [east] metres from (lat, lng). */
+    fun offset(lat: Double, lng: Double, north: Double, east: Double): Pair<Double, Double> =
+        Pair(lat + north / 111320.0, lng + east / (111320.0 * kotlin.math.cos(Math.toRadians(lat))))
 }

@@ -2,6 +2,8 @@
 
 HARIS can put real drones into a mission next to (or instead of) simulated ones. A real drone appears on the map like any other agent, takes tasks from the same allocator, and is shown with a **Real vehicle** box in its popup (link, who is in control, altitude, battery, and Hold / Return home / Resume tasks buttons).
 
+Each real drone also has a **drone screen** (`drone.html?id=UAV-1`, opened from the popup's "Open drone screen" link): live telemetry, its camera, a north-up map of the geofence, its track and the tasks, the gateway's events for it, and buttons to follow tasks, hold, return home or fly it by hand (see [Manual control](#manual-control-teleop)).
+
 HARIS doesn't talk to any drone directly. It runs a **vehicle gateway**: a small, platform-neutral protocol that each kind of drone speaks through an **adapter**.
 
 ```
@@ -99,17 +101,36 @@ The adapter runs a command only when its `id` is new, so repeating it in every a
 { "id": 9, "type": "rth" }
 ```
 
-`mission` flies the waypoints in order, then holds. `hold` stops and hovers. `rth` is the drone's own return to home (it lands there). There is no take-off command.
+```json
+{ "id": 12, "type": "velocity", "vn": 1.5, "ve": -0.5, "vu": 0.0, "yawRate": 15, "ttl": 1.0 }
+```
+
+`mission` flies the waypoints in order, then holds. `hold` stops and hovers. `rth` is the drone's own return to home (it lands there). `velocity` (manual control) flies north, east and up at the given m/s and turns at `yawRate` degrees a second, for `ttl` seconds after the adapter last saw it in an answer; then the adapter hovers. There is no take-off command.
 
 ### Operator and admin
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /vehicles` | All connected vehicles, with link, control, flight state, seconds since telemetry, current command. |
-| `POST /vehicles/<id>/command` | `{"type": "hold" \| "rth" \| "resume"}` from the operator (the popup buttons). `hold` and `rth` stick until `resume`. |
+| `GET /vehicles/<id>` | One vehicle for the drone screen: the above plus position, heading, battery, speed, task, camera feed, teleop state, the last 5 minutes of track (one point a second) and its last 40 events. |
+| `POST /vehicles/<id>/command` | `{"type": "hold" \| "rth" \| "teleop" \| "resume"}` from the operator (popup or drone screen). `hold`, `rth` and `teleop` stick until `resume`. |
+| `POST /vehicles/<id>/teleop` | `{"vn", "ve", "vu", "yawRate"}` in manual control. Returns what was applied after the limits, and a note such as "Stopped at the geofence". **409** if the drone isn't in manual control, the pilot has it, or the link isn't ok. |
 | `DELETE /vehicles/<id>` | Remove the vehicle (the adapter calls this when it disconnects). |
 
 The old `POST /register` (RabbitMQ era) now answers 410 and points here.
+
+## Manual control (teleop)
+
+On the drone screen, **Manual control** switches the drone to teleop: it stops following tasks and hovers until you fly it. Hold W A S D (or the arrows, or the on-screen pad) to move, Q E to turn, R F to climb or descend; a gamepad works too (left stick moves, right stick turns and climbs). Movement is relative to the drone's heading unless you untick that box. **Follow tasks** hands it back to the allocator.
+
+It is a dead-man control at every step:
+
+- The page sends the wanted velocity about 7 times a second only while a control is held, and a zero when you let go. Leaving the page or switching tabs counts as letting go.
+- The server keeps a velocity for 0.7 s after the last update, then sends `hold`. The adapter keeps it for `ttl` (1 s) after it last saw it, then hovers. So a frozen browser, a lost network or a lost radio all stop the drone.
+- The server clamps speed to `maxSpeed`, climb to 2 m/s and turning to 45°/s, and stops any motion that would leave the geofence or the altitude band within 2 s (logged as `VSAFE`). The adapter checks the same again.
+- The pilot's takeover still wins: teleop is refused while `control` is `pilot`, and the drone hovers when control comes back.
+
+Expect about a quarter to half a second of delay from key to drone on a local network.
 
 ## Logs
 

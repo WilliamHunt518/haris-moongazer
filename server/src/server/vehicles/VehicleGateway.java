@@ -5,6 +5,7 @@ import server.model.Coordinate;
 import server.model.agents.Agent;
 import server.model.agents.AgentReal;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +39,13 @@ import java.util.logging.Logger;
 public class VehicleGateway {
 
     public static final int PROTOCOL = 1;
+    /** Teleop velocity lasts this long after the operator's last update; the browser refreshes it ~5 times a second. */
+    static final long TELEOP_HOLD_MS = 700;
+    static final double TELEOP_MAX_CLIMB = 2.0;      // m/s
+    static final double TELEOP_MAX_YAW_RATE = 45.0;  // deg/s
+    static final double TELEOP_LOOKAHEAD_S = 2.0;    // stop before the fence/altitude limit this far ahead
+    private static final int MAX_EVENTS = 40;
+    private static final int MAX_TRACK = 300;
     private static final int MAX_WAYPOINTS = 99;
     private static final Logger LOGGER = Logger.getLogger(VehicleGateway.class.getName());
 
@@ -60,6 +68,16 @@ public class VehicleGateway {
         String override = null;              // operator: hold | rth, or null to follow the allocation
         String lastAck = "";
         String feedId;
+        Map<String, Object> feed;
+        // Teleop: the operator's requested velocity, until the browser stops refreshing it (dead-man)
+        double[] teleop;                     // vn, ve, vu (m/s), yawRate (deg/s)
+        long teleopUntil;
+        String teleopNote = "";
+        // For the drone screen
+        final ArrayDeque<Map<String, Object>> events = new ArrayDeque<>();
+        final ArrayDeque<double[]> track = new ArrayDeque<>();   // lat, lng, alt, epoch ms; one point a second
+        double speed;                        // m/s, from consecutive positions
+        double[] lastFix;                    // lat, lng, epoch ms
 
         Link(String id, String token, String platform, String name, AgentReal agent) {
             this.id = id;
@@ -144,10 +162,15 @@ public class VehicleGateway {
             feed.put("label", name + " camera");
             feed.put("kind", v.get("kind"));
             feed.put("src", v.get("src"));
-            if (simulator.getFeedController().put(feed) != null) link.feedId = (String) feed.get("id");
+            Map<String, Object> stored = simulator.getFeedController().put(feed);
+            if (stored != null) {
+                link.feedId = (String) feed.get("id");
+                link.feed = stored;
+            }
         }
         LOGGER.info(String.format("%s; VREG; Vehicle registered (id, platform, model, name, lat, lng); %s; %s; %s; %s; %s; %s;",
                 time(), link.id, platform, model, name, pos.getLatitude(), pos.getLongitude()));
+        note(link, "VREG", "Registered: " + model + " (" + platform + ")");
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("protocol", PROTOCOL);
@@ -164,6 +187,7 @@ public class VehicleGateway {
         link.lastSeen = System.currentTimeMillis();
         if (!"ok".equals(link.agent.getLink())) {
             LOGGER.info(String.format("%s; VLINK; Vehicle link (id, state); %s; ok;", time(), id));
+            note(link, "VLINK", "Link ok");
             link.agent.setLink("ok");
             link.agent.setMarker("UAV");
         }
@@ -176,6 +200,9 @@ public class VehicleGateway {
                 link.lastAck = key;
                 LOGGER.info(String.format("%s; VACK; Vehicle command status (id, command, status, reason); %s; %s; %s; %s;",
                         time(), id, n.longValue(), status, clean(c.get("reason"), "")));
+                boolean teleopAck = link.command != null && "velocity".equals(link.command.get("type"))
+                        && link.command.get("id") instanceof Number cid && cid.longValue() == n.longValue();
+                if (!teleopAck) note(link, "VACK", "Command " + n.longValue() + " " + status + (c.get("reason") != null && !String.valueOf(c.get("reason")).isBlank() ? ": " + clean(c.get("reason"), "") : ""));
                 if ("rejected".equals(status) || "failed".equals(status))
                     link.agent.setVehicleMessage("Vehicle " + status + " command " + n.longValue() + ": " + clean(c.get("reason"), ""));
             }
@@ -191,12 +218,119 @@ public class VehicleGateway {
         Link link = links.get(id);
         if (link == null) throw new Refused(404, "No such vehicle");
         switch (type) {
-            case "hold", "rth" -> link.override = type;
+            case "hold", "rth", "teleop" -> link.override = type;
             case "resume" -> link.override = null;
-            default -> throw new Refused(400, "type must be hold, rth or resume");
+            default -> throw new Refused(400, "type must be hold, rth, teleop or resume");
         }
+        link.teleop = null;
+        link.teleopNote = "";
         LOGGER.info(String.format("%s; VOPCMD; Operator vehicle command (id, type); %s; %s;", time(), id, type));
+        note(link, "VOPCMD", "Operator: " + switch (type) {
+            case "rth" -> "return home";
+            case "teleop" -> "teleop on";
+            default -> type;
+        });
         updateCommand(link);
+    }
+
+    /**
+     * Operator teleop: fly at this velocity for the next {@link #TELEOP_HOLD_MS} ms. The browser repeats it while a key
+     * or the stick is held, so letting go (or closing the page, or losing the network) stops the drone. Only in teleop
+     * mode, only while HARIS has control, and clamped to the mission's limits.
+     */
+    public synchronized Map<String, Object> teleop(String id, Map<?, ?> body) throws Refused {
+        Link link = links.get(id);
+        if (link == null) throw new Refused(404, "No such vehicle");
+        if (!"teleop".equals(link.override)) throw new Refused(409, "Switch the drone to teleop first");
+        if ("pilot".equals(link.agent.getControl())) throw new Refused(409, "The pilot has control");
+        if (!"ok".equals(link.agent.getLink())) throw new Refused(409, "The drone's link is " + link.agent.getLink());
+        double vn = SafetyPolicy.num(body, "vn", 0), ve = SafetyPolicy.num(body, "ve", 0);
+        double vu = SafetyPolicy.num(body, "vu", 0), yaw = SafetyPolicy.num(body, "yawRate", 0);
+        if (!Double.isFinite(vn + ve + vu + yaw)) throw new Refused(400, "vn, ve, vu and yawRate must be numbers");
+        link.teleop = new double[]{vn, ve, vu, yaw};
+        link.teleopUntil = System.currentTimeMillis() + TELEOP_HOLD_MS;
+        updateCommand(link);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        double[] v = safeTeleop(link);
+        resp.put("applied", Map.of("vn", v[0], "ve", v[1], "vu", v[2], "yawRate", v[3]));
+        resp.put("note", link.teleopNote);
+        return resp;
+    }
+
+    /** The operator's teleop request, limited to the mission's speed, kept inside the fence and altitude band. */
+    private double[] safeTeleop(Link link) {
+        SafetyPolicy p = policy;
+        double[] t = link.teleop;
+        if (p == null || t == null || System.currentTimeMillis() > link.teleopUntil) return new double[4];
+        double vn = t[0], ve = t[1];
+        double h = Math.hypot(vn, ve);
+        if (h > p.maxSpeed) { vn *= p.maxSpeed / h; ve *= p.maxSpeed / h; }
+        double vu = Math.max(-TELEOP_MAX_CLIMB, Math.min(TELEOP_MAX_CLIMB, t[2]));
+        double yaw = Math.max(-TELEOP_MAX_YAW_RATE, Math.min(TELEOP_MAX_YAW_RATE, t[3]));
+        String note = "";
+        Coordinate pos = link.agent.getCoordinate();
+        double lat = pos.getLatitude();
+        Coordinate ahead = new Coordinate(lat + vn * TELEOP_LOOKAHEAD_S / 111320.0,
+                pos.getLongitude() + ve * TELEOP_LOOKAHEAD_S / (111320.0 * Math.cos(Math.toRadians(lat))));
+        if ((vn != 0 || ve != 0) && !p.insideFence(ahead)) { vn = 0; ve = 0; note = "Stopped at the geofence"; }
+        double alt = link.agent.getAltitude() + vu * TELEOP_LOOKAHEAD_S;
+        if (vu > 0 && alt > p.maxAltitude) { vu = 0; note = "At the altitude limit"; }
+        if (vu < 0 && alt < p.minAltitude) { vu = 0; note = "At the minimum altitude"; }
+        if (!note.equals(link.teleopNote)) {
+            link.teleopNote = note;
+            if (!note.isEmpty()) {
+                LOGGER.info(String.format("%s; VSAFE; Teleop limited (id, reason); %s; %s;", time(), link.id, note));
+                note(link, "VSAFE", "Teleop: " + note);
+            }
+        }
+        return new double[]{step(vn, 0.1), step(ve, 0.1), step(vu, 0.1), step(yaw, 1)};
+    }
+
+    private static double step(double v, double q) {
+        return Math.round(v / q) * q;
+    }
+
+    /** Everything the drone screen shows about one vehicle. */
+    public synchronized Map<String, Object> detail(String id) throws Refused {
+        Link l = links.get(id);
+        if (l == null) throw new Refused(404, "No such vehicle");
+        Map<String, Object> m = describe(l);
+        Coordinate c = l.agent.getCoordinate();
+        Map<String, Object> pos = new LinkedHashMap<>();
+        pos.put("lat", c.getLatitude());
+        pos.put("lng", c.getLongitude());
+        pos.put("alt", l.agent.getAltitude());
+        m.put("position", pos);
+        m.put("heading", l.agent.getHeading());
+        m.put("battery", l.agent.getBattery());
+        m.put("speed", Math.round(l.speed * 10) / 10.0);
+        m.put("taskId", l.agent.getTask() == null ? null : l.agent.getAllocatedTaskId());
+        m.put("feed", l.feed);
+        Map<String, Object> tele = new LinkedHashMap<>();
+        tele.put("active", "teleop".equals(l.override));
+        tele.put("flying", l.teleop != null && System.currentTimeMillis() <= l.teleopUntil);
+        tele.put("note", l.teleopNote);
+        tele.put("maxSpeed", policy == null ? 0 : policy.maxSpeed);
+        tele.put("maxClimb", TELEOP_MAX_CLIMB);
+        tele.put("maxYawRate", TELEOP_MAX_YAW_RATE);
+        m.put("teleop", tele);
+        List<double[]> tr = new ArrayList<>(l.track);
+        List<List<Double>> track = new ArrayList<>();
+        for (double[] t : tr) track.add(List.of(t[0], t[1], t[2]));
+        m.put("track", track);
+        m.put("events", new ArrayList<>(l.events));
+        m.put("limits", limits());
+        return m;
+    }
+
+    private void note(Link link, String code, String text) {
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("time", Math.round(time() * 10) / 10.0);
+        e.put("at", System.currentTimeMillis());
+        e.put("code", code);
+        e.put("text", text);
+        link.events.addLast(e);
+        while (link.events.size() > MAX_EVENTS) link.events.removeFirst();
     }
 
     public synchronized void leave(String id, String token) throws Refused {
@@ -210,7 +344,12 @@ public class VehicleGateway {
     /** Vehicles and their link state, without tokens. */
     public List<Map<String, Object>> list() {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Link l : links.values()) {
+        for (Link l : links.values()) out.add(describe(l));
+        return out;
+    }
+
+    private Map<String, Object> describe(Link l) {
+        {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", l.id);
             m.put("name", l.name);
@@ -223,9 +362,8 @@ public class VehicleGateway {
             m.put("override", l.override);
             m.put("command", l.command);
             m.put("message", l.agent.getVehicleMessage());
-            out.add(m);
+            return m;
         }
-        return out;
     }
 
     public Map<String, Object> limits() {
@@ -247,6 +385,8 @@ public class VehicleGateway {
                 link.agent.setLink(state);
                 link.agent.setMarker("lost".equals(state) ? "UAVTimedOut" : "UAV");
                 LOGGER.info(String.format("%s; VLINK; Vehicle link (id, state); %s; %s;", time(), link.id, state));
+                note(link, "VLINK", "Link " + state);
+                if (!"ok".equals(state)) link.teleop = null;
                 // A lost vehicle drops its task so the operator or allocator can give it to another drone
                 if ("lost".equals(state)) link.agent.setTimedOut(true);
             }
@@ -276,19 +416,32 @@ public class VehicleGateway {
             link.agent.setControl(control);
             link.agent.setManuallyControlled("pilot".equals(control));
             LOGGER.info(String.format("%s; VCTRL; Vehicle control (id, control); %s; %s;", time(), link.id, control));
+            note(link, "VCTRL", "pilot".equals(control) ? "Pilot took control" : "HARIS has control");
+            link.teleop = null;
             if ("haris".equals(control)) link.commandSignature = "";   // send the current mission again from here
         }
         String fs = clean(body.get("flightState"), link.agent.getFlightState());
         if (!fs.equals(link.agent.getFlightState())) {
             link.agent.setFlightState(fs);
             LOGGER.info(String.format("%s; VFLT; Vehicle flight state (id, state); %s; %s;", time(), link.id, fs));
+            note(link, "VFLT", "Flight: " + fs);
         }
         if (body.get("message") instanceof String msg && !msg.isBlank())
             link.agent.setVehicleMessage(clean(msg, ""));
 
         long now = System.currentTimeMillis();
+        if (link.lastFix != null && now - (long) link.lastFix[2] >= 200) {
+            double dt = (now - link.lastFix[2]) / 1000.0;
+            double d = pos.getDistance(new Coordinate(link.lastFix[0], link.lastFix[1]));
+            link.speed = dt > 3 ? 0 : 0.6 * link.speed + 0.4 * (d / dt);
+            link.lastFix = new double[]{pos.getLatitude(), pos.getLongitude(), now};
+        } else if (link.lastFix == null) {
+            link.lastFix = new double[]{pos.getLatitude(), pos.getLongitude(), now};
+        }
         if (now - link.lastTelemetryLog >= 1000) {
             link.lastTelemetryLog = now;
+            link.track.addLast(new double[]{pos.getLatitude(), pos.getLongitude(), alt == null ? 0 : alt, now});
+            while (link.track.size() > MAX_TRACK) link.track.removeFirst();
             LOGGER.info(String.format("%s; VTEL; Vehicle telemetry (id, lat, lng, alt, heading, battery, control, flightState); %s; %s; %s; %s; %s; %s; %s; %s;",
                     time(), link.id, pos.getLatitude(), pos.getLongitude(), alt, heading, battery, control, fs));
         }
@@ -301,7 +454,21 @@ public class VehicleGateway {
 
         Map<String, Object> cmd = new LinkedHashMap<>();
         String sig;
-        if (link.override != null) {
+        if ("teleop".equals(link.override)) {
+            double[] v = safeTeleop(link);
+            if (v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0) {
+                cmd.put("type", "hold");
+                sig = "hold";
+            } else {
+                cmd.put("type", "velocity");
+                cmd.put("vn", v[0]);
+                cmd.put("ve", v[1]);
+                cmd.put("vu", v[2]);
+                cmd.put("yawRate", v[3]);
+                cmd.put("ttl", 1.0);
+                sig = "vel:" + v[0] + ":" + v[1] + ":" + v[2] + ":" + v[3];
+            }
+        } else if (link.override != null) {
             cmd.put("type", link.override);
             sig = link.override;
         } else {
@@ -328,6 +495,7 @@ public class VehicleGateway {
                 if (!msg.equals(link.agent.getVehicleMessage())) {
                     link.agent.setVehicleMessage(msg);
                     LOGGER.info(String.format("%s; VSAFE; Waypoint refused (id, reason, waypointsKept); %s; %s; %s;", time(), link.id, reason, wps.size()));
+                    note(link, "VSAFE", msg);
                 }
             }
             if (wps.isEmpty()) {
@@ -351,6 +519,9 @@ public class VehicleGateway {
         link.command = ordered;
         LOGGER.info(String.format("%s; VCMD; Vehicle command (id, command, type, waypoints); %s; %s; %s; %s;", time(), link.id,
                 link.commandSeq, ordered.get("type"), ordered.get("waypoints") instanceof List<?> l ? l.size() : 0));
+        if (!"velocity".equals(ordered.get("type")))   // teleop changes are too frequent for the event list
+            note(link, "VCMD", "Command " + link.commandSeq + ": " + ordered.get("type")
+                    + (ordered.get("waypoints") instanceof List<?> l ? " (" + l.size() + (l.size() == 1 ? " waypoint)" : " waypoints)") : ""));
     }
 
     private static double round(double d) {

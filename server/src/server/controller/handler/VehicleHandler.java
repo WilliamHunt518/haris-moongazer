@@ -31,6 +31,15 @@ public class VehicleHandler extends RestHandler {
     @Override
     public void handleGet(Request req, Response resp) throws IOException {
         if (refuseHosted(resp)) return;
+        String rest = parseRemainingPath(req.getPath());
+        if (rest != null && rest.length() > 1) {
+            try {
+                sendJson(resp, 200, gateway().detail(rest.substring(1).split("/")[0]));
+            } catch (VehicleGateway.Refused e) {
+                sendJson(resp, e.status, Map.of("error", e.getMessage()));
+            }
+            return;
+        }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("protocol", VehicleGateway.PROTOCOL);
         m.put("enabled", gateway().isEnabled());
@@ -53,6 +62,8 @@ public class VehicleHandler extends RestHandler {
             String[] parts = rest.substring(1).split("/");
             if (parts.length == 2 && parts[1].equals("telemetry")) {
                 sendJson(resp, 200, gateway().telemetry(parts[0], token(req, body), body));
+            } else if (parts.length == 2 && parts[1].equals("teleop")) {
+                sendJson(resp, 200, gateway().teleop(parts[0], body));
             } else if (parts.length == 2 && parts[1].equals("command")) {
                 gateway().operatorCommand(parts[0], String.valueOf(body.get("type")));
                 resp.sendOkay();
