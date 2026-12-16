@@ -616,6 +616,7 @@ var MapController = {
             $("#scan_view").hide();
 
             $("#map_canvas").show();
+            $("#sensor_viewer").hide();
             $("#image_review").hide();
             $("#review_panel").hide();
 
@@ -631,6 +632,7 @@ var MapController = {
             $("#scan_view").hide();
 
             $("#map_canvas").show();
+            $("#sensor_viewer").hide();
             $("#image_review").hide();
             $("#review_panel").hide();
 
@@ -645,12 +647,17 @@ var MapController = {
             $("#scan_view").show();
 
             $("#map_canvas").hide();
-            $("#image_review").show();
-            $("#review_panel").show();
+            if (self.views.sensorViewer) {
+                $("#sensor_viewer").show();
+                self.views.sensorViewer.onShow();
+            } else {
+                $("#image_review").show();
+                $("#review_panel").show();
 
-            self.views.images.checkAndUpdateDeepButton();
-            MapImageController.resetCurrentImageData();
-            self.views.review.update();
+                self.views.images.checkAndUpdateDeepButton();
+                MapImageController.resetCurrentImageData();
+                self.views.review.update();
+            }
 
             $('#scanmode').prop("checked", true);
             $('#editmode').prop("checked", false);
