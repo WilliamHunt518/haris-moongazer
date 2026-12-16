@@ -76,6 +76,7 @@ $LAB.setOptions({
     .script("app/views/prediction.js")
     .script("app/views/images.js")
     .script("app/views/review.js")
+    .script("app/views/sensorViewer.js")
     .script("app/views/map/MapController.js")
     .script("app/views/map/MapAgentController.js")
     .script("app/views/map/MapTaskHeatmapController.js")

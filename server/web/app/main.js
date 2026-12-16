@@ -93,7 +93,8 @@ var simulator = {
             canvas: $("#bounded_prediction").get(0)
         });
 
-        this.views.images = new App.Views.Images({
+        // Classic look: the original scans list and image review canvas. Modern look: one sensor viewer replaces both.
+        if (window.MG_LOOK === "classic") this.views.images = new App.Views.Images({
             el: $("#scans_list"),
             state: this.state,
             views: this.views,
@@ -101,6 +102,15 @@ var simulator = {
             //canvas: $("#scans_button_panel").get(0),
             forEditMode: true
         });
+        else {
+            this.views.sensorViewer = new App.Views.SensorViewer({
+                el: $("#sensor_viewer"),
+                gallery: $("#scan_gallery").get(0),
+                state: this.state,
+                views: this.views
+            });
+            this.views.review = this.views.images = this.views.sensorViewer;
+        }
 
         /*
         try {

@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="theme/tokens.css" data-mg-theme/>
     <link rel="stylesheet" href="theme/sandbox.css" data-mg-theme/>
     <link rel="stylesheet" href="theme/lens.css"/>
+    <link rel="stylesheet" href="theme/viewer.css" data-mg-theme/>
     <!-- Classic look (?look=classic or the launch page switch) turns the two theme stylesheets off -->
     <script src="theme/look.js"></script>
     <!-- ?tutorial=<name>: a short step-by-step guide at the bottom of the map -->
@@ -138,6 +139,8 @@
             <button type="button" id="rev_low" class="rev_buttons">Triage - Low Priority</button>
         </div>
     </div>
+    <!-- Modern look: the sensor viewer (app/views/sensorViewer.js) replaces image_review and review_panel -->
+    <div id="sensor_viewer" class="mg-modern-only" style="display: none;"></div>
     <div id="image_review" style="display: none;">
         <canvas id="image_review_canvas" style="display:inline-block;"></canvas>
     </div>
@@ -409,6 +412,7 @@
         </div>
 
         <div id="scan_view">
+            <div id="scan_gallery" class="mg-modern-only"></div>
             <div id="scans_list">
                 <div id="pending_title">
                     <h3>Pending High Resolution Scans (Agents scheduled to take images. Scan will appear soon)</h3>

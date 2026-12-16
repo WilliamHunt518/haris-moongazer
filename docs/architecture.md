@@ -178,6 +178,7 @@ The client is the code the original HutSim interface was built on: jQuery 1.9, B
 | `app/models/` | Backbone models and collections for the state, agents, tasks, targets, hazards and ghosts |
 | `app/views/map.js`, `app/views/map/` | The map and one controller per thing drawn on it (agents, tasks, targets, hazards, heatmaps, images) |
 | `app/views/` | Panels: review, prediction, camera, graphs |
+| `app/views/sensorViewer.js` | The View Scans screen in the Modern look (see [Sensor viewer](#sensor-viewer)) |
 | `app/timing.js` | The speed and tick rate sliders, and the polling interval |
 | `app/replay.js` | Replay mode for recorded runs |
 | `theme/` | Moongazer styles (`tokens.css`, `launch.css`, `sandbox.css`), the look switch (`look.js`) and the logo |
@@ -188,6 +189,16 @@ The client is the code the original HutSim interface was built on: jQuery 1.9, B
 | `verification/` | PRISM model templates and property (generated models are git-ignored) |
 
 The polling loop fetches `state.json`, updates the Backbone models, and the views redraw whatever changed. Operator actions are `$.post` calls to the REST API; their effect appears on the next poll.
+
+## Sensor viewer
+
+In the Modern look, View Scans opens the sensor viewer (`app/views/sensorViewer.js`, styles in `theme/viewer.css`). The Classic look keeps the original scans list and review canvas (`app/views/images.js`, `app/views/review.js`), so study recordings in Classic are unchanged.
+
+- **Layout.** The side panel lists scans in three groups (to review, awaiting a high-resolution revisit, reviewed), each with a thumbnail. The centre shows the open scan with zoom (wheel, buttons, double-click), drag to pan, Fit and 1:1, a details column and the decision buttons. Arrow keys step through scans; `F` fits, `1` shows actual pixels, `B` toggles detection boxes. After a decision or a revisit request, the next scan to review opens.
+- **Decisions.** The buttons call the same `MapImageController` methods and REST calls as the original panel, and follow the same scenario switches: No Casualty always, Casualty Present with `scanButtons`, triage buttons with `triageButtons`, and the revisit request with `scanButtons` plus `"deepAllowed": true`. A scan whose revisit is under way can be viewed but not classified until the sharper image arrives. When it does, the older version stays available under Versions.
+- **Media items.** Every scan is a media item (`id`, `kind`, `src`, `resolution`, `level`, `receivedAt`, `position`, `versions`, `status`, `decision`, `detections`, `meta`). Media is drawn by a renderer chosen by `kind`; `image` and `video` ship. Renderers draw into a layer that the viewer zooms and pans, so overlays stay aligned. New kinds (a thermal frame, a live feed) are added with `App.SensorViewer.addRenderer(kind, {mount, update})`.
+- **Side panels.** The details column is a list of info panels (Details, Versions, Detections). Add one, for example telemetry, with `App.SensorViewer.addInfoPanel({id, title, render(item, el, viewer)})`; returning `false` hides it for that item.
+- **Detection boxes.** Boxes are drawn on their own canvas above the media. A detection is `{label, score, box: [x, y, w, h]}`, with the box's top-left corner and size as fractions of the image, so the same boxes fit the low- and high-resolution versions. They come from `item.detections` and from detection sources registered with `App.SensorViewer.addDetectionSource(fn)`, where `fn(item)` returns a list or a promise of one. One source ships: if `server/web/images/detections.json` exists, it maps an image path relative to `images/` to its detections, for example `{"Water/Water1High.png": [{"label": "person", "score": 0.88, "box": [0.41, 0.52, 0.06, 0.11]}]}`. A YOLO model can write that file offline (YOLO's normalised centre boxes convert with `x = cx - w/2`, `y = cy - h/2`). No model runs in the browser.
 
 ## Looks, timing and replay
 
