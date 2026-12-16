@@ -4,7 +4,7 @@
   sal_reel.mp4        one Sea, air and land video: each area's operator moment, then its vehicles at work (4x)
   hero_<area>.mp4     map-only loops of the vehicles at work, for the backdrop at the top of the page
   overview.mp4        the top video: overview_base.mp4 (the earlier features) with two Sea, air and land shots added
-  roles.mp4           the Multiple roles clip, operator and analyst side by side
+  roles.mp4           the Multiple roles clip, operator and analyst on the use case, trading the big screen
 Each .mp4 gets a .webp poster (hero loops a .jpg)."""
 import json, os, subprocess, sys, tempfile
 S, M = sys.argv[1], sys.argv[2]
@@ -67,5 +67,5 @@ if os.path.exists(f'{S}/{c}.mp4'):
     m, d = marks(c)
     ff('-i', f'{S}/{c}.mp4', '-vf', 'scale=1600:-2', '-an', '-c:v', 'libx264', '-preset', 'slow', '-crf', '27',
        '-pix_fmt', 'yuv420p', '-movflags', '+faststart', f'{M}/roles.mp4')
-    ff('-ss', f"{m.get('request', 36) + 4:.2f}", '-i', f'{M}/roles.mp4', '-frames:v', '1', '-c:v', 'libwebp', '-quality', '78', f'{M}/roles.webp')
+    ff('-ss', f"{m.get('highres', 40) + 2:.2f}", '-i', f'{M}/roles.mp4', '-frames:v', '1', '-c:v', 'libwebp', '-quality', '78', f'{M}/roles.webp')
 print('cut', sorted(f for f in os.listdir(M) if f.startswith(('sal_reel', 'hero_', 'overview', 'roles'))))

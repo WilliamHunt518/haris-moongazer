@@ -611,7 +611,8 @@ App.Views.SensorViewer = Backbone.View.extend({
         }
         // Right-aligned: the bottom-left corner is where notifications pop up
         bar.append("<span class='sv-act-spacer'></span>");
-        if (opt("scanButtons") && this.state.getDeepAllowed()) {
+        // The revisit is offered whenever the scenario allows it, with either set of decision buttons
+        if (this.state.getDeepAllowed() && (opt("scanButtons") || opt("triageButtons"))) {
             var high = item.resolution === "high";
             add(high ? "Already high resolution" : "Request high-res revisit", "sv-act-deep", function () {
                 MapImageController.referDeep();

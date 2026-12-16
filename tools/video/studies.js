@@ -406,9 +406,9 @@ async function urCrossfade(s,work,sec=0.9){const shot=(await s.page.screenshot({
   await s.rec(sec,async t=>s.page.evaluate(o=>{const i=document.getElementById('mgxf');if(i)i.style.opacity=o;},Math.max(0,1-t/sec)));
   await s.page.evaluate(()=>{const i=document.getElementById('mgxf');if(i)i.remove();});}
 // Triage a scan off camera, as the operator's click on a triage button would (the same request and map markers)
-async function urTriage(s,st,k,rescue){const t=(st.targets||[]).find(x=>x.id===k),ref=(st.storedImages||{})[k];if(ref==null)return;
+async function urTriage(s,st,k,rescue,pg=s.page){const t=(st.targets||[]).find(x=>x.id===k),ref=(st.storedImages||{})[k];if(ref==null)return;
   const fp=t&&t.real===false;if(!fp)rescue.add(k);const prio=[3,2,1][Object.keys(st.storedImages).indexOf(k)%3];
-  await s.page.evaluate(([k,ref,fp,prio])=>{const C=MapTargetController;if(!C.classifiedIds.includes(k)){C.classifiedIds.push(k);
+  await pg.evaluate(([k,ref,fp,prio])=>{const C=MapTargetController;if(!C.classifiedIds.includes(k)){C.classifiedIds.push(k);
       $.post('/review/classify',fp?{ref,status:false}:{ref,priority:prio});}
     const mk=$('#map_canvas').gmap('get','markers')[k];
     if(mk){const pos=mk.getPosition();C.clearReviewedTarget(mk);if(fp)C.placeEmptyTargetMarker(pos,k,false);else C.placeEmptyTargetMarkerByPrio(pos,k,prio);}},[k,ref,fp,prio]);}
@@ -503,56 +503,60 @@ async function urShowcase(b){const s=await feature(b,'dt_roads');await s.start(U
   return s;}
 
 
-// ---- Multiple roles: an operator and an analyst on one simulation (the resolution study on two screens) ------------
-// The page becomes two frames of the same scenario page side by side, so both screens show one simulation (on the
-// hosted demo both frames share the seat's cookie). The operator plans the search on the left; the analyst works
-// through the scans on the right. A request for a sharper image pulls a drone back on the operator's map, and each
-// decision clears a target from it. One pointer per person: the idle one stays where its owner left it.
-const ROLE_K=0.66;
-const ROLES_AREAS=[[50.9246,-1.4075],[50.9322,-1.4128],[50.9334,-1.4044],[50.9245,-1.4122]];
-// Two screens, offset like two monitors: the operator's top left, the analyst's bottom right, overlapping a little.
-// The analyst's screen is in front, as in Will's sketch.
-const ROLE_WIN={op:{x:24,y:16},an:{x:731,y:383}};
+// ---- Multiple roles: an operator and an analyst on one simulation (the use case, two screens) ---------------------
+// The page becomes two windows of the same scenario page (on the hosted demo both frames share the seat's cookie), on
+// the hurricane-response use case. The person in focus has the big window and the other a small one in the corner;
+// when the work passes from one to the other, the windows trade places. The operator plans the search; a drone finds
+// a possible casualty; the analyst finds the scan too blurry and asks for a sharper one; on the operator's map a drone
+// turns back for it; the analyst triages the sharp image (the detector boxes the person); the operator's map shows the
+// rescue trucks setting off.
+const ROLE_SLOT={big:{x:16,y:16,k:0.92},small:{x:1200,y:632,k:0.3}};
 async function rolesHost(s,url){
   const u=new URL(url);await s.page.goto(u.origin+'/__roles',{waitUntil:'domcontentloaded'}).catch(()=>{});
-  await s.page.evaluate(([url,k,W])=>{const w=Math.round(1280*k),h=Math.round(720*k);document.open();document.write(`<!doctype html><html><head><meta charset="utf-8"><style>
+  await s.page.evaluate(([url,S])=>{document.open();document.write(`<!doctype html><html><head><meta charset="utf-8"><style>
     html,body{margin:0;height:100%;overflow:hidden;background:#e9ecf1}
-    .win{position:absolute;width:${w}px;border:2px solid #1d2a44;border-radius:6px;background:#fff;overflow:hidden;box-shadow:0 14px 40px rgba(29,42,68,.28)}
-    .bar{height:34px;box-sizing:border-box;display:flex;align-items:baseline;gap:12px;padding:8px 14px 0;background:#1d2a44;
+    .win{position:absolute;border:2px solid #1d2a44;border-radius:6px;background:#fff;overflow:hidden;box-shadow:0 14px 40px rgba(29,42,68,.28)}
+    .bar{height:34px;box-sizing:border-box;display:flex;align-items:baseline;gap:12px;padding:8px 14px 0;background:#1d2a44;white-space:nowrap;overflow:hidden;
       font:700 19px/1 Charter,"Bitstream Charter","Sitka Text",Cambria,serif;color:#fff}
     .bar small{font:400 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#c9d0dc}
-    .vp{width:${w}px;height:${h}px;overflow:hidden}
-    iframe{display:block;border:0;width:1280px;height:720px;transform-origin:0 0;transform:scale(${k})}
+    .vp{overflow:hidden}
+    iframe{display:block;border:0;width:1280px;height:720px;transform-origin:0 0}
     </style></head><body>
-    <div class="win" id="win-op" style="left:${W.op.x}px;top:${W.op.y}px;z-index:1"><div class="bar">Operator <small>plans the search and tasks the drones</small></div><div class="vp"><iframe name="op" src="${url}"></iframe></div></div>
-    <div class="win" id="win-an" style="left:${W.an.x}px;top:${W.an.y}px;z-index:2"><div class="bar">Analyst <small>reviews what the drones find</small></div><div class="vp"><iframe name="an" src="${url}"></iframe></div></div>
-    </body></html>`);document.close();},[url,ROLE_K,ROLE_WIN]);
+    <div class="win" id="win-op"><div class="bar">Operator <small>plans the search and tasks the drones</small></div><div class="vp"><iframe name="op" src="${url}"></iframe></div></div>
+    <div class="win" id="win-an"><div class="bar">Analyst <small>reviews what the drones find</small></div><div class="vp"><iframe name="an" src="${url}"></iframe></div></div>
+    </body></html>`);document.close();
+    // place a window: top-left corner and scale of its screen
+    window.__roleSet=(n,x,y,k,z)=>{const w=document.getElementById('win-'+n),W=Math.round(1280*k),H=Math.round(720*k);
+      w.style.left=x+'px';w.style.top=y+'px';w.style.width=W+'px';w.style.zIndex=z;
+      w.querySelector('.vp').style.cssText=`width:${W}px;height:${H}px`;w.querySelector('iframe').style.transform=`scale(${k})`;
+      w.querySelector('small').style.display=k<0.5?'none':'';};
+    __roleSet('op',S.big.x,S.big.y,S.big.k,1);__roleSet('an',S.small.x,S.small.y,S.small.k,2);},[url,ROLE_SLOT]);
   await sleep(1500);
   const f={op:s.page.frame({name:'op'}),an:s.page.frame({name:'an'})};
   for(const k of ['op','an']){await f[k].waitForSelector('#map_canvas',{timeout:60000});await f[k].waitForLoadState('load').catch(()=>{});}
-  await sleep(3000);await s.overlay();return f;}
-// Where a frame's element or map point is on the page
-async function frameOff(s,name){const b=await s.page.locator(`iframe[name=${name}]`).boundingBox();return b;}
+  await sleep(3000);await s.overlay();s._focus='op';return f;}
+// Give the big window to `who` (op or an): the two windows trade places over `sec` seconds
+async function focusOn(s,who,sec=1.0){if(s._focus===who)return;const other=who==='op'?'an':'op',B=ROLE_SLOT.big,S=ROLE_SLOT.small;
+  const ease=k=>k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2,mix=(a,b,e)=>a+(b-a)*e;
+  await s.rec(sec,async t=>{const e=ease(Math.min(1,t/sec));
+    await s.page.evaluate(([who,other,B,S,e,m])=>{const f=(a,b)=>a+(b-a)*e;
+      __roleSet(who,f(S.x,B.x),f(S.y,B.y),f(S.k,B.k),m?2:1);__roleSet(other,f(B.x,S.x),f(B.y,S.y),f(B.k,S.k),m?1:2);},[who,other,B,S,e,e>0.5]);});
+  await s.page.evaluate(([who,other,B,S])=>{__roleSet(who,B.x,B.y,B.k,1);__roleSet(other,S.x,S.y,S.k,2);},[who,other,B,S]);
+  s._focus=who;await sleep(300);}
+// Where a frame's map point is on the page (the frame's scale is read from its window, which can change)
+async function frameOff(s,name){return s.page.locator(`iframe[name=${name}]`).boundingBox();}
 async function fMapPx(s,f,name,lat,lng){const r=await f.evaluate(([lat,lng,GM])=>{const m=eval(GM);const p=m.getProjection(),b=m.getBounds();if(!p||!b)return null;
   const k=Math.pow(2,m.getZoom());const nw=p.fromLatLngToPoint(new google.maps.LatLng(b.getNorthEast().lat(),b.getSouthWest().lng()));
   const w=p.fromLatLngToPoint(new google.maps.LatLng(lat,lng));const r=m.getDiv().getBoundingClientRect();
   return {x:r.left+(w.x-nw.x)*k,y:r.top+(w.y-nw.y)*k,box:{l:r.left,t:r.top,r:r.right,b:r.bottom}};},[lat,lng,GM]);
-  if(!r)return null;const o=await frameOff(s,name),K=ROLE_K;
+  if(!r)return null;const o=await frameOff(s,name),K=o.width/1280;
   return {x:o.x+r.x*K,y:o.y+r.y*K,box:{l:o.x+r.box.l*K,t:o.y+r.box.t*K,r:o.x+r.box.r*K,b:o.y+r.box.b*K}};}
-async function fClick(s,f,sel,sec=0.9){const v=sel+' >> visible=true';const bb=await f.locator(v).first().boundingBox({timeout:4000}).catch(async e=>{if(process.env.SHOT_ON_FAIL)await s.page.screenshot({path:'/tmp/grids/fail.png'});throw e;});if(!bb)throw new Error('no box '+sel);
+async function fClick(s,f,sel,sec=0.9){const v=sel+' >> visible=true';const bb=await f.locator(v).first().boundingBox({timeout:4000});if(!bb)throw new Error('no box '+sel);
   await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,sec);await s.tap(()=>f.click(v,{timeout:3000}).catch(()=>{}));}
-// Hand the pointer to the other person; theirs stays drawn, still, where they left it
-async function role(s,r){const pos=s._rp||(s._rp={op:[420,300],an:[1150,660]});if(s._role===r)return;
-  if(s._role)pos[s._role]=[s.cx,s.cy];s._role=r;const g=pos[r==='op'?'an':'op'];
-  await s.page.evaluate(([x,y])=>{let g=document.getElementById('mgcur2');const c=document.getElementById('mgcur');
-    if(!g&&c){g=c.cloneNode(true);g.id='mgcur2';g.style.cssText='position:fixed;z-index:99999;width:40px;height:40px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55));opacity:.75';document.body.appendChild(g);}
-    if(g){g.classList.remove('down');g.style.left=x+'px';g.style.top=y+'px';}},g);
-  s.cx=pos[r][0];s.cy=pos[r][1];await s.cursor(s.cx,s.cy);}
-// A caption over one person's screen
-async function say(s,side,title,sub=''){await s.page.evaluate(([side,a,b])=>{window.__mgCaption(a,b);const c=document.getElementById('mgcap');
-  // in the empty space beside each screen, not over it: below the operator's, above-right for the analyst's
-  if(c){c.style.right='auto';c.style.bottom='auto';c.style.maxWidth='600px';
-    if(side==='op'){c.style.left='40px';c.style.top='600px';}else{c.style.left='910px';c.style.top='150px';}}window.__mgCapOpacity(1);},[side,title,sub]);}
+// A caption in the space under the big window
+async function say(s,title,sub=''){await s.page.evaluate(([a,b])=>{window.__mgCaption(a,b);const c=document.getElementById('mgcap');
+  if(c){c.style.right='auto';c.style.bottom='auto';c.style.maxWidth='1120px';c.style.left='24px';c.style.top='738px';}
+  window.__mgCapOpacity(1);},[title,sub]);}
 async function unsay(s){await s.page.evaluate(()=>window.__mgCapOpacity(0)).catch(()=>{});}
 async function featureRoles(b){
   const s=await scene(b,'feature_roles',{width:1600,height:900},{look:'modern',cursor:true});
@@ -564,84 +568,64 @@ async function featureRoles(b){
     S.prototype.pushMode=function(m){this._ownTab=true;return push.call(this,m);};});
     // no "A target has been found" pop-ups over the screens
     window.addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent='.spop-container,.spop{display:none!important}';document.head.appendChild(st);});`});
-  await s.start('ResolutionStudy_SimpleHigh.json',{simSpeed:1,startButton:false});
+  await s.start(UR_FILE,{simSpeed:1,startButton:false});
   const f=await rolesHost(s,s.page.url());
-  const st0=await state();const pts=st0.targets.map(ll);
-  for(const k of ['op','an']){await f[k].evaluate(([pts,GM])=>{const m=eval(GM);if(!m)return;const B=new google.maps.LatLngBounds();
-    pts.forEach(p=>B.extend(new google.maps.LatLng(p[0],p[1])));m.fitBounds(B,{top:70,left:30,bottom:30,right:30});},[pts,GM]);}
-  await sleep(800);
-  await role(s,'op');await s.rec(1.2);
-  // start (the start dialog shows on both screens; the operator starts, the analyst's closes too or is dismissed)
-  await fClick(s,f.op,'text=Start Scenario',0.8).catch(()=>post('/mode/scenario/start'));await s.rec(0.8);
+  for(const k of ['op','an'])await f[k].evaluate(([v,GM])=>{const m=eval(GM);if(m){m.setZoom(v[2]);m.setCenter(new google.maps.LatLng(v[0],v[1]));}},[UR_VIEW,GM]).catch(()=>{});
+  await sleep(1500);await s.rec(1.0);
+  await fClick(s,f.op,'text=Start Scenario',0.8).catch(()=>post('/mode/scenario/start'));
   await f.an.click('text=Start Scenario >> visible=true',{timeout:1500}).catch(()=>{});
-  // the operator's screen keeps its own tab (a silent click on the tab it is already on), then the analyst's screen
-  // goes to the scans view and stays there throughout
+  // the operator's screen keeps its own tab (a silent click on the tab it is already on); the analyst's screen shows
+  // the scans throughout
   await f.op.click('text=Monitor >> visible=true',{timeout:3000}).catch(()=>{});await sleep(400);
-  await role(s,'an');await fClick(s,f.an,'text=View Scans',0.9);await s.rec(0.6);await role(s,'op');
-  await say(s,'op','The operator plans the search','Draws search areas and lets the planner assign the drones');
+  await f.an.click('text=View Scans >> visible=true',{timeout:3000}).catch(()=>{});await s.rec(0.6);
+  // the operator draws the search areas and lets the planner assign the drones
+  await say(s,'The operator plans the search','Draws search areas and lets the planner assign the drones');
   await fClick(s,f.op,'text=Task Edit',0.7).catch(()=>{});await fClick(s,f.op,'#add_region_task_mode',0.7);
-  // one area over each of five reported spots (one per drone), spread out (greedy farthest-first from the targets)
-  const pick=[pts[0]];while(pick.length<5&&pick.length<pts.length){let best=null,bd=-1;
-    for(const p of pts){const d=Math.min(...pick.map(q=>(q[0]-p[0])**2+((q[1]-p[1])*0.63)**2));if(d>bd){bd=d;best=p;}}pick.push(best);}
-  s._areas=pick;
-  for(const p of pick){const m=await fMapPx(s,f.op,'op',...p);if(!m)continue;const h=34;
-    await s.dragMap(m.x+h*1.3,m.y+h,m.x-h*1.3,m.y-h,1.0);await s.rec(0.3);if(!s.marks.area1)s.mark('area1');}
+  for(const [lat,lng,h,w] of UR_AREAS){const a=await fMapPx(s,f.op,'op',lat+h,lng-w),c=await fMapPx(s,f.op,'op',lat-h,lng+w);if(!a||!c)continue;
+    await s.dragMap(c.x,c.y,a.x,a.y,1.0);await s.rec(0.3);if(!s.marks.area1)s.mark('area1');}
   s.mark('areas');await fClick(s,f.op,'#pan_mode',0.5).catch(()=>{});
-  // any area the drag did not make (a marker in the way) is added directly, so every drone has one
-  {const st=await state();const regs=(st.tasks||[]).filter(t=>t.points||t.corners||/region/i.test(String(t.type||'')));
-   console.log('roles: areas drawn',(st.tasks||[]).length,'of',pick.length);
-   const near=p=>(st.tasks||[]).some(t=>{const c=t.coordinate||{};return Math.abs((c.latitude||0)-p[0])<0.0012&&Math.abs((c.longitude||0)-p[1])<0.0018;});
-   for(const p of pick)if(!near(p))await post('/tasks/region',{corners:box(p[0],p[1],0.0007,0.0011)});}
   await fClick(s,f.op,'text=Run Auto Allocation',0.8);await s.rec(1.0);
-  await fClick(s,f.op,'text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(1.2);await unsay(s);
-  // the analyst opens the scans tab and waits
-  await role(s,'an');await s.rec(0.6);
-  await say(s,'an','The analyst waits for scans','They come from the areas the operator chose');
-  s.setSpeed(4);await s.recUntil(async()=>(await nScans())>=1,240);s.setSpeed(1);await s.rec(0.6);
-  // first scan: too blurry to call, so the analyst asks for a sharper one
-  const scanBtnF=re=>f.an.locator('#scans_list button, #scans_list div').filter({hasText:re});
-  const openF=async re=>{const b=scanBtnF(re).last();const id=((await b.textContent())||'').replace(/\(.*$/,'').trim();
-    const bb=await b.boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.9);await s.tap(()=>b.click({timeout:3000}).catch(()=>{}));return id;};
-  const id1=await openF(/\(low\)$/);s.mark('scan1');await say(s,'an','A blurry scan','The analyst asks for an uncompressed image');await s.rec(2.4);
-  await fClick(s,f.an,'#rev_deep',0.8);s.mark('request');await s.rec(0.8);await unsay(s);
-  // on the operator's map, a drone leaves its search to go back
-  await role(s,'op');const st1=await state();const t1=(st1.targets||[]).find(x=>x.id===id1);
-  await say(s,'op','A drone goes back for a closer look','The analyst’s request takes it off the search');
-  if(t1){const m=await fMapPx(s,f.op,'op',...ll(t1));if(m)await s.glide(m.x+16,m.y+16,1.0);}
-  await s.rec(3.5);s.setSpeed(2);await s.rec(4);s.setSpeed(1);await unsay(s);
-  // the analyst clears other scans while it flies; each one clears a target from the operator's map
-  await role(s,'an');let cleared=0;
-  for(let i=0;i<1;i++){s.setSpeed(4);const got=await s.recUntil(async()=>{const st=await state();return Object.keys(st.storedImages||{}).some(k=>k!==id1);},90);s.setSpeed(1);if(!got)break;await s.rec(0.4);
-    const b2=scanBtnF(/\(low\)$/).filter({hasNotText:id1}).last();if(!await b2.count())break;
-    const id=((await b2.textContent())||'').replace(/\(.*$/,'').trim();const bb=await b2.boundingBox();
-    await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.9);await s.tap(()=>b2.click({timeout:3000}).catch(()=>{}));await s.rec(2.2);
-    const st=await state();const t=(st.targets||[]).find(x=>x.id===id);
-    if(!cleared)await say(s,'an','Clear calls are made straight away','Each one is taken off the operator’s map');
-    await fClick(s,f.an,t&&t.real?'#rev_real':'#rev_false',0.7);cleared++;if(cleared===1)s.mark('cleared');await s.rec(1.4);}
-  await unsay(s);
-  // the sharper image arrives: the analyst decides
-  s.setSpeed(4);await s.recUntil(async()=>{const st=await state();return (st.deepScannedIds||[]).includes(id1)||st.inProgress===false;},240);s.setSpeed(1);
-  if((await state()).inProgress===false)return s;   // out of time: end before the 'Scenario ended' notice
-  await s.rec(0.6);
-  const hb=scanBtnF(new RegExp('^\\s*'+id1+'\\(high\\)')).first();
-  if(await hb.count()){const bb=await hb.boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.9);await s.tap(()=>hb.click({timeout:3000}).catch(()=>{}));
-    s.mark('highres');await say(s,'an','The sharper image','Now the analyst can decide');await s.rec(3.0);
-    const st=await state();const t=(st.targets||[]).find(x=>x.id===id1);await fClick(s,f.an,t&&t.real?'#rev_real':'#rev_false',0.7);await s.rec(1.2);}
-  await unsay(s);
-  // back on the left, the operator moves the search on
-  if((await state()).inProgress===false){await s.rec(1.0);return s;}   // the scenario has run out of time
-  await role(s,'op');await say(s,'op','The operator moves the search on','With fewer targets left to check');
-  await fClick(s,f.op,'text=Task Edit',0.7).catch(()=>{});await fClick(s,f.op,'#add_region_task_mode',0.7);
-  // over a target nobody has found yet, away from the first areas
-  const d2=p=>Math.min(...s._areas.map(a=>(a[0]-p[0])**2+((a[1]-p[1])*0.63)**2));
-  const left=((await state()).targets||[]).filter(t=>!t.visible).map(ll).sort((a,b)=>d2(b)-d2(a));
-  const p=left[0]||[50.9290,-1.4090];const m=await fMapPx(s,f.op,'op',...p);
-  if(m){const h=30,B=m.box,x=Math.min(Math.max(m.x,B.l+60),B.r-60),y=Math.min(Math.max(m.y,B.t+60),B.b-60);
-    await s.dragMap(x+h*1.3,y+h,x-h*1.3,y-h,1.0);await s.rec(0.3);}
-  await fClick(s,f.op,'#pan_mode',0.5).catch(()=>{});await fClick(s,f.op,'text=Run Auto Allocation',0.7).catch(()=>{});
-  await fClick(s,f.op,'text=Confirm Allocation',0.7).catch(()=>{});await fillAllocation();s.mark('moved');await s.rec(2.5);await unsay(s);
-  s.setSpeed(2);await s.rec(5);s.setSpeed(1);await s.rec(0.5);return s;}
-
+  await fClick(s,f.op,'text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(0.8);
+  await fClick(s,f.op,'text=Monitor',0.6).catch(()=>{});await unsay(s);
+  // the drones search (sped up) until the first scan comes in
+  const ob=await frameOff(s,'op');await s.glide(ob.x+ob.width*0.86,ob.y+ob.height*0.62,0.6);
+  s.setSpeed(4);await s.recUntil(async()=>(await nScans())>=1,240);s.setSpeed(1);
+  await say(s,'A drone reports a possible casualty','Its scan goes to the analyst');await s.rec(1.6);await unsay(s);
+  // the analyst takes over: the scan is too blurry to call, so they ask for a sharper one
+  await focusOn(s,'an');s.mark('analyst');
+  await say(s,'The analyst checks the scan','Too blurry to call, so they ask for a sharper image');
+  let st=await state();const id1=Object.keys(st.storedImages||{})[0];
+  const card=id=>f.an.locator(`button.sv-g-item[data-id="${id}"]`);
+  if(await card(id1).count()){const bb=await card(id1).boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.8);await s.tap(()=>card(id1).click({timeout:3000}).catch(()=>{}));}
+  await s.rec(2.4);s.mark('scan1');
+  await fClick(s,f.an,'.sv-act-deep',0.8);s.mark('request');await s.rec(1.0);await unsay(s);
+  // back to the operator: a drone leaves its search to go back for the image
+  await focusOn(s,'op');
+  await say(s,'A drone goes back for a closer look','The analyst’s request takes it off its search');
+  const t1=(st.targets||[]).find(x=>x.id===id1);
+  if(t1){const m=await fMapPx(s,f.op,'op',...ll(t1));if(m)await s.glide(m.x+60,m.y+50,0.9);}
+  await s.rec(2.5);s.setSpeed(2);
+  await s.recUntil(async()=>{const st=await state();return (st.deepScannedIds||[]).includes(id1)||st.inProgress===false;},120);
+  s.setSpeed(1);await s.rec(0.6);await unsay(s);
+  // the sharper image arrives: the detector boxes the person, and the analyst triages it
+  await focusOn(s,'an');
+  await say(s,'The sharper image arrives','The detector marks the person; the analyst triages it');
+  if(await card(id1).count()){const bb=await card(id1).boundingBox();await s.glide(bb.x+bb.width/2,bb.y+bb.height/2,0.8);await s.tap(()=>card(id1).click({timeout:3000}).catch(()=>{}));}
+  s.mark('highres');await s.rec(2.8);
+  st=await state();const real=((st.targets||[]).find(x=>x.id===id1)||{}).real!==false;
+  await fClick(s,f.an,real?'.sv-act-hi':'.sv-act-no',0.8);s.mark('triaged');await s.rec(1.0);await unsay(s);
+  // the other scans that came in meanwhile are triaged off camera (one false alarm stays, so the mission runs on)
+  st=await state();const rescue=new Set(real?[id1]:[]);
+  const keep=((st.targets||[]).find(t=>t.real===false&&(st.storedImages||{})[t.id]==null)||{}).id;
+  for(const k of Object.keys(st.storedImages||{}))if(k!==id1&&k!==keep)await urTriage(s,st,k,rescue,f.an);
+  // back on the operator's map, the rescue trucks set off along the paths
+  await f.op.evaluate(()=>{if(window.MapTerrainController)MapTerrainController.visible=true;});
+  await focusOn(s,'op');s.mark('trucks');
+  await say(s,'Ground teams set off','Rescue trucks drive to the casualties along the paths');
+  await s.recUntil(async()=>s.outTime()-s.marks.trucks>=10,30);await unsay(s);await s.rec(0.5);
+  await s.page.evaluate(()=>{const d=document.createElement('div');d.id='mgend';d.style.cssText='position:fixed;inset:0;background:#fff;opacity:0;z-index:100002';document.body.appendChild(d);});
+  await s.rec(1.0,async t=>s.page.evaluate(o=>{document.getElementById('mgend').style.opacity=o;},Math.min(1,t/0.9)));
+  return s;}
 
 
 // ---- registry ----------------------------------------------------------------------------------------------------
