@@ -656,6 +656,7 @@ async function featureRoles(b){
     window.addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent='.spop-container,.spop{display:none!important}';document.head.appendChild(st);});`});
   await s.start(UR_FILE,{simSpeed:1,startButton:false});
   const f=await rolesHost(s,s.page.url());
+  s.page.on('dialog',d=>{console.log('DIALOG',d.message());d.dismiss().catch(()=>{});});
   for(const k of ['op','an'])await f[k].evaluate(([v,GM])=>{const m=eval(GM);if(m){m.setZoom(v[2]);m.setCenter(new google.maps.LatLng(v[0],v[1]));}},[UR_VIEW,GM]).catch(()=>{});
   await sleep(1500);
   const rs=roleRect(ROLE_SLOT.small);await cur2(s,rs.l+rs.w*0.8,rs.t+rs.h*0.35);await s.rec(1.0);
@@ -719,13 +720,12 @@ async function featureRoles(b){
   await say(s,'Request sent: the nearest drone turns back for it','While the analyst works through the other scans');
   // the operator zooms in on the casualty to watch a drone come back for it
   const opZoom=async(lat,lng,z)=>f.op.evaluate(([lat,lng,z,GM])=>{const m=eval(GM);if(m){m.panTo(new google.maps.LatLng(lat,lng));m.setZoom(z);}},[lat,lng,z,GM]).catch(()=>{});
-  const hasDeep=async()=>{const st=await state();return (st.deepScannedIds||[]).includes(id1)||st.inProgress===false;};
+  // the sharper image is in once the stored scan for it is the high-resolution file
+  const hasDeep=async()=>{const st=await state();return /High Res/i.test(String((st.storedImages||{})[id1]||''))||st.inProgress===false;};
   // which drone took the revisit: the one whose route now ends at the casualty
   const [la,ln]=ll(tg1);let rd=null;
   for(let i=0;i<10&&!rd;i++){const st=await state();rd=(st.agents||[]).find(a=>a.id===deepDrone)||(st.agents||[]).find(a=>deepTask&&a.allocatedTaskId===deepTask)||(st.agents||[]).find(a=>{const r=a.route||[];const e=r[r.length-1];return e&&Math.hypot(e.latitude-la,e.longitude-ln)<0.0004;});if(!rd)await s.rec(0.3);}
-  console.log('rd',rd&&rd.id,rd&&JSON.stringify(rd.coordinate),rd&&JSON.stringify((rd.route||[]).slice(-1)),rd&&rd.allocatedTaskId,'target',la,ln);
-  if(!rd){const st=await state();console.log('revisit drone not found; tasks',JSON.stringify((st.tasks||[]).map(t=>[t.id,t.type,t.agents,t.coordinate])),'agent keys',Object.keys(st.agents[0]).join(','),
-    'routes',JSON.stringify(st.agents.map(a=>[a.id,(a.route||[]).slice(-1)[0],a.allocatedTaskId,a.taskId])) ,'target',la,ln);}
+  if(!rd)console.log('revisit drone not found');
   // zoom so the drone and the casualty fill the map, slowly, and keep a ring on the drone as it flies
   const fit=async()=>f.op.evaluate(([la,ln,dl,dn,GM])=>{const m=eval(GM);if(!m)return;const b=new google.maps.LatLngBounds();b.extend(new google.maps.LatLng(la,ln));
       if(dl!=null)b.extend(new google.maps.LatLng(dl,dn));m.fitBounds(b,110);google.maps.event.addListenerOnce(m,'idle',()=>{if(m.getZoom()>18)m.setZoom(18);});},
@@ -733,19 +733,27 @@ async function featureRoles(b){
   {let m=await fMapPx(s,f.op,'op',la,ln);if(m)await s.glide(m.x+70,m.y+60,0.7);}
   await opZoom(la,ln,17);await s.rec(1.0);await fit();await s.rec(1.2);
   {const m=await fMapPx(s,f.op,'op',la,ln);const ob=await frameOff(s,'op');if(m)await s.glide(Math.min(m.x+150,ob.x+ob.width*0.7),m.y+110,0.8);}
-  let ring={stop:false,label:'Going back for a sharper image'};const ringJob=(async()=>{while(!ring.stop&&rd){const st=await state().catch(()=>null);const a=st&&(st.agents||[]).find(x=>x.id===rd.id);
-      if(a){const m=await fMapPx(s,f.op,'op',a.coordinate.latitude,a.coordinate.longitude);if(m&&!ring.stop)await urCircle(s,m.x,m.y,ring.label);}await sleep(120);}})();
+  // a ring on the drone for its first stretch only: its marker's place is read straight from the operator's map, so
+  // the ring keeps up with it
+  let ring={stop:false};const ob0=await frameOff(s,'op'),K0=ob0.width/1280;
+  const ringJob=(async()=>{const t0=Date.now();while(!ring.stop&&rd&&Date.now()-t0<6000){
+      const p=await f.op.evaluate(([id,GM])=>{const m=eval(GM),mk=$('#map_canvas').gmap('get','markers')[id];if(!m||!mk)return null;
+        const pr=m.getProjection(),b=m.getBounds();if(!pr||!b)return null;const k=Math.pow(2,m.getZoom());
+        const nw=pr.fromLatLngToPoint(new google.maps.LatLng(b.getNorthEast().lat(),b.getSouthWest().lng())),w=pr.fromLatLngToPoint(mk.getPosition());
+        const r=m.getDiv().getBoundingClientRect();return {x:r.left+(w.x-nw.x)*k,y:r.top+(w.y-nw.y)*k};},[rd.id,GM]).catch(()=>null);
+      if(p&&!ring.stop)await urCircle(s,ob0.x+p.x*K0,ob0.y+p.y*K0,'Going back for a sharper image');await sleep(30);}
+    await urUncircle(s);})();
   // half speed while the drone reaches the casualty and scans it, then real time while it carries the image home
   await simSpeed(0.5,'Slow motion \u00bd\u00d7');
   await recUntilBg(s,async()=>{const st=await state();const a=(st.agents||[]).find(x=>rd&&x.id===rd.id);const r=a&&a.route||[];const e=r[r.length-1];
     // until it is over the casualty (or the image is in)
-    return !a||Math.hypot(a.coordinate.latitude-la,a.coordinate.longitude-ln)<0.00025||(st.deepScannedIds||[]).includes(id1);},14);
-  ring.label='Bringing the image back';await s.rec(0.6);await simSpeed(1);
+    return !a||Math.hypot(a.coordinate.latitude-la,a.coordinate.longitude-ln)<0.00025||/High Res/i.test(String((st.storedImages||{})[id1]||''));},14);
+  ring.stop=true;await ringJob;await s.rec(0.6);await simSpeed(1);
   await say(s,'The drone brings the sharper image back','While the analyst works through the other scans');
   await opZoom(la,ln,17);await s.rec(0.6);await opZoom(UR_VIEW[0],UR_VIEW[1],UR_VIEW[2]);await s.rec(1.0);
   await recUntilBg(s,hasDeep,30);
   if(!await hasDeep()){s.setSpeed(2);await recUntilBg(s,hasDeep,120);s.setSpeed(1);}
-  ring.stop=true;await ringJob;await s.rec(1.0);await urUncircle(s);await s.rec(0.4);an.stop=true;await bg;await unsay(s);
+  await s.rec(1.0);an.stop=true;await bg;await unsay(s);
   // back out to the whole search before the analyst takes over
   await opZoom(UR_VIEW[0],UR_VIEW[1],UR_VIEW[2]);await s.rec(0.4);
   // the sharper image arrives: the analyst zooms in on the detector's box and triages it; the operator adds an area
@@ -753,6 +761,8 @@ async function featureRoles(b){
   bg=bgRun(async()=>{await sleep(900);await bgArea(s,f.op,ROLE_AREA4);});
   await say(s,'The sharper image arrives','The detector marks the person');
   await openCard(id1);
+  // the analyst's screen can take a moment to show the new image
+  await s.recUntil(async()=>await f.an.locator('.sv-actions .sv-act-hi').first().isVisible().catch(()=>false),12);
   s.mark('highres');await s.rec(1.0);await anZoom(s,f.an,fig,5);await s.rec(1.4);
   st=await state();const real=((st.targets||[]).find(x=>x.id===id1)||{}).real!==false;
   await fClick(s,f.an,real?'.sv-act-hi':'.sv-act-no',0.8).catch(async e=>{await s.page.screenshot({path:'/tmp/fail.png'});

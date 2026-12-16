@@ -184,6 +184,7 @@ public class ImageController extends AbstractController {
         }
 
         simulator.getTaskController().createGroundTask(simulator.getState().getTarget(id).getCoordinate(), prio);
+        LOGGER.info(String.format("%s; CLPRIO; Triaged target, rescue task created (id, priority); %s; %s", Simulator.instance.getState().getTime(), id, prio));
 
         simulator.getTargetController().deleteTarget(id);
 

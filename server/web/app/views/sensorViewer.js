@@ -356,7 +356,8 @@ App.Views.SensorViewer = Backbone.View.extend({
             var reviewed = MapTargetController.classifiedIds.indexOf(id) >= 0;
             item.decision = self.decisions[id] || null;
             if (reviewed) item.status = "reviewed";
-            else if (pending.indexOf(id) >= 0) item.status = "pending";
+            // once the sharper image is in, it can be decided, even if the server still lists the revisit as pending
+            else if (pending.indexOf(id) >= 0 && res !== "high") item.status = "pending";
             else if (MapImageController.requestedIds.indexOf(id) >= 0 && res !== "high") item.status = "requested";
             else item.status = "new";
         });

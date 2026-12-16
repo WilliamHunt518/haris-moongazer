@@ -289,6 +289,10 @@ public class TaskController extends AbstractController {
     }
 
     public void createGroundTask(Coordinate coordinate, int prio) {
+        // The crews remember places where tasks were done (and keep telling each other); a casualty that had a scan
+        // task would otherwise have its rescue removed straight away
+        for (server.model.agents.Agent a : simulator.getState().getAgents())
+            if (a instanceof server.model.agents.AgentProgrammed ap) ap.forgetCompleted(coordinate);
         GroundTask groundTask = new GroundTask(generateUID(), coordinate);
         groundTask.setPriority(prio);
         simulator.getState().add(groundTask);
