@@ -12,6 +12,12 @@ YOLOv5 ONNX exports from the ultralytics/yolov5 v7.0 release (no PyTorch needed)
 
 Scan images are large aerial views with small people in them, so by default each image is also cut into overlapping
 tiles at its native resolution (as SAHI does) and the tile results are merged with the whole-image pass.
+Low-resolution scans get exactly one box each, labelled "possible casualty" with no score: the story is that the
+drone's own detector looked at its full-resolution frame, flagged something, and sent a compressed image. So the box is
+the single best person candidate in the matching high-resolution image (same framing, file name with Low -> High),
+at any confidence. Empty scenes get a box too (on whatever looks most like a person), so the box alone does not give
+the answer away. Use --no-onboard to detect on the low-resolution files themselves instead.
+
 COCO models are trained on street-level photos, so expect misses and false alarms on top-down imagery: a model
 fine-tuned on aerial data (for example VisDrone) is the next step, and exports to ONNX the same way.
 """
@@ -97,6 +103,37 @@ def detect(sess, img, size, conf, tile):
     return nms(np.concatenate(dets))
 
 
+def high_res_pair(path):
+    """The high-resolution file showing the same scene as a low-resolution one, or None."""
+    d, f = os.path.split(path)
+    if "Low" not in f:
+        return None
+    p = os.path.join(d.replace("Low Res", "High Res"), f.replace("Low", "High"))
+    return p if p != path and os.path.exists(p) else None
+
+
+def onboard_box(sess, high_path, a, keep):
+    """One 'possible casualty' box: the best candidate in the high-res pair, at any confidence, without a score."""
+    img = Image.open(high_path).convert("RGB")
+    W, H = img.size
+    d = detect(sess, img, a.size, 0.001, a.tile)
+    if keep is not None and len(d) and np.isin(d[:, 5], list(keep)).any():
+        d = d[np.isin(d[:, 5], list(keep))]
+    if not len(d):
+        return []
+    x1, y1, x2, y2 = d[d[:, 4].argmax(), :4]
+    x1, y1, x2, y2 = max(0, x1), max(0, y1), min(W, x2), min(H, y2)
+    # A little margin, so the box frames the spot rather than outlining a shape
+    mx, my = (x2 - x1) * 0.15, (y2 - y1) * 0.15
+    x1, y1, x2, y2 = x1 - mx, y1 - my, x2 + mx, y2 + my
+    # At least about person-sized, so a tiny box on an empty scene does not stand out from a real find
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    bw, bh = max(x2 - x1, 0.045 * W), max(y2 - y1, 0.075 * H)
+    x1, y1, x2, y2 = max(0, cx - bw / 2), max(0, cy - bh / 2), min(W, cx + bw / 2), min(H, cy + bh / 2)
+    return [{"label": "possible casualty", "score": None,
+             "box": [round(x1 / W, 4), round(y1 / H, 4), round((x2 - x1) / W, 4), round((y2 - y1) / H, 4)]}]
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -108,6 +145,8 @@ def main():
     ap.add_argument("--size", type=int, default=640, help="model input size")
     ap.add_argument("--upscale", type=int, default=1920,
                     help="enlarge narrower images to this width before detecting (small objects in low-res scans); 0 = off")
+    ap.add_argument("--no-onboard", dest="onboard", action="store_false",
+                    help="detect on low-res files directly instead of one 'possible casualty' box from the high-res pair")
     ap.add_argument("--tile", type=int, default=640, help="tile size in image pixels for small objects; 0 = off")
     a = ap.parse_args()
 
@@ -121,6 +160,11 @@ def main():
                 continue
             path = os.path.join(dirpath, f)
             rel = os.path.relpath(path, root).replace(os.sep, "/")
+            pair = high_res_pair(path)
+            if a.onboard and pair:
+                result[rel] = onboard_box(sess, pair, a, keep)
+                print(f"  1* {rel}", file=sys.stderr)
+                continue
             img = Image.open(path).convert("RGB")
             W, H = img.size
             k = a.upscale / W if a.upscale and W < a.upscale else 1.0

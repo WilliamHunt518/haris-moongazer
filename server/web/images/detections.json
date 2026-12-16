@@ -116,18 +116,150 @@
    ]
   }
  ],
- "Complex/Complex - Low Res/ComplexLowNT1.png": [],
- "Complex/Complex - Low Res/ComplexLowNT2.png": [],
- "Complex/Complex - Low Res/ComplexLowNT3.png": [],
- "Complex/Complex - Low Res/ComplexLowNT4.png": [],
- "Complex/Complex - Low Res/ComplexLowNT5.png": [],
- "Complex/Complex - Low Res/ComplexLowT1.png": [],
- "Complex/Complex - Low Res/ComplexLowT2.png": [],
- "Complex/Complex - Low Res/ComplexLowT3.png": [],
- "Complex/Complex - Low Res/ComplexLowT4.png": [],
- "Complex/Complex - Low Res/ComplexLowT5.png": [],
- "Complex/Complex - Low Res/ComplexLowT6.png": [],
- "Complex/Complex - Low Res/ComplexLowT7.png": [],
+ "Complex/Complex - Low Res/ComplexLowNT1.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.7466,
+    0.158,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowNT2.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.332,
+    0.6109,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowNT3.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.7586,
+    0.9116,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowNT4.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.9746,
+    0.6209,
+    0.0254,
+    0.1129
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowNT5.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.243,
+    0.6139,
+    0.0622,
+    0.3861
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowT1.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.6201,
+    0.203,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowT2.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.7764,
+    0.7419,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowT3.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.7606,
+    0.6597,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowT4.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.7822,
+    0.7275,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowT5.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.5323,
+    0.0592,
+    0.0459,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowT6.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.2864,
+    0.5456,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Complex/Complex - Low Res/ComplexLowT7.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.5842,
+    0.5476,
+    0.045,
+    0.075
+   ]
+  }
+ ],
  "Non-Complex/Non-Complex - High Res/NonComplexHighNT1.png": [],
  "Non-Complex/Non-Complex - High Res/NonComplexHighNT2.png": [],
  "Non-Complex/Non-Complex - High Res/NonComplexHighNT3.png": [],
@@ -201,16 +333,126 @@
    ]
   }
  ],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowNT1.png": [],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowNT2.png": [],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowNT3.png": [],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowT1.png": [],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowT2.png": [],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowT3.png": [],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowT4.png": [],
- "Non-Complex/Non-Complex - Low Res/NonComplexLowT5.png": [],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowNT1.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.0,
+    0.5491,
+    0.0274,
+    0.075
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowNT2.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.2361,
+    0.0455,
+    0.045,
+    0.1222
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowNT3.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.1227,
+    0.5403,
+    0.0463,
+    0.075
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT1.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.1227,
+    0.0582,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT2.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.3167,
+    0.8171,
+    0.045,
+    0.075
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT3.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.2268,
+    0.15,
+    0.0469,
+    0.075
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT4.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.9283,
+    0.1073,
+    0.045,
+    0.0777
+   ]
+  }
+ ],
+ "Non-Complex/Non-Complex - Low Res/NonComplexLowT5.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.6298,
+    0.7484,
+    0.045,
+    0.075
+   ]
+  }
+ ],
  "Water/Water1High.png": [],
- "Water/Water1Low.png": [],
+ "Water/Water1Low.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.5745,
+    0.5532,
+    0.045,
+    0.075
+   ]
+  }
+ ],
  "Water/Water2High.png": [],
- "Water/Water2Low.png": []
+ "Water/Water2Low.png": [
+  {
+   "label": "possible casualty",
+   "score": null,
+   "box": [
+    0.1996,
+    0.4909,
+    0.045,
+    0.075
+   ]
+  }
+ ]
 }
