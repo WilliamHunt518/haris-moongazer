@@ -162,7 +162,7 @@ STUDIES = [
         "modern": {
             "heading": "The Moongazer version: rescue trucks on the roads",
             "lede": "The same use case on the same part of Southampton Common, in the current HARIS look. The rescue "
-                    "trucks can drive along any road or path on the Common, and only crawl across open grass, so the "
+                    "trucks drive along the roads and main paths shown on the map, and only crawl across open grass, so the "
                     "quickest route to a casualty is rarely a straight line. Tick Roads and water to see the paths and "
                     "the route each truck plans.",
             "play": [("the Moongazer version", "Demos/DigitalTwinRoads.json")],
