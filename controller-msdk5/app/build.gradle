@@ -1,0 +1,70 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def djiSdk = "5.21.0"   // DJI Mobile SDK v5; keep in step with the drone's firmware (see README)
+
+android {
+    namespace "org.haris.dji"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "org.haris.dji"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "0.1"
+        manifestPlaceholders["DJI_API_KEY"] = project.findProperty("HARIS_DJI_APP_KEY") ?: ""
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    buildTypes {
+        release { minifyEnabled false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+
+    packagingOptions {
+        // From DJI's sample: the SDK's native libraries must not be stripped, and libc++_shared comes twice
+        pickFirst 'lib/arm64-v8a/libc++_shared.so'
+        doNotStrip "*/*/libconstants.so"
+        doNotStrip "*/*/libdji_innertools.so"
+        doNotStrip "*/*/libdjibase.so"
+        doNotStrip "*/*/libDJICSDKCommon.so"
+        doNotStrip "*/*/libDJIFlySafeCore-CSDK.so"
+        doNotStrip "*/*/libdjifs_jni-CSDK.so"
+        doNotStrip "*/*/libDJIRegister.so"
+        doNotStrip "*/*/libdjisdk_jni.so"
+        doNotStrip "*/*/libDJIUpgradeCore.so"
+        doNotStrip "*/*/libDJIUpgradeJNI.so"
+        doNotStrip "*/*/libDJIWaypointV2Core-CSDK.so"
+        doNotStrip "*/*/libdjiwpv2-CSDK.so"
+        doNotStrip "*/*/libFlightRecordEngine.so"
+        doNotStrip "*/*/libvideo-framing.so"
+        doNotStrip "*/*/libwaes.so"
+        doNotStrip "*/*/libagora-rtsa-sdk.so"
+        doNotStrip "*/*/libc++.so"
+        doNotStrip "*/*/libc++_shared.so"
+        doNotStrip "*/*/libmrtc_28181.so"
+        doNotStrip "*/*/libmrtc_agora.so"
+        doNotStrip "*/*/libmrtc_core.so"
+        doNotStrip "*/*/libmrtc_core_jni.so"
+        doNotStrip "*/*/libmrtc_data.so"
+        doNotStrip "*/*/libmrtc_log.so"
+        doNotStrip "*/*/libmrtc_onvif.so"
+        doNotStrip "*/*/libmrtc_rtmp.so"
+        doNotStrip "*/*/libmrtc_rtsp.so"
+    }
+}
+
+dependencies {
+    implementation "com.dji:dji-sdk-v5-aircraft:$djiSdk"
+    compileOnly "com.dji:dji-sdk-v5-aircraft-provided:$djiSdk"
+    runtimeOnly "com.dji:dji-sdk-v5-networkImp:$djiSdk"
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}

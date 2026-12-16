@@ -1,6 +1,8 @@
-# For later: real drones and manual control
+# Old real-drone link and manual control
 
-HARIS Moongazer only simulates drones. HutSim, which HARIS grew from, could also fly **real DJI drones** through an Android app and let an operator take **manual control** of a drone. That code is still in the repository but isn't built, tested or maintained. This page keeps what is known about it, so the feature can be brought back later.
+> **Replaced.** Real drones now connect through the vehicle gateway: see [Real vehicles](../real-vehicles.md). The RabbitMQ link (`QueueManager`) has been removed and `POST /register` answers 410. The new DJI app is in `controller-msdk5/`. This page describes the old setup for reference.
+
+HARIS Moongazer only simulates drones. HutSim, which HARIS grew from, could also fly **real DJI drones** through an Android app and let an operator take **manual control** of a drone. The old Android app is still in `controller/` but isn't built, tested or maintained. This page keeps what is known about it, so the feature can be brought back later.
 
 **Status:** not working as is. The RabbitMQ server, the Bitbucket repositories and the University VPN that the original setup relied on are gone, and the Android app targets a 2018 DJI SDK.
 

@@ -16,7 +16,8 @@ _.provide("App.Views.SensorViewer");
  * Media item:
  *   {
  *     id:          "T3",                  // target id (one item per target; newer scans become new versions)
- *     kind:        "image" | "video",
+ *     kind:        "image" | "video" | "whep" | "hls" | "mjpeg",
+ *     source:      undefined (a target's scan) | "feed" (a camera feed, id "feed:<id>") | "snapshot" (a frame grabbed from a feed)
  *     src:         "images/....png",      // current version
  *     resolution:  "low" | "high",
  *     level:       -1 | 0..9,             // scouting blur level (-1 when not scouting)
@@ -32,6 +33,11 @@ _.provide("App.Views.SensorViewer");
  * Detection (boxes are normalised to the image, so they do not depend on the resolution that was scanned):
  *   { label: "person", score: 0.91, box: [x, y, w, h] }   // x, y = top-left corner, all in 0..1
  *   simulated: true marks an illustrative box (shown with a note saying so), e.g. one carried over from another image
+ *
+ * Camera feeds: the scenario key "cameraFeeds" (or POST /feeds) lists video files and live streams; each becomes an item
+ * listed above the scans. A video can carry a detection TRACK ({fps, frames: [{t, detections}]}) whose boxes follow the
+ * video's clock. "Take snapshot" turns the shown frame into a scan to review; snapshots stay in this browser and
+ * decisions on them are logged through POST /feeds/log. See docs/video-feeds.md.
  *
  * Built-in detection source: images/detections.json, if present, maps an image path (relative to images/) to a
  * list of detections, e.g. { "Water/Water1High.png": [{ "label": "person", "score": 0.88, "box": [.41,.52,.06,.11] }] }.
@@ -83,16 +89,135 @@ App.SensorViewer.addRenderer("image", {
 
 App.SensorViewer.addRenderer("video", {
     mount: function (world, item, done) {
-        var video = document.createElement("video");
-        video.className = "sv-media";
-        video.muted = true; video.autoplay = true; video.loop = true; video.playsInline = true; video.controls = false;
+        var video = App.SensorViewer.makeVideo();
+        video.loop = item.loop !== false;
         video.addEventListener("loadedmetadata", function () { done(video.videoWidth, video.videoHeight); });
         video.addEventListener("error", function () { done(0, 0); });
         video.src = item.src;
         world.appendChild(video);
-        return {el: video};
+        return {el: video, media: video};
     }
 });
+
+// Live streams. The server only stores the URL; video goes straight from the relay (e.g. MediaMTX) to the browser.
+
+/** WebRTC through WHEP (MediaMTX: http://host:8889/<path>/whep). Under a second of delay. Reconnects if the link drops. */
+App.SensorViewer.addRenderer("whep", {
+    mount: function (world, item, done) {
+        var video = App.SensorViewer.makeVideo();
+        world.appendChild(video);
+        var handle = {el: video, media: video, live: true, pc: null, closed: false, reported: false};
+        var report = function (w, h) { if (!handle.reported) { handle.reported = true; done(w, h); } };
+        video.addEventListener("loadedmetadata", function () { report(video.videoWidth, video.videoHeight); });
+        var connect = function () {
+            if (handle.closed) return;
+            var pc = handle.pc = new RTCPeerConnection();
+            pc.addTransceiver("video", {direction: "recvonly"});
+            pc.addTransceiver("audio", {direction: "recvonly"});
+            pc.ontrack = function (e) { if (e.streams && e.streams[0] && video.srcObject !== e.streams[0]) video.srcObject = e.streams[0]; };
+            var retry = function () {
+                if (handle.closed || handle.pc !== pc) return;
+                try { pc.close(); } catch (e) { /* already closed */ }
+                setTimeout(connect, 2000);
+            };
+            pc.onconnectionstatechange = function () {
+                if (pc.connectionState === "failed" || pc.connectionState === "disconnected") retry();
+            };
+            pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); })
+                .then(function () { return App.SensorViewer.iceGathered(pc, 1500); })
+                .then(function () {
+                    return fetch(item.src, {method: "POST", headers: {"Content-Type": "application/sdp"}, body: pc.localDescription.sdp});
+                })
+                .then(function (r) { if (!r.ok) throw new Error("WHEP " + r.status); return r.text(); })
+                .then(function (sdp) { return pc.setRemoteDescription({type: "answer", sdp: sdp}); })
+                .catch(function () { if (!handle.reported) report(0, 0); retry(); });
+        };
+        connect();
+        return handle;
+    },
+    unmount: function (handle) {
+        handle.closed = true;
+        if (handle.pc) try { handle.pc.close(); } catch (e) { /* already closed */ }
+    }
+});
+
+/** HLS (MediaMTX: http://host:8888/<path>/index.m3u8). Plays where the browser supports HLS natively, or with hls.js if loaded. */
+App.SensorViewer.addRenderer("hls", {
+    mount: function (world, item, done) {
+        var video = App.SensorViewer.makeVideo();
+        world.appendChild(video);
+        var handle = {el: video, media: video, live: true};
+        video.addEventListener("loadedmetadata", function () { done(video.videoWidth, video.videoHeight); });
+        video.addEventListener("error", function () { done(0, 0); });
+        if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = item.src;
+        else if (window.Hls && window.Hls.isSupported()) {
+            handle.hls = new window.Hls({lowLatencyMode: true});
+            handle.hls.loadSource(item.src);
+            handle.hls.attachMedia(video);
+        } else setTimeout(function () { done(0, 0); }, 0);
+        return handle;
+    },
+    unmount: function (handle) { if (handle.hls) handle.hls.destroy(); }
+});
+
+/** MJPEG over HTTP, e.g. ROS web_video_server (http://host:8080/stream?topic=/camera/image_raw). */
+App.SensorViewer.addRenderer("mjpeg", {
+    mount: function (world, item, done) {
+        var img = document.createElement("img");
+        img.className = "sv-media";
+        img.alt = "";
+        var reported = false;
+        img.onload = function () { if (!reported) { reported = true; done(img.naturalWidth, img.naturalHeight); } };
+        img.onerror = function () { if (!reported) { reported = true; done(0, 0); } };
+        img.src = item.src;
+        world.appendChild(img);
+        return {el: img, media: img, live: true};
+    },
+    unmount: function (handle) { handle.el.src = ""; }   // closes the multipart connection
+});
+
+App.SensorViewer.makeVideo = function () {
+    var video = document.createElement("video");
+    video.className = "sv-media";
+    video.muted = true; video.autoplay = true; video.playsInline = true; video.controls = false;
+    return video;
+};
+
+/** Resolves once ICE gathering is complete, or after ms, whichever comes first (WHEP sends one offer with candidates). */
+App.SensorViewer.iceGathered = function (pc, ms) {
+    return new Promise(function (resolve) {
+        if (pc.iceGatheringState === "complete") return resolve();
+        var t = setTimeout(resolve, ms);
+        pc.addEventListener("icegatheringstatechange", function () {
+            if (pc.iceGatheringState === "complete") { clearTimeout(t); resolve(); }
+        });
+    });
+};
+
+/** Detections for video time t from a track {fps, frames: [{t, detections}]}: the latest frame at or before t, if recent. */
+App.SensorViewer.trackAt = function (track, t) {
+    var f = track.frames, lo = 0, hi = f.length - 1, best = -1;
+    while (lo <= hi) {
+        var mid = (lo + hi) >> 1;
+        if (f[mid].t <= t + 1e-3) { best = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    if (best < 0) return {index: -1, detections: []};
+    var hold = 1.5 / (track.fps || 5);
+    return t - f[best].t <= hold ? {index: best, detections: f[best].detections || []} : {index: -1, detections: []};
+};
+
+/** Camera feeds from the server (state.cameraFeeds) as media items. "${host}" in a URL becomes this page's host name. */
+App.SensorViewer.feedItem = function (f, old) {
+    var host = window.location.hostname || "localhost";
+    var sub = function (u) { return u ? String(u).split("${host}").join(host) : u; };
+    var kind = {file: "video", whep: "whep", hls: "hls", mjpeg: "mjpeg"}[f.kind] || "video";
+    var item = old || {versions: [], meta: {}, detections: null, level: -1, status: "live"};
+    return _.extend(item, {
+        id: "feed:" + f.id, feedId: f.id, source: "feed", kind: kind, src: sub(f.src), label: f.label || f.id,
+        agent: f.agent || null, simulated: !!f.simulated, trackUrl: sub(f.detections) || null,
+        live: kind !== "video", loop: f.loop, resolution: "video"
+    });
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Built-in detection source: images/detections.json (fetched once; absent file = no detections)
@@ -118,8 +243,17 @@ App.SensorViewer.addInfoPanel({
     id: "details", title: "Details",
     render: function (item, el, viewer) {
         var rows = [];
-        rows.push(["Target", item.id]);
-        rows.push(["Resolution", item.level >= 0
+        if (item.source === "feed") {
+            rows.push(["Camera", item.label]);
+            if (item.agent) rows.push(["Drone", item.agent]);
+            rows.push(["Feed", item.live ? {whep: "Live (WebRTC)", hls: "Live (HLS)", mjpeg: "Live (MJPEG)"}[item.kind] : "Recorded video"]);
+            if (viewer.naturalW) rows.push(["Video size", viewer.naturalW + " × " + viewer.naturalH + " px"]);
+            if (item.position) rows.push(["Drone position", item.position.lat.toFixed(5) + ", " + item.position.lng.toFixed(5)]);
+            el.innerHTML = App.SensorViewer.dl(rows);
+            return;
+        }
+        rows.push([item.source === "snapshot" ? "Snapshot" : "Target", item.id]);
+        if (item.source !== "snapshot") rows.push(["Resolution", item.level >= 0
             ? (item.level === 0 ? "Full (scouting)" : "Level " + item.level + " of 9, sharpens as a drone closes in")
             : (item.resolution === "high" ? "High (uncompressed)" : "Low (compressed)")]);
         if (viewer.naturalW) rows.push(["Image size", viewer.naturalW + " × " + viewer.naturalH + " px"]);
@@ -127,9 +261,7 @@ App.SensorViewer.addInfoPanel({
         if (item.position) rows.push(["Location", item.position.lat.toFixed(5) + ", " + item.position.lng.toFixed(5)]);
         rows.push(["Status", App.SensorViewer.statusText(item)]);
         _.each(item.meta || {}, function (v, k) { rows.push([k, v]); });
-        el.innerHTML = "<dl class='sv-dl'>" + rows.map(function (r) {
-            return "<dt>" + _.escape(r[0]) + "</dt><dd>" + _.escape(String(r[1])) + "</dd>";
-        }).join("") + "</dl>";
+        el.innerHTML = App.SensorViewer.dl(rows);
     }
 });
 
@@ -157,7 +289,10 @@ App.SensorViewer.addInfoPanel({
         el.innerHTML = "<ul class='sv-det-list'>" + viewer.detections.map(function (d, i) {
             return "<li><i style='background:" + App.SensorViewer.colourFor(d.label) + "'></i>" + _.escape(d.label) +
                 (d.score != null ? "<span>" + Math.round(d.score * 100) + "%</span>" : "") + "</li>";
-        }).join("") + "</ul><div class='sv-note'>" + (_.some(viewer.detections, function (d) { return d.simulated; })
+        }).join("") + "</ul><div class='sv-note'>" + ((item.source === "feed" || item.source === "snapshot") && item.simulated
+            ? "Illustrative only. This feed is a simulated camera pass over a staged scan, and the boxes are a detector's " +
+              "results on that scan, moved with the camera."
+            : _.some(viewer.detections, function (d) { return d.simulated; })
             ? "Illustrative only. The scans are staged images, and this box is simulated: it was found on the full-resolution " +
               "image and drawn on this compressed one, as a drone's onboard detector might flag something."
             : "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
@@ -166,6 +301,12 @@ App.SensorViewer.addInfoPanel({
 
 // ---------------------------------------------------------------------------------------------------------------
 // Helpers
+
+App.SensorViewer.dl = function (rows) {
+    return "<dl class='sv-dl'>" + rows.map(function (r) {
+        return "<dt>" + _.escape(r[0]) + "</dt><dd>" + _.escape(String(r[1])) + "</dd>";
+    }).join("") + "</dl>";
+};
 
 App.SensorViewer.fmtTime = function (s) {
     s = Math.max(0, Math.floor(s || 0));
@@ -200,6 +341,8 @@ App.Views.SensorViewer = Backbone.View.extend({
         this.items = {};                           // id -> media item
         this.order = [];                           // ids, oldest first
         this.decisions = {};                       // id -> decision label made in this viewer
+        this.feedIds = [];                         // camera feed item ids ("feed:<id>"), in the server's order
+        this.snapshotCount = 0;
         this.currentImageName = "";
         this.currentImageRef = "";
         this.shownSrc = "";
@@ -210,7 +353,7 @@ App.Views.SensorViewer = Backbone.View.extend({
 
         var self = this;
         var refresh = _.debounce(function () { self.update(); }, 50);
-        this.state.on("change:storedImages change:pendingIds change:deepScannedIds change:deepAllowed change:uiOptions", refresh);
+        this.state.on("change:storedImages change:pendingIds change:deepScannedIds change:deepAllowed change:uiOptions change:cameraFeeds", refresh);
         this.state.targets.on("remove reset", refresh);
         this.state.targets.on("change:resolutionLevel", function (target) {
             var item = self.items[target.getId()];
@@ -315,7 +458,8 @@ App.Views.SensorViewer = Backbone.View.extend({
             else if (k === "-") self.zoomBy(0.8);
             else if (k === "f" || k === "F") self.fit();
             else if (k === "1") self.setZoom(1);
-            else if ((k === "b" || k === "B") && self.detections && self.detections.length) { self.showBoxes = !self.showBoxes; self.drawOverlay(); }
+            else if ((k === "s" || k === "S") && self.items[self.currentImageName] && self.items[self.currentImageName].source === "feed") self.snapshot();
+            else if ((k === "b" || k === "B") && ((self.detections && self.detections.length) || self.track)) { self.showBoxes = !self.showBoxes; self.drawOverlay(); }
             else return;
             e.preventDefault();
         });
@@ -360,9 +504,10 @@ App.Views.SensorViewer = Backbone.View.extend({
             else if (MapImageController.requestedIds.indexOf(id) >= 0 && res !== "high") item.status = "requested";
             else item.status = "new";
         });
-        // Targets that left the sim drop their scans, except ones reviewed here (classifying removes the target)
+        // Targets that left the sim drop their scans, except ones reviewed here (classifying removes the target).
+        // Snapshots taken from camera feeds live only in this browser and are always kept.
         this.order = this.order.filter(function (id) {
-            if (seen[id]) return true;
+            if (seen[id] || self.items[id].source === "snapshot") return true;
             if (self.decisions[id] || MapTargetController.classifiedIds.indexOf(id) >= 0) {
                 self.items[id].status = "reviewed";
                 self.items[id].decision = self.decisions[id] || null;
@@ -371,6 +516,13 @@ App.Views.SensorViewer = Backbone.View.extend({
             delete self.items[id];
             return false;
         });
+        this.order.forEach(function (id) {
+            var it = self.items[id];
+            if (it.source !== "snapshot") return;
+            it.decision = self.decisions[id] || null;
+            it.status = it.decision ? "reviewed" : "new";
+        });
+        this.updateFeeds();
         this.initialised = true;
 
         // Pending revisits whose image the server has dropped still get a card, so the operator sees them coming
@@ -383,9 +535,24 @@ App.Views.SensorViewer = Backbone.View.extend({
         if (!this.currentImageName && this.isVisible()) this.autoSelect();
         this.renderGallery();
     },
+    /** Camera feeds (state.cameraFeeds) become items "feed:<id>", listed above the scans; drone positions follow the sim. */
+    updateFeeds: function () {
+        var self = this, feeds = this.state.get("cameraFeeds") || [], ids = [];
+        feeds.forEach(function (f) {
+            var id = "feed:" + f.id, old = self.items[id];
+            var item = self.items[id] = App.SensorViewer.feedItem(f, old);
+            if (old && old.src !== item.src && id === self.currentImageName) self.currentImageRef = "";   // remount below
+            var a = item.agent && self.state.agents && self.state.agents.get(item.agent);
+            var p = a && a.getPosition && a.getPosition();
+            item.position = p ? {lat: p.lat(), lng: p.lng()} : null;
+            ids.push(id);
+        });
+        this.feedIds.forEach(function (id) { if (ids.indexOf(id) < 0) delete self.items[id]; });
+        this.feedIds = ids;
+    },
     checkAndUpdateDeepButton: function () { this.renderActions(); },
     reset: function () {
-        this.items = {}; this.order = []; this.decisions = {}; this.initialised = false;
+        this.items = {}; this.order = []; this.decisions = {}; this.feedIds = []; this.snapshotCount = 0; this.initialised = false;
         this.select(null);
         this.update();
     },
@@ -447,8 +614,12 @@ App.Views.SensorViewer = Backbone.View.extend({
     // ----- Media -----
     mountMedia: function (item, src) {
         var self = this;
-        if (this.handle && this.handle.el) $(this.handle.el).remove();
+        if (this.handle) {
+            if (this.handle.renderer && this.handle.renderer.unmount) this.handle.renderer.unmount(this.handle);
+            if (this.handle.el) $(this.handle.el).remove();
+        }
         this.handle = null;
+        this.stopTrack();
         this.naturalW = this.naturalH = 0;
         this.detections = null;
         this.shownSrc = src || "";
@@ -463,7 +634,13 @@ App.Views.SensorViewer = Backbone.View.extend({
         var handle = renderer.mount(this.world, shown, function (w, h) {
             if (token !== self.mountToken) return;
             self.$(".sv-loading").prop("hidden", true);
-            if (!w) { self.renderEmpty(item, "This scan could not be loaded."); return; }
+            if (!w) {
+                self.renderEmpty(item, item.source === "feed"
+                    ? (item.live ? "This camera feed is not reachable. Check that the stream relay is running; it keeps trying." :
+                        "This video could not be loaded.")
+                    : "This scan could not be loaded.");
+                return;
+            }
             self.naturalW = w; self.naturalH = h;
             self.world.style.width = w + "px"; self.world.style.height = h + "px";
             // The overlay is drawn at up to 4x the image's pixels, so labels stay sharp on small low-res scans
@@ -473,10 +650,37 @@ App.Views.SensorViewer = Backbone.View.extend({
             self.fit();
             self.renderInfo();
             self.loadDetections(shown, token);
+            if (item.trackUrl && handle.media && handle.media.tagName === "VIDEO") self.startTrack(item, token);
         });
         handle.renderer = renderer;
         this.handle = handle;
         this.world.insertBefore(handle.el, this.overlay);
+    },
+    /** Time-synced boxes for a video: a track file {fps, frames: [{t, detections}]} follows the video's clock. */
+    startTrack: function (item, token) {
+        var self = this;
+        $.ajax({url: item.trackUrl, dataType: "json", cache: true}).then(function (track) {
+            if (token !== self.mountToken || !track || !_.isArray(track.frames)) return;
+            self.track = track;
+            var last = null, lastCount = -1;
+            var tick = function () {
+                if (token !== self.mountToken || !self.handle) return;
+                var r = App.SensorViewer.trackAt(track, self.handle.media.currentTime || 0);
+                if (r.index !== last) {
+                    last = r.index;
+                    self.detections = r.detections.filter(function (d) { return d && d.box && d.box.length === 4; });
+                    self.drawOverlay();
+                    if (self.detections.length !== lastCount) { lastCount = self.detections.length; self.renderInfo(); }
+                }
+                self.trackRaf = requestAnimationFrame(tick);
+            };
+            tick();
+        });
+    },
+    stopTrack: function () {
+        if (this.trackRaf) cancelAnimationFrame(this.trackRaf);
+        this.trackRaf = null;
+        this.track = null;
     },
     loadDetections: function (item, token) {
         var self = this;
@@ -496,8 +700,12 @@ App.Views.SensorViewer = Backbone.View.extend({
         var c = this.overlay, ctx = c.getContext("2d");
         ctx.clearRect(0, 0, c.width, c.height);
         var dets = this.detections || [];
-        this.$(".sv-boxes").prop("hidden", !dets.length).toggleClass("is-on", this.showBoxes);
-        this.$(".sv-sim-note").prop("hidden", !this.showBoxes || !_.some(dets, function (d) { return d.simulated; }));
+        var item = this.items[this.currentImageName];
+        this.$(".sv-boxes").prop("hidden", !dets.length && !this.track).toggleClass("is-on", this.showBoxes);
+        var simFeed = item && item.simulated && (item.source === "feed" || item.source === "snapshot");
+        this.$(".sv-sim-note").text(simFeed ? "Illustrative: simulated camera feed over a staged scan" :
+            "Illustrative: simulated detection on a staged scan")
+            .prop("hidden", !simFeed && (!this.showBoxes || !_.some(dets, function (d) { return d.simulated; })));
         if (!this.showBoxes || !dets.length) return;
         // Line and label sizes are fixed on screen, whatever the zoom; labels are kept inside the image
         var W = c.width, H = c.height, px = W / (this.naturalW || W) / (this.zoom.s || 1);
@@ -558,7 +766,13 @@ App.Views.SensorViewer = Backbone.View.extend({
     // ----- Rendering -----
     chipsFor: function (item) {
         var c = [];
-        if (item.level >= 0) c.push(["res", item.level === 0 ? "Full res" : "Level " + item.level]);
+        if (item.source === "feed") {
+            c.push(item.live ? ["live", "Live"] : ["rec", "Recorded"]);
+            if (item.simulated) c.push(["low", "Simulated"]);
+            return c.map(function (x) { return "<span class='sv-chip sv-chip-" + x[0] + "'>" + _.escape(x[1]) + "</span>"; }).join("");
+        }
+        if (item.source === "snapshot") c.push(["rec", "Snapshot"]);
+        else if (item.level >= 0) c.push(["res", item.level === 0 ? "Full res" : "Level " + item.level]);
         else c.push([item.resolution === "high" ? "high" : "low", item.resolution === "high" ? "High res" : "Low res"]);
         if (item.status === "reviewed") c.push(["done", item.decision || "Reviewed"]);
         else if (item.status === "pending" || item.status === "requested") c.push(["wait", "Revisit " + (item.status === "pending" ? "scheduled" : "requested")]);
@@ -567,10 +781,11 @@ App.Views.SensorViewer = Backbone.View.extend({
     },
     renderHeader: function () {
         var item = this.items[this.currentImageName];
-        this.$(".sv-id").text(item ? "Scan · " + item.id : "No scan selected");
+        this.$(".sv-id").text(!item ? "No scan selected" : item.source === "feed" ? "Camera · " + item.label :
+            item.source === "snapshot" ? "Snapshot · " + item.id : "Scan · " + item.id);
         this.$(".sv-chips").html(item ? this.chipsFor(item) : "");
         var q = this.queue(), i = q.indexOf(this.currentImageName);
-        this.$(".sv-pos").text(q.length ? (i >= 0 ? (i + 1) + " of " + q.length : q.length + " scans") : "");
+        this.$(".sv-pos").text(q.length ? (i >= 0 ? (i + 1) + " of " + q.length : q.length + (q.length === 1 ? " scan" : " scans")) : "");
         this.$(".sv-prev, .sv-next").prop("disabled", q.length < 2);
     },
     renderEmpty: function (item, msg) {
@@ -601,6 +816,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         var opt = function (n) { return MapController.isToggleableUIOption(n); };
         if (!item) { bar.hide(); return; }
         bar.show();
+        if (item.source === "feed") return this.renderFeedActions(bar, item);
         var reviewed = item.status === "reviewed";
         var waiting = item.status === "pending" || item.status === "requested";
         var add = function (label, cls, fn, opts) {
@@ -624,6 +840,11 @@ App.Views.SensorViewer = Backbone.View.extend({
         }
         // Right-aligned, under the scan's title
         bar.append("<span class='sv-act-spacer'></span>");
+        if (item.source === "snapshot") {
+            add("Casualty present", "sv-act-yes", function () { self.decide("Casualty"); });
+            add("No casualty", "sv-act-no", function () { self.decide("No casualty"); });
+            return;
+        }
         // The revisit is offered whenever the scenario allows it, with either set of decision buttons
         if (this.state.getDeepAllowed() && (opt("scanButtons") || opt("triageButtons"))) {
             var high = item.resolution === "high";
@@ -643,11 +864,71 @@ App.Views.SensorViewer = Backbone.View.extend({
     decide: function (label, post) {
         var id = this.currentImageName;
         if (!id) return;
-        post();
+        var item = this.items[id];
+        if (item && item.source === "snapshot")
+            this.logFeed({event: "decision", feed: item.feedId, snapshot: id, decision: label, videoTime: item.videoTime});
+        else post();
         this.decisions[id] = label;
         this.update();
         var next = _.find(this.groups().todo, function (x) { return x !== id; });
         if (next) this.select(next);
+    },
+    renderFeedActions: function (bar, item) {
+        var self = this, media = this.handle && this.handle.media;
+        bar.append("<span class='sv-act-spacer'></span>");
+        if (!item.live && media && media.tagName === "VIDEO") {
+            var pp = $("<button type='button' class='sv-act sv-act-play'></button>").text(media.paused ? "▶ Play" : "❚❚ Pause");
+            pp.on("click", function () { if (media.paused) media.play(); else media.pause(); });
+            media.onplay = media.onpause = function () { pp.text(media.paused ? "▶ Play" : "❚❚ Pause"); };
+            bar.append(pp);
+        }
+        var snap = $("<button type='button' class='sv-act sv-act-deep'>Take snapshot</button>")
+            .attr("title", "Saves this frame as a scan to review (S)");
+        snap.on("click", function () { self.snapshot(); });
+        bar.append(snap);
+        if (this.snapMsg) bar.append($("<div class='sv-act-done sv-snap-msg'></div>").text(this.snapMsg));
+    },
+    /** Grabs the shown frame of the open feed as a new scan to review, with the boxes showing at that moment. */
+    snapshot: function () {
+        var self = this, item = this.items[this.currentImageName], h = this.handle;
+        if (!item || item.source !== "feed" || !h || !h.media || !this.naturalW) return;
+        var c = document.createElement("canvas");
+        c.width = this.naturalW; c.height = this.naturalH;
+        var url;
+        try {
+            c.getContext("2d").drawImage(h.media, 0, 0, c.width, c.height);
+            url = c.toDataURL("image/jpeg", 0.9);
+        } catch (e) {
+            this.flashSnap("This feed comes from another server that does not allow frame capture.");
+            return;
+        }
+        var id = "S" + (++this.snapshotCount);
+        var now = this.state.getTime ? this.state.getTime() : null;
+        var vt = h.media.currentTime != null && !item.live ? Math.round(h.media.currentTime * 10) / 10 : null;
+        var meta = {"Camera": item.label};
+        if (item.agent) meta["Drone"] = item.agent;
+        if (vt != null) meta["Video time"] = vt.toFixed(1) + " s";
+        this.items[id] = {
+            id: id, kind: "image", source: "snapshot", feedId: item.feedId, simulated: item.simulated, src: url,
+            versions: [{src: url, resolution: "video", receivedAt: now}], resolution: "video", level: -1, receivedAt: now,
+            position: item.position, status: "new", decision: null, videoTime: vt, meta: meta,
+            detections: (this.detections || []).map(function (d) { return _.extend({}, d, item.simulated ? {simulated: true} : {}); })
+        };
+        this.order.push(id);
+        this.logFeed({event: "snapshot", feed: item.feedId, snapshot: id, videoTime: vt});
+        this.flashSnap("Saved as " + id + " in To review.");
+        this.renderHeader();
+        this.renderGallery();
+    },
+    flashSnap: function (msg) {
+        var self = this;
+        this.snapMsg = msg;
+        this.renderActions();
+        clearTimeout(this.snapTimer);
+        this.snapTimer = setTimeout(function () { self.snapMsg = null; self.renderActions(); }, 3000);
+    },
+    logFeed: function (body) {
+        $.ajax({url: "/feeds/log", type: "POST", contentType: "application/json", data: JSON.stringify(body)});
     },
     /** Sizes the list of scans so it and the open scan's details fit the side panel without the page scrolling. */
     layoutSide: function () {
@@ -688,7 +969,15 @@ App.Views.SensorViewer = Backbone.View.extend({
                         _.escape(id) + "</b><small>High-res image on the way</small></span></div>";
                 }).join("") + "</div>";
         };
-        var html = section("To review", g.todo) + section("Awaiting high-res", g.waiting, this.pendingOnly) + section("Reviewed", g.done);
+        var feeds = this.feedIds.length ? "<div class='sv-g-sec sv-g-feeds'><h4>Camera feeds <span>" + this.feedIds.length + "</span></h4>" +
+            this.feedIds.map(function (id) {
+                var it = self.items[id];
+                return "<button type='button' class='sv-g-item sv-g-feed" + (it.live ? " sv-g-live" : "") + (id === self.currentImageName ? " is-active" : "") +
+                    "' data-id='" + _.escape(id) + "'><span class='sv-g-thumb sv-g-cam'><i>" + (it.live ? "● LIVE" : "▶ VIDEO") + "</i></span>" +
+                    "<span class='sv-g-text'><b>" + _.escape(it.label) + "</b><span class='sv-g-chips'>" + self.chipsFor(it) + "</span>" +
+                    (it.agent ? "<small>" + _.escape(it.agent) + "</small>" : "") + "</span></button>";
+            }).join("") + "</div>" : "";
+        var html = feeds + section("To review", g.todo) + section("Awaiting high-res", g.waiting, this.pendingOnly) + section("Reviewed", g.done);
         var list = el.find(".sv-g-list"), top = list.length ? list.scrollTop() : 0;
         el.html("<div class='sv-g-head'><b>Scans</b><span>" + this.order.length + " total</span></div>" +
             "<div class='sv-g-list'>" +

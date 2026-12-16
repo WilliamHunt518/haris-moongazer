@@ -39,9 +39,10 @@ public class AgentController extends AbstractController {
         return simulator.getState().getAgents().stream().anyMatch(a -> a.getId().equals(idToCheck));
     }
 
-    public synchronized Agent addRealAgent(double lat, double lng, double heading) {
-        Agent agent = new AgentReal(generateUID(), new Coordinate(lat, lng), simulator.getQueueManager().createMessagePublisher());
-        agent.setHeading(heading);
+    /** Adds a vehicle that joined through the vehicle gateway (server.vehicles.VehicleGateway). */
+    public synchronized AgentReal addRealAgent(double lat, double lng, String platform, String model,
+                                               double arrivalRadius, double maxSpeed) {
+        AgentReal agent = new AgentReal(generateUID(), new Coordinate(lat, lng), platform, model, arrivalRadius, maxSpeed);
         simulator.getState().add(agent);
         return agent;
     }
@@ -99,13 +100,18 @@ public class AgentController extends AbstractController {
     }
 
     public synchronized boolean deleteAgent(String id) {
+        return deleteAgent(id, false);
+    }
+
+    /** @param allowReal true only for the vehicle gateway, when a real vehicle leaves; the operator can't delete one */
+    public synchronized boolean deleteAgent(String id, boolean allowReal) {
         Agent agent = simulator.getState().getAgent(id);
         if(agent == null) {
             LOGGER.warning("Attempted to remove missing agent " + id);
             return false;
         }
         //Only simulated agents can be removed
-        if(!agent.isSimulated()) {
+        if(!agent.isSimulated() && !allowReal) {
             LOGGER.warning("Attempted to remove real agent " + id);
             return false;
         }

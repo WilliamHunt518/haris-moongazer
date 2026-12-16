@@ -43,6 +43,7 @@ public class State {
     private Map<String, Object> episode;            // Live episode status for the degradation study (EpisodeController); null when off
     private boolean complexFlocking;                // Scenario "complexFlocking": tighter spacing and more heading noise in study flocking
     private double motionScale = 1;                 // Scenario "motionScale": multiplies agent movement and turning per tick
+    private List<Map<String, Object>> cameraFeeds = new ArrayList<>(); // Camera/video feeds shown in the sensor viewer (FeedController)
     private Map<String, Object> lastScoutResult;    // Final score of the last scouting run, kept across the end-of-run reset     // Scenario "regionCoverage": regions are split between agents and complete when swept
     private Boolean flockingEnabled;
     private double time;
@@ -182,6 +183,7 @@ public class State {
         taskGroupSize = null;
         regionCoverage = false;
         scouting = null;
+        cameraFeeds = new ArrayList<>();
         episode = null;
         complexFlocking = false;
         motionScale = 1;
@@ -478,6 +480,14 @@ public class State {
 
     public synchronized void removeMarker(String marker) {
         markers.remove(marker);
+    }
+
+    public synchronized List<Map<String, Object>> getCameraFeeds() {
+        return cameraFeeds;
+    }
+
+    public synchronized void setCameraFeeds(List<Map<String, Object>> cameraFeeds) {
+        this.cameraFeeds = cameraFeeds;
     }
 
     public void setScouting(Map<String, Object> scouting) {

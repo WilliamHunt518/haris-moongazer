@@ -1,0 +1,32 @@
+# MediaMTX settings for HARIS camera feeds (docs/video-feeds.md).
+# Drones, phones or simulators publish to a path (e.g. rtsp://<this-pc>:8554/cam1 or rtmp://<this-pc>/cam1);
+# the HARIS sensor viewer plays it with WebRTC from http://<this-pc>:8889/cam1/whep.
+# Anything not set here keeps MediaMTX's default. Full reference: the mediamtx.yml that ships with MediaMTX.
+
+logLevel: info
+
+rtsp: yes
+rtspAddress: :8554
+rtmp: yes
+rtmpAddress: :1935
+hls: yes
+hlsAddress: :8888
+webrtc: yes
+webrtcAddress: :8889
+# The HARIS page is served from another port, so the browser needs CORS on the WHEP endpoint
+webrtcAllowOrigin: '*'
+hlsAllowOrigin: '*'
+# UDP port for the WebRTC media itself; open it in the firewall when viewing from another machine
+webrtcLocalUDPAddress: :8189
+# Add this machine's LAN or public address if browsers on other machines cannot connect, e.g. [192.168.1.20]
+webrtcAdditionalHosts: []
+
+# Recording, API and metrics are off; turn them on in your own copy if you need them
+api: no
+metrics: no
+playback: no
+moq: no
+
+paths:
+  # Any path name can be published to (cam1, cam2, uav-1, ...)
+  all_others:

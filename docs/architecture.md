@@ -44,7 +44,7 @@ flowchart LR
 
 ## Server
 
-The server is plain Java 21 with two dependencies (Gson and, for the legacy real-drone link, the RabbitMQ client). The HTTP server is the embedded [JLHTTP](https://www.freeutils.net/source/jlhttp/) in `tool/HttpServer.java`, so nothing else needs installing.
+The server is plain Java 21 with one dependency (Gson). The HTTP server is the embedded [JLHTTP](https://www.freeutils.net/source/jlhttp/) in `tool/HttpServer.java`, so nothing else needs installing.
 
 | Package | Contents |
 |---|---|
@@ -111,7 +111,7 @@ All agents extend `server.model.agents.Agent`.
 | `AgentHub`, `AgentHubProgrammed` | The base station. The programmed hub relays tasks and information to programmed agents. |
 | `AgentCommunicating` | A virtual agent that also exchanges messages like a programmed one, so manual and programmed agents can work together. |
 | `AgentGhost` | Where the hub believes an agent to be, under communication limits. This is what the operator sees. |
-| `AgentReal` | A real drone connected through the legacy Android controller. Not used in Moongazer; see [real drones and manual control](legacy/real-drones.md). |
+| `AgentReal` | A real drone connected through the vehicle gateway (`server/vehicles/VehicleGateway.java`, `SafetyPolicy.java`). It doesn't move itself: its position comes from the drone's telemetry, and the gateway turns its route into missions within the scenario's limits. See [Real vehicles](real-vehicles.md). |
 
 ## The drone programmer
 
@@ -196,7 +196,8 @@ In the Modern look, View Scans opens the sensor viewer (`app/views/sensorViewer.
 
 - **Layout.** The side panel lists scans in three groups (to review, awaiting a high-resolution revisit, reviewed), each with a thumbnail. The centre shows the open scan with zoom (wheel, buttons, double-click), drag to pan, Fit and 1:1, a details column and the decision buttons. Arrow keys step through scans; `F` fits, `1` shows actual pixels, `B` toggles detection boxes. After a decision or a revisit request, the next scan to review opens.
 - **Decisions.** The buttons call the same `MapImageController` methods and REST calls as the original panel, and follow the same scenario switches: No Casualty always, Casualty Present with `scanButtons`, triage buttons with `triageButtons`, and the revisit request with `scanButtons` plus `"deepAllowed": true`. A scan whose revisit is under way can be viewed but not classified until the sharper image arrives. When it does, the older version stays available under Versions.
-- **Media items.** Every scan is a media item (`id`, `kind`, `src`, `resolution`, `level`, `receivedAt`, `position`, `versions`, `status`, `decision`, `detections`, `meta`). Media is drawn by a renderer chosen by `kind`; `image` and `video` ship. Renderers draw into a layer that the viewer zooms and pans, so overlays stay aligned. New kinds (a thermal frame, a live feed) are added with `App.SensorViewer.addRenderer(kind, {mount, update})`.
+- **Media items.** Every scan is a media item (`id`, `kind`, `src`, `resolution`, `level`, `receivedAt`, `position`, `versions`, `status`, `decision`, `detections`, `meta`). Media is drawn by a renderer chosen by `kind`: `image`, `video` (a file), and the live kinds `whep` (WebRTC), `hls` and `mjpeg`. Renderers draw into a layer that the viewer zooms and pans, so overlays stay aligned. New kinds (a thermal frame, say) are added with `App.SensorViewer.addRenderer(kind, {mount, update, unmount})`.
+- **Camera feeds.** Feeds from the scenario's `cameraFeeds` or `POST /feeds` (server: `FeedController`, `FeedHandler`) become items `feed:<id>` listed above the scans. A video can have a detection track whose boxes follow its clock. Take snapshot turns the shown frame into a scan to review (`source: "snapshot"`, kept in the browser, decisions logged through `POST /feeds/log`). See [Camera and video feeds](video-feeds.md).
 - **Side panels.** The details column is a list of info panels (Details, Versions, Detections). Add one, for example telemetry, with `App.SensorViewer.addInfoPanel({id, title, render(item, el, viewer)})`; returning `false` hides it for that item.
 - **Detection boxes.** Boxes are drawn on their own canvas above the media. A detection is `{label, score, box: [x, y, w, h]}`, with the box's top-left corner and size as fractions of the image, so the same boxes fit the low- and high-resolution versions. They come from `item.detections` and from detection sources registered with `App.SensorViewer.addDetectionSource(fn)`, where `fn(item)` returns a list or a promise of one. One source ships: if `server/web/images/detections.json` exists, it maps an image path relative to `images/` to its detections, for example `{"Water/Water1High.png": [{"label": "person", "score": 0.88, "box": [0.41, 0.52, 0.06, 0.11]}]}`. No model runs in the browser.
 - **YOLO proof of concept.** `tools/detect/detect_scans.py` writes that file with a COCO-trained YOLOv5 ONNX model and ONNX Runtime (no PyTorch). Large scans are also cut into overlapping tiles so small, top-down people are found. The committed `detections.json` came from `yolov5x.onnx --conf 0.4 --upscale 0` (person only). On high-resolution scans it boxed a person, with a score, in 11 of 12 casualty scans and in 2 of 8 empty scans (a cow and a bush). Every low-resolution scan gets exactly one "possible casualty" box with no score: in the scenario's story the drone's own detector flagged something in its full-resolution frame and sent a compressed image, so the box is the best person candidate in the matching high-resolution file, at any confidence, padded to at least person size. It sits on the person in all 12 casualty scans; empty scenes get a box on whatever looks most like a person (a cow, a pale shape, a shadow), so the box alone does not give the answer away. These boxes are marked `"simulated": true`, and the viewer then shows a small "Illustrative: simulated detection on a staged scan" note on the image and explains it under Detections. Detecting on the low-resolution files directly (`--no-onboard`) found nothing useful. The next step is a model fine-tuned on aerial imagery (for example VisDrone), exported to ONNX.
@@ -213,12 +214,12 @@ Some parts of the repository come from HutSim and are kept but not maintained:
 
 | Path | What it is |
 |---|---|
-| `controller/` | The Android app that linked real DJI drones to the server over RabbitMQ |
-| `server/src/server/QueueManager.java`, `AgentReal` | The server side of that link |
+| `controller/` | The 2016 Android app that linked real DJI drones to the server over RabbitMQ (the server side has been removed; `controller-msdk5/` replaces it) |
 | `server/build.xml`, `server/hut.jar`, `server/jarFolder/`, `server/simulator.run/`, `server/hut-server.iml` | The old Ant/IntelliJ build and a prebuilt jar, replaced by Gradle |
 | `server/libs/` | Jars from before Gradle, and an uninstalled PRISM 4.7 for Linux. The Gradle build doesn't use them. |
 | `server/src/server/MultiSim.java`, `SimRunner.java` | An experiment in running several simulators in one JVM |
 | `server/src/server/Modeller.java` | The earlier success-chance predictor based on precomputed tables |
 | `server/Testing/` | An old Selenium web test |
 | `server/web/scenarios/unusued/`, `Testing/` | Scenarios from past experiments and development |
-| [`docs/legacy/real-drones.md`](legacy/real-drones.md) | What is known about the real-drone and manual-control code, for later |
+| [`docs/real-vehicles.md`](real-vehicles.md) | The vehicle gateway, its protocol and safety rules, and the adapters (fake drone, DJI) |
+| [`docs/legacy/real-drones.md`](legacy/real-drones.md) | The old HutSim real-drone link and the manual-control code |
