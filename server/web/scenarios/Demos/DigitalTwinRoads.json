@@ -1,7 +1,7 @@
 {
   "gameId": "DigitalTwinRoadsDemo",
-  "gameDescription": "Hurricane response use case, Moongazer version. Create search and patrol areas and assign drones to them, or let the planner allocate them. Drones scan possible casualties; review each scan and triage it as high, medium or low priority, and the rescue trucks set off in that order. The trucks follow the Common's roads, tracks and paths and only crawl across open grass. Roads and water shows the map they use and their planned routes.",
-  "comment": "Demos/DigitalTwin.json (the digital twin chapter's use case) remade for the Moongazer look: the two ground vehicles start on the paths at the hub and follow roads and tracks over terrain/Common.geojson. DigitalTwin.json itself is unchanged, so the study links keep the original.",
+  "gameDescription": "Hurricane response use case, Moongazer version. Create search and patrol areas and assign drones to them, or let the planner allocate them. Drones scan possible casualties; review each scan and triage it as high, medium or low priority, and the rescue trucks set off in that order. The trucks can drive along any road or path on the Common, and only crawl across open grass. Roads and water shows the map they use and their planned routes.",
+  "comment": "Demos/DigitalTwin.json (the digital twin chapter's use case) remade for the Moongazer look: the two ground vehicles start on the paths at the hub and can drive any road or path at road speed (terrain/CommonDrivable.geojson, Common.geojson with every path reclassed as road). DigitalTwin.json itself is unchanged, so the study links keep the original.",
   "hub": {
     "lat": 50.928955248687274,
     "lng": -1.40882186832185
@@ -211,11 +211,11 @@
     }
   ],
   "terrain": {
-    "file": "terrain/Common.geojson",
+    "file": "terrain/CommonDrivable.geojson",
     "speeds": {
+      "open": 1.0,
       "road": 10,
-      "track": 4,
-      "open": 1.5,
+      "track": 10,
       "water": 6
     }
   },
