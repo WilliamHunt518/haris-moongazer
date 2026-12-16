@@ -394,8 +394,8 @@ async function urCircle(s,x,y,label){await s.page.evaluate(([x,y,label])=>{let r
   const left=x+56+250>mr?x-56-250:x+56,top=y-26;
   p.style.cssText=`position:fixed;z-index:99999;left:${left}px;top:${top}px;padding:10px 16px;background:#fff;color:#14213d;border:2px solid #14213d;border-radius:4px;font:600 20px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 6px 20px rgba(20,33,61,.3);white-space:nowrap;pointer-events:none`;},[x,y,label]);}
 async function urUncircle(s){await s.page.evaluate(()=>{for(const id of ['mgring','mgpop']){const e=document.getElementById(id);if(e)e.remove();}});s.shown=null;s.setSpeed(s.speed);}
-// The scan buttons themselves (their wrapper holds every scan's text, so it would match too)
-const urBtn=(s,re)=>s.page.locator('#scans_list button').filter({hasText:re});
+// A scan's card in the sensor viewer's gallery (side panel)
+const urBtn=(s,id)=>s.page.locator(`button.sv-g-item[data-id="${id}"]`);
 // Continue the output's clock from the last frame, as if no time passed since (for work done off camera)
 function urJoin(s){const t=s.times[s.times.length-1];if(t)s.toff=t+1000/30*s.speed-Date.now();}
 // Cross-fade: freeze the current picture over the page, do `work` off camera, then fade the picture away over `sec`
@@ -435,36 +435,40 @@ async function urShowcase(b){const s=await feature(b,'dt_roads');await s.start(U
   if(first){const m=await mapPx(s,...ll(first));s.mark('found');
     await urPause(s,0.8);await urPause(s,0.9,()=>urCircle(s,m.x,m.y));await urPause(s,3.0,()=>urCircle(s,m.x,m.y,'Possible target found'));
     await urUncircle(s);await s.rec(0.8);}
-  // the operator opens its scan, zooms in on the person and triages it
+  // the operator opens its scan in the sensor viewer, zooms in on the person and triages it
   await s.recUntil(async()=>(await nScans())>=1,30);
   await s.clickOn('text=View Scans',0.9);await s.rec(0.8);
-  const want=first&&urBtn(s,new RegExp('^\\s*'+first.id+'\\(low\\)'));
-  const btn=want&&await want.count()?want.first():urBtn(s,/\(low\)$/).last();
-  const id=((await btn.textContent())||'').replace(/\(.*$/,'').trim();await clickEl(s,btn,0.9);await s.rec(1.5);s.mark('scan');
+  const want=first&&urBtn(s,first.id);
+  const btn=want&&await want.count()?want.first():s.page.locator('button.sv-g-item').first();
+  const id=await btn.getAttribute('data-id');await clickEl(s,btn,0.9);await s.rec(1.5);s.mark('scan');
   let st=await state();const tg=(st.targets||[]).find(t=>t.id===id)||{};
   const fig=UR_FIGURE[String(tg.lowResFileName||'').split('/').pop()]||[0.5,0.5];
-  const where=async()=>s.page.evaluate(f=>{const r=document.querySelector('#image_review_canvas').getBoundingClientRect(),v=document.querySelector('#image_review').getBoundingClientRect();
+  // the person's place on screen (the image is scaled and moved by the viewer), and the viewer's stage
+  const where=async()=>s.page.evaluate(f=>{const st=document.querySelector('.sv-stage');
+    const m=[...st.querySelectorAll('.sv-media')].find(e=>e.offsetParent!==null&&e.getBoundingClientRect().width>0);
+    const r=m.getBoundingClientRect(),v=st.getBoundingClientRect();
     return {x:r.left+r.width*f[0],y:r.top+r.height*f[1],v:[v.left,v.top,v.right,Math.min(v.bottom,innerHeight)]};},fig);
-  // the panel shows only part of the scan: if the person is outside it, drag the image to bring them into view
   let p=await where();const mid=q=>[(q.v[0]+q.v[2])/2,(q.v[1]+q.v[3])/2];
-  if(p.x<p.v[0]+60||p.x>p.v[2]-60||p.y<p.v[1]+60||p.y>p.v[3]-60){const [cx,cy]=mid(p);
-    const gx=Math.min(Math.max(p.x,p.v[0]+40),p.v[2]-40),gy=Math.min(Math.max(p.y,p.v[1]+40),p.v[3]-40);
-    await s.dragMap(gx,gy,gx+(cx-p.x),gy+(cy-p.y),1.0);await s.rec(0.4);p=await where();}
   await s.glide(p.x,p.y,1.0);await s.rec(0.4);s.mark('zoom');
-  for(let i=0;i<9;i++){p=await where();await s.cursor(p.x,p.y);await s.page.mouse.move(p.x,p.y);await s.page.mouse.wheel(0,-120);await s.rec(0.3);}
-  // bring the person to the middle of the panel, as the operator would by dragging the image
+  // scroll to zoom in at the person (the viewer zooms about the pointer)
+  for(let i=0;i<10;i++){p=await where();await s.cursor(p.x,p.y);await s.page.mouse.move(p.x,p.y);await s.page.mouse.wheel(0,-120);await s.rec(0.3);}
+  // bring the person to the middle of the stage, as the operator would by dragging the image
   p=await where();const [cx,cy]=mid(p);
-  if(Math.abs(p.x-cx)>60||Math.abs(p.y-cy)>60)await s.dragMap(p.x,p.y,cx,cy,1.0);
-  await s.rec(2.0);await s.clickOn('#rev_high',0.9);s.mark('triaged');await s.rec(0.8);
-  // the operator starts on the next scan already in the list, then the video fades forward to the map: the scans that
-  // were in the list are triaged off camera (one false alarm stays unreviewed, so the mission keeps running)
+  if(Math.abs(p.x-cx)>60||Math.abs(p.y-cy)>60){await s.dragMap(p.x,p.y,cx,cy,1.0);p=await where();}
+  // then the pointer moves off the image, so the person is in plain view
+  const bar=await s.page.locator('.sv-act-hi >> visible=true').first().boundingBox();
+  await s.glide(bar.x+bar.width/2,bar.y-70,0.9);await s.rec(2.2);
+  await s.clickOn('.sv-act-hi',0.7);s.mark('triaged');await s.rec(0.9);
+  // the viewer moves on to the next scan by itself: the operator decides that one too, then the video fades forward
+  // to the map, and the scans already in the list are triaged off camera (one false alarm stays unreviewed, so the
+  // mission keeps running)
   st=await state();const done=new Set([id]),rescue=new Set([id]);
   const keep=((st.targets||[]).find(t=>t.real===false&&t.id!==id&&(st.storedImages||{})[t.id]==null)||{}).id||
     ((st.targets||[]).find(t=>t.real===false&&t.id!==id)||{}).id;
-  const next=Object.keys(st.storedImages||{}).find(k=>k!==id&&k!==keep);
-  if(next){const bt=urBtn(s,new RegExp('^\\s*'+next+'\\(low\\)')).first();
-    if(await bt.count()){await clickEl(s,bt,0.6);await s.rec(0.7);done.add(next);const t=(st.targets||[]).find(x=>x.id===next);if(!(t&&t.real===false))rescue.add(next);
-      await s.clickOn(t&&t.real===false?'#rev_low':'#rev_med',0.5).catch(()=>{});await s.rec(0.4);}}
+  const next=await s.page.evaluate(()=>{const b=document.querySelector('button.sv-g-item.is-active');return b&&b.getAttribute('data-id');});
+  if(next&&next!==id&&next!==keep&&(st.storedImages||{})[next]!=null){await s.rec(1.2);done.add(next);
+    const t=(st.targets||[]).find(x=>x.id===next);const fp=t&&t.real===false;if(!fp)rescue.add(next);
+    await s.clickOn(fp?'.sv-act-no':'.sv-act-med',0.7).catch(()=>{});await s.rec(0.5);}
   s.mark('rest');
   await urCrossfade(s,async()=>{st=await state();
     for(const k of Object.keys(st.storedImages||{}))if(!done.has(k)&&k!==keep){done.add(k);await urTriage(s,st,k,rescue);}
