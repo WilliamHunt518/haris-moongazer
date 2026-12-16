@@ -218,7 +218,7 @@ App.Views.SensorViewer = Backbone.View.extend({
             }
             self.renderGallery();
         });
-        $(window).on("resize", function () { if (self.isVisible()) self.fitIfNeeded(); });
+        $(window).on("resize", function () { if (self.isVisible()) self.fitIfNeeded(); self.layoutSide(); });
         this.update();
     },
 
@@ -245,13 +245,15 @@ App.Views.SensorViewer = Backbone.View.extend({
             "    </div>" +
             "    <div class='sv-loading' hidden>Loading…</div>" +
             "  </div>" +
-            "  <aside class='sv-info'></aside>" +
             "</div>" +
             "<div class='sv-actions'></div>"
         );
         this.$stage = this.$(".sv-stage");
         this.world = this.$(".sv-world")[0];
         this.overlay = this.$(".sv-overlay")[0];
+        // The open scan's details sit in the side panel, under the list of scans (the stage gets the full width)
+        this.$info = $("<aside class='sv-info sv-info-side mg-modern-only'></aside>");
+        if (this.gallery) $(this.gallery).after(this.$info); else this.$(".sv-body").append(this.$info.removeClass("sv-info-side"));
     },
     bindInput: function () {
         var self = this;
@@ -387,7 +389,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         var self = this;
         this.update();
         if (!this.currentImageName) this.autoSelect();
-        setTimeout(function () { self.fit(); self.$stage.focus(); }, 0);
+        setTimeout(function () { self.fit(); self.$stage.focus(); self.layoutSide(); }, 0);
     },
     autoSelect: function () {
         var next = this.queue()[0];
@@ -569,7 +571,7 @@ App.Views.SensorViewer = Backbone.View.extend({
             (waiting ? "<br>" + waiting + " high-res revisit" + (waiting > 1 ? "s are" : " is") + " on the way." : "") + "</p>").show();
     },
     renderInfo: function () {
-        var self = this, info = this.$(".sv-info").empty();
+        var self = this, info = this.$info.empty();
         var item = this.items[this.currentImageName];
         if (!item) { info.append("<div class='sv-card sv-card-muted'>Details of the open scan show here.</div>"); return; }
         App.SensorViewer.infoPanels.forEach(function (p) {
@@ -578,6 +580,7 @@ App.Views.SensorViewer = Backbone.View.extend({
             if (p.render(item, card.find(".sv-card-body")[0], self) === false) return;
             info.append(card);
         });
+        this.layoutSide();
     },
     renderActions: function () {
         var self = this, bar = this.$(".sv-actions").empty();
@@ -632,6 +635,24 @@ App.Views.SensorViewer = Backbone.View.extend({
         var next = _.find(this.groups().todo, function (x) { return x !== id; });
         if (next) this.select(next);
     },
+    /** Sizes the list of scans so it and the open scan's details fit the side panel without the page scrolling. */
+    layoutSide: function () {
+        var list = $(this.gallery).find(".sv-g-list");
+        if (!list.length || !this.$info || !this.$info.is(":visible")) return this.updateMore();
+        var top = list[0].getBoundingClientRect().top;
+        // leave room for the "N more" button under the list and a small margin
+        var room = window.innerHeight - top - this.$info.outerHeight(true) - 60;
+        list.css("max-height", Math.max(140, room) + "px");
+        this.updateMore();
+    },
+    /** Shows "▾ N more" under the list while some scans are below its visible part. */
+    updateMore: function () {
+        var el = $(this.gallery), list = el.find(".sv-g-list"), more = el.find(".sv-g-more");
+        if (!list.length) return;
+        var bottom = list[0].getBoundingClientRect().bottom, n = 0;
+        list.find(".sv-g-item").each(function () { if (this.getBoundingClientRect().top + 20 > bottom) n++; });
+        more.prop("hidden", !n).text("▾ " + n + " more");
+    },
     renderGallery: function () {
         var self = this, g = this.groups(), el = $(this.gallery);
         if (!el.length) return;
@@ -654,8 +675,17 @@ App.Views.SensorViewer = Backbone.View.extend({
                 }).join("") + "</div>";
         };
         var html = section("To review", g.todo) + section("Awaiting high-res", g.waiting, this.pendingOnly) + section("Reviewed", g.done);
+        var list = el.find(".sv-g-list"), top = list.length ? list.scrollTop() : 0;
         el.html("<div class='sv-g-head'><b>Scans</b><span>" + this.order.length + " total</span></div>" +
-            (html || "<div class='sv-g-empty'>No scans yet. They appear here as drones reach possible casualties.</div>"));
+            "<div class='sv-g-list'>" +
+            (html || "<div class='sv-g-empty'>No scans yet. They appear here as drones reach possible casualties.</div>") +
+            "</div><button type='button' class='sv-g-more' hidden></button>");
         el.find("button.sv-g-item").on("click", function () { self.select($(this).attr("data-id")); });
+        list = el.find(".sv-g-list").scrollTop(top);
+        list.on("scroll", function () { self.updateMore(); });
+        el.find(".sv-g-more").on("click", function () {
+            list.animate({scrollTop: list.scrollTop() + list.innerHeight() * 0.8}, 250);
+        });
+        this.layoutSide();
     }
 });
