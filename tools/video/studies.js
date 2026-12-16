@@ -364,17 +364,19 @@ const featureSalReelLake=b=>featureSeaAirLand(b,'SeaAirLand/Clips/Windermere.jso
 
 // ---- The hurricane-response use case, Moongazer version (Demos/DigitalTwinRoads.json) ------------------------------
 // The digital twin chapter's use case remade in the Moongazer look, as one clip: the same Common, drones and casualties,
-// with rescue trucks that can drive any path on the Common. The study clips above stay classic (Demos/DigitalTwin.json).
-// The operator draws four search areas and allocates the drones. When the first possible casualty shows up, the video
-// pauses and circles it. The operator then opens its scan, zooms in on the person and triages it; the rest of the scans
-// are triaged quickly (sped up), and the clip ends on the map with the trucks driving out to the triaged casualties.
+// with rescue trucks that keep to the roads and paths drawn on the map. The study clips above stay classic
+// (Demos/DigitalTwin.json). The operator draws three search areas and allocates the drones. When the first possible
+// casualty shows up (and its drone has moved on), the video pauses and circles it. The operator opens its scan, zooms
+// in on the person and triages it, starts on the next scan, and the video fades forward to the map, where the trucks
+// drive out at real time with their routes drawn. It ends, with a fade, once every triaged casualty has been reached and
+// the trucks are heading back.
 const UR_FILE='Demos/DigitalTwinRoads.json';
-// Search areas (centre, half height and half width in degrees): a small one by the hub first, so the first find comes
-// early, then one over each group of casualties
-const UR_AREAS=[[50.92908,-1.41222,0.0005,0.0008],[50.93205,-1.40850,0.0007,0.0020],[50.92700,-1.40560,0.0006,0.0009],
-  [50.93310,-1.41350,0.0007,0.0024]];
-// The view: zoom 16 on the areas, a little north-west of their middle so the overlay panel (top left) stays clear
-const UR_VIEW=[50.9306,-1.41185,16];
+// Search areas (centre, half height and half width in degrees): one west of the hub first, so the first find comes
+// early, then one to the north and one to the south-east. They stay clear of the overlay panel (top left).
+const UR_AREAS=[[50.92775,-1.41275,0.0022,0.0024],[50.93200,-1.40740,0.0017,0.0030],[50.92700,-1.40550,0.0014,0.0022]];
+// The view: zoom 16, centred a little south-east of the Common's middle so the areas sit clear of the overlay panel.
+// (Google's map draws the same paths at zoom 16, 17 and 18, so zooming in shows no more of them.)
+const UR_VIEW=[50.9295,-1.4095,16];
 // Where the person is in each casualty image (fractions of the image), for the zoom
 const UR_FIGURE={'ComplexLowT1.png':[0.64,0.24],'ComplexLowT2.png':[0.82,0.18],'ComplexLowT3.png':[0.78,0.69],
   'ComplexLowT4.png':[0.80,0.76],'ComplexLowT5.png':[0.56,0.10],'ComplexLowT6.png':[0.30,0.59],'ComplexLowT7.png':[0.60,0.57]};
@@ -394,6 +396,22 @@ async function urCircle(s,x,y,label){await s.page.evaluate(([x,y,label])=>{let r
 async function urUncircle(s){await s.page.evaluate(()=>{for(const id of ['mgring','mgpop']){const e=document.getElementById(id);if(e)e.remove();}});s.shown=null;s.setSpeed(s.speed);}
 // The scan buttons themselves (their wrapper holds every scan's text, so it would match too)
 const urBtn=(s,re)=>s.page.locator('#scans_list button').filter({hasText:re});
+// Continue the output's clock from the last frame, as if no time passed since (for work done off camera)
+function urJoin(s){const t=s.times[s.times.length-1];if(t)s.toff=t+1000/30*s.speed-Date.now();}
+// Cross-fade: freeze the current picture over the page, do `work` off camera, then fade the picture away over `sec`
+async function urCrossfade(s,work,sec=0.9){const shot=(await s.page.screenshot({type:'jpeg',quality:92})).toString('base64');
+  await s.page.evaluate(src=>{const i=document.createElement('img');i.id='mgxf';i.src='data:image/jpeg;base64,'+src;
+    i.style.cssText='position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:100001;pointer-events:none';document.body.appendChild(i);},shot);
+  await sleep(200);await work();urJoin(s);
+  await s.rec(sec,async t=>s.page.evaluate(o=>{const i=document.getElementById('mgxf');if(i)i.style.opacity=o;},Math.max(0,1-t/sec)));
+  await s.page.evaluate(()=>{const i=document.getElementById('mgxf');if(i)i.remove();});}
+// Triage a scan off camera, as the operator's click on a triage button would (the same request and map markers)
+async function urTriage(s,st,k,rescue){const t=(st.targets||[]).find(x=>x.id===k),ref=(st.storedImages||{})[k];if(ref==null)return;
+  const fp=t&&t.real===false;if(!fp)rescue.add(k);const prio=[3,2,1][Object.keys(st.storedImages).indexOf(k)%3];
+  await s.page.evaluate(([k,ref,fp,prio])=>{const C=MapTargetController;if(!C.classifiedIds.includes(k)){C.classifiedIds.push(k);
+      $.post('/review/classify',fp?{ref,status:false}:{ref,priority:prio});}
+    const mk=$('#map_canvas').gmap('get','markers')[k];
+    if(mk){const pos=mk.getPosition();C.clearReviewedTarget(mk);if(fp)C.placeEmptyTargetMarker(pos,k,false);else C.placeEmptyTargetMarkerByPrio(pos,k,prio);}},[k,ref,fp,prio]);}
 async function urShowcase(b){const s=await feature(b,'dt_roads');await s.start(UR_FILE,{simSpeed:1});
   // the view covers the search areas (the middle of the Common)
   await zoomBy(s,0);   // waits for the map
@@ -405,15 +423,15 @@ async function urShowcase(b){const s=await feature(b,'dt_roads');await s.start(U
   await s.clickOn('#pan_mode',0.5).catch(()=>{});
   await s.clickOn('text=Run Auto Allocation',0.8);await s.rec(1.2);
   await s.clickOn('text=Confirm Allocation',0.7);await fillAllocation();s.mark('allocated');await s.rec(0.8);
-  await s.clickOn('text=Monitor',0.7).catch(()=>{});await s.rec(0.5);
-  // the drones fly out (sped up) until the first possible casualty is shown on the map
+  await s.clickOn('text=Monitor',0.7).catch(()=>{});
+  // the pointer rests on the side panel, off the map, so it never hides a find
+  const pan=await s.page.locator('#map_canvas').boundingBox();await s.glide(pan.x+pan.width+150,560,0.8);await s.rec(0.3);
+  // the drones fly out (sped up) until the first possible casualty is shown on the map, and its drone has moved on
   s.setSpeed(4);let first=null;
   await s.recUntil(async()=>{const st=await state();first=(st.targets||[]).find(t=>t.visible);return !!first;},240);
-  s.setSpeed(1);
-  // a moment for the drone that found it to move off the marker, so the circle shows the marker itself
-  if(first){const far=a=>Math.hypot((a.coordinate.latitude-first.coordinate.latitude)*111000,(a.coordinate.longitude-first.coordinate.longitude)*70000)>35;
-    await s.recUntil(async()=>(await state()).agents.filter(a=>a.type==='standard').every(far),3);}
-  await s.rec(0.2);
+  if(first){const far=a=>Math.hypot((a.coordinate.latitude-first.coordinate.latitude)*111000,(a.coordinate.longitude-first.coordinate.longitude)*70000)>110;
+    await s.recUntil(async()=>(await state()).agents.filter(a=>/^UAV/.test(a.id)).every(far),30);}
+  s.setSpeed(1);await s.rec(0.3);
   if(first){const m=await mapPx(s,...ll(first));s.mark('found');
     await urPause(s,0.8);await urPause(s,0.9,()=>urCircle(s,m.x,m.y));await urPause(s,3.0,()=>urCircle(s,m.x,m.y,'Possible target found'));
     await urUncircle(s);await s.rec(0.8);}
@@ -437,28 +455,48 @@ async function urShowcase(b){const s=await feature(b,'dt_roads');await s.start(U
   // bring the person to the middle of the panel, as the operator would by dragging the image
   p=await where();const [cx,cy]=mid(p);
   if(Math.abs(p.x-cx)>60||Math.abs(p.y-cy)>60)await s.dragMap(p.x,p.y,cx,cy,1.0);
-  await s.rec(2.0);await s.clickOn('#rev_high',0.9);s.mark('triaged');await s.rec(1.0);
-  // the rest of the scans, quickly: open and triage each as it arrives (sped up), leaving one false alarm unreviewed
-  // so the mission keeps running
-  s.setSpeed(4);const done=new Set([id]);let keep=null;const t0=s.outTime();
-  await s.recUntil(async()=>{st=await state();if(!keep){const f=(st.targets||[]).find(t=>t.real===false&&!done.has(t.id));keep=f&&f.id;}
-    const left=Object.keys(st.storedImages||{}).filter(k=>!done.has(k)&&k!==keep);
-    if(left.length){const k=left[0];done.add(k);const bt=urBtn(s,new RegExp('^\\s*'+k+'\\(low\\)')).first();
-      if(await bt.count()){await clickEl(s,bt,0.5);await s.rec(0.6);const t=(st.targets||[]).find(x=>x.id===k);
-        await s.clickOn(t&&t.real===false?'#rev_low':(done.size%2?'#rev_med':'#rev_high'),0.5).catch(()=>{});await s.rec(0.3);}}
-    return done.size>=6||s.outTime()-t0>=12;},400);
+  await s.rec(2.0);await s.clickOn('#rev_high',0.9);s.mark('triaged');await s.rec(0.8);
+  // the operator starts on the next scan already in the list, then the video fades forward to the map: the scans that
+  // were in the list are triaged off camera (one false alarm stays unreviewed, so the mission keeps running)
+  st=await state();const done=new Set([id]),rescue=new Set([id]);
+  const keep=((st.targets||[]).find(t=>t.real===false&&t.id!==id&&(st.storedImages||{})[t.id]==null)||{}).id||
+    ((st.targets||[]).find(t=>t.real===false&&t.id!==id)||{}).id;
+  const next=Object.keys(st.storedImages||{}).find(k=>k!==id&&k!==keep);
+  if(next){const bt=urBtn(s,new RegExp('^\\s*'+next+'\\(low\\)')).first();
+    if(await bt.count()){await clickEl(s,bt,0.6);await s.rec(0.7);done.add(next);const t=(st.targets||[]).find(x=>x.id===next);if(!(t&&t.real===false))rescue.add(next);
+      await s.clickOn(t&&t.real===false?'#rev_low':'#rev_med',0.5).catch(()=>{});await s.rec(0.4);}}
   s.mark('rest');
-  // back to the map: the trucks drive out along the paths to the triaged casualties
-  await s.clickOn('text=Monitor',0.5).catch(()=>{});s.mark('watch');const t1=s.outTime();
+  await urCrossfade(s,async()=>{st=await state();
+    for(const k of Object.keys(st.storedImages||{}))if(!done.has(k)&&k!==keep){done.add(k);await urTriage(s,st,k,rescue);}
+    await s.page.click('text=Monitor >> visible=true',{timeout:3000}).catch(()=>{});
+    // the trucks' planned routes, drawn on the map (the app draws them while Roads and water is on; here without the layer)
+    await s.page.evaluate(()=>{if(window.MapTerrainController)MapTerrainController.visible=true;});
+    const bb=await s.page.locator('#map_canvas').boundingBox();await s.cursor(bb.x+bb.width+150,560);await sleep(600);});
+  s.mark('watch');
+  await s.page.evaluate(()=>{window.__mgCaption('Ground teams now travel to casualties based on priority');});
+  await s.rec(0.4,async t=>s.page.evaluate(o=>window.__mgCapOpacity(o),Math.min(1,t/0.4)));await s.page.evaluate(()=>window.__mgCapOpacity(1));
+  // real time from here: the trucks drive out to each triaged casualty in priority order and come back. The clip ends
+  // once every casualty found so far has been triaged and reached, and the trucks are on their way home.
+  // Scans that arrive meanwhile are triaged off camera a few seconds after they come in, as an analyst would.
+  const t1=s.outTime();let reached=null;const seen={},asked=new Set();
   await s.recUntil(async()=>{st=await state();
-    // keep triaging quietly, off screen, so the trucks keep busy
-    for(const [k,ref] of Object.entries(st.storedImages||{})){if(done.has(k)||k===keep)continue;done.add(k);const t=(st.targets||[]).find(x=>x.id===k);
-      await post('/review/classify',t&&t.real===false?{ref,status:false}:{ref,priority:[3,2,1][done.size%3]});}
-    // stop after a minute, or sooner once the trucks have been parked for a few seconds
-    if(st.agents.some(a=>/GROUND/.test(String(a.movement))&&(a.route||[]).length))s._truckAt=s.outTime();
-    const parked=s.outTime()-t1>=30&&s.outTime()-(s._truckAt||t1)>=5;
-    return s.outTime()-t1>=60||parked||st.inProgress===false;},900);
-  s.setSpeed(1);await s.rec(1.0);return s;}
+    if(s.outTime()-t1>8)await s.page.evaluate(()=>window.__mgCapOpacity(0)).catch(()=>{});
+    let open=0;
+    for(const k of Object.keys(st.storedImages||{})){if(done.has(k)||k===keep)continue;open++;
+      if(seen[k]==null)seen[k]=s.outTime();else if(s.outTime()-seen[k]>=3){done.add(k);await urTriage(s,st,k,rescue);}}
+    // a find whose scan never came in (the app only asks for one when it reveals the target itself) is asked for here
+    for(const t of st.targets||[])if(t.visible&&!done.has(t.id)&&t.id!==keep&&(st.storedImages||{})[t.id]==null&&!asked.has(t.id)){
+      asked.add(t.id);await post('/targets/reveal/'+t.id,{}).catch(()=>{});}
+    // a triaged casualty is a rescue task (type 7) until a truck reaches it
+    const waiting=(st.tasks||[]).filter(x=>x.type===7);
+    open+=(st.targets||[]).filter(t=>t.visible&&!done.has(t.id)&&t.id!==keep&&(st.storedImages||{})[t.id]==null).length;
+    if(!waiting.length&&!open){if(reached==null)reached=s.outTime();}else reached=null;
+    const end=(reached!=null&&s.outTime()-reached>=4)||s.outTime()-t1>=120||st.inProgress===false;
+    if(end)console.log('showcase end',JSON.stringify({rescue:[...rescue],waiting:waiting.length,t:s.outTime()-t1,open,inProgress:st.inProgress,keep}));return end;},400);
+  s.mark('end');
+  await s.page.evaluate(()=>{const d=document.createElement('div');d.id='mgend';d.style.cssText='position:fixed;inset:0;background:#fff;opacity:0;z-index:100002';document.body.appendChild(d);});
+  await s.rec(1.0,async t=>s.page.evaluate(o=>{document.getElementById('mgend').style.opacity=o;},Math.min(1,t/0.9)));
+  return s;}
 
 
 // ---- Multiple roles: an operator and an analyst on one simulation (the resolution study on two screens) ------------
@@ -601,19 +639,9 @@ async function featureRoles(b){
   s.setSpeed(2);await s.rec(5);s.setSpeed(1);await s.rec(0.5);return s;}
 
 
-// TEMP probe: which paths Google draws at each zoom (screenshots only)
-async function probeUrZoom(b){const s=await feature(b,'probe');await s.start(UR_FILE,{simSpeed:1});await zoomBy(s,0);
-  const shot=async n=>{await sleep(3500);await s.page.screenshot({path:path.join(OUT,'probe-'+n+'.png')});};
-  const view=async(z,lat,lng,terr,sat)=>{await s.page.evaluate(([z,lat,lng,sat,GM])=>{const m=eval(GM);m.setMapTypeId(sat?'satellite':'roadmap');m.setZoom(z);m.setCenter(new google.maps.LatLng(lat,lng));},[z,lat,lng,!!sat,GM]);
-    const c=s.page.locator('input[type=checkbox]').filter({has:s.page.locator('xpath=.')});
-    await s.page.evaluate(on=>{const el=[...document.querySelectorAll('input[type=checkbox]')].find(e=>/terrain/i.test(e.id+e.name+e.value+(e.parentElement&&e.parentElement.textContent)));if(el&&el.checked!==on)el.click();},!!terr);};
-  for(const [n,z,lat,lng,t,sat] of [['z16',16,50.9306,-1.41185,0],['z16-paths',16,50.9306,-1.41185,1],['z17',17,50.9295,-1.4095,0],['z17-paths',17,50.9295,-1.4095,1],
-    ['z17b',17,50.9325,-1.4110,0],['z17b-paths',17,50.9325,-1.4110,1],['z18',18,50.9295,-1.4095,0],['z16-sat',16,50.9306,-1.41185,0,1]]){await view(z,lat,lng,t,sat);await shot(n);}
-  await s.rec(0.5);return s;}
 
 // ---- registry ----------------------------------------------------------------------------------------------------
 const CLIPS={
-  'probe-ur-zoom':probeUrZoom,
   'paper-swarm-size-workload-task':swarmTask,
   'paper-swarm-size-workload-size-change':swarmSizeChange,
   'paper-user-study-predictive-modelling-with-prediction':pfmWith,
