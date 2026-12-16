@@ -622,16 +622,14 @@ App.Views.SensorViewer = Backbone.View.extend({
                 _.escape(item.id) + ". You can decide when it arrives.</div>");
             return;
         }
-        // Right-aligned, under the scan's title
-        bar.append("<span class='sv-act-spacer'></span>");
-        // The revisit is offered whenever the scenario allows it, with either set of decision buttons
+        // The revisit, when the scenario allows it, sits on the left, apart from the decisions on the right
         if (this.state.getDeepAllowed() && (opt("scanButtons") || opt("triageButtons"))) {
             var high = item.resolution === "high";
-            add(high ? "Already high-res" : "High-res revisit", "sv-act-deep", function () {
+            add(high ? "Already high resolution" : "Request high resolution scan", "sv-act-deep", function () {
                 MapImageController.referDeep();
             }, {disabled: high, title: "Sends a drone back for an uncompressed image"});
-            bar.append("<span class='sv-act-sep'></span>");
         }
+        bar.append("<span class='sv-act-spacer'></span>");
         if (opt("scanButtons")) add("Casualty present", "sv-act-yes", function () { self.decide("Casualty", function () { MapImageController.classify(true); }); });
         if (opt("triageButtons")) {
             add("Triage: high", "sv-act-hi", function () { self.decide("Triage: high", function () { MapImageController.classifyWithPrio(3); }); });
