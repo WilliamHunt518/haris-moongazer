@@ -186,3 +186,20 @@
     background: var(--mg-surface-2, #f3f6f8); color: var(--mg-navy); font: 700 13px/1 var(--mg-font); cursor: pointer;
 }
 .sv-g-more[hidden] { display: none; }
+
+/* Camera feeds (video files and live streams) and snapshots taken from them */
+.sv-chip-live { background: #b8261f; color: #fff; }
+.sv-chip-rec  { background: #2d5d73; color: #e6f4fb; }
+.sv-g-cam { display: flex; align-items: center; justify-content: center; background: #0b1824 linear-gradient(135deg, #12324a, #0b1824); }
+.sv-g-cam i { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #cfe3f0; }
+.sv-g-live .sv-g-cam i { color: #ff8a80; }
+.sv-g-feeds { border-bottom: 1px solid rgba(255,255,255,.08); padding-bottom: 6px; margin-bottom: 6px; }
+.sv-snap-msg { margin-left: 8px; }
+.sv-act-play { min-width: 96px; }
+
+/* Real-vehicle box in the agent popup on the map (vehicle gateway) */
+.mg-vehicle-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid #d5dde3; font-size: 13px; line-height: 1.5; }
+.mg-vehicle-box b { display: inline-block; min-width: 64px; color: #4a5a66; font-weight: 600; }
+.mg-vehicle-title { font-weight: 700; margin-bottom: 4px; }
+.mg-vehicle-actions { display: flex; gap: 6px; margin-top: 8px; }
+.mg-vehicle-actions button { flex: 1; padding: 5px 6px; border: 1px solid #9fb1bd; border-radius: 5px; background: #f3f6f8; cursor: pointer; }

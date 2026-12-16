@@ -7,3 +7,16 @@ services:
       - HARIS_MAPS_KEY          # taken from your shell or a .env file next to this one (git-ignored)
     volumes:
       - ./log:/app/log          # server and participant logs (docs/getting-started.md#logs)
+
+  # Optional relay for live camera feeds (docs/video-feeds.md): docker compose up mediamtx
+  mediamtx:
+    image: bluenviron/mediamtx:1.20.1
+    profiles: ["feeds"]
+    ports:
+      - "8554:8554"             # RTSP in (drones, ffmpeg, Gazebo)
+      - "1935:1935"             # RTMP in (DJI app live streaming)
+      - "8889:8889"             # WebRTC/WHEP out to the browser
+      - "8189:8189/udp"         # WebRTC media
+      - "8888:8888"             # HLS out
+    volumes:
+      - ../tools/feeds/mediamtx.yml:/mediamtx.yml:ro

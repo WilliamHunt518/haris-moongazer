@@ -11,7 +11,9 @@
 | [REST API](api.md) | Every HTTP endpoint |
 | [Online demo hosting](hosting.md) | The Fly.io demo: the gateway, settings, deployment, cost |
 | [Contributing](../CONTRIBUTING.md) | Branches, CI, and the rules for changes |
-| [For later: real drones and manual control](legacy/real-drones.md) | The inherited Android app and manual-control code, not currently maintained |
+| [Camera and video feeds](video-feeds.md) | Recorded and live drone camera feeds in View Scans, snapshots, and the MediaMTX relay |
+| [Real vehicles](real-vehicles.md) | Real drones in a mission: the vehicle gateway, safety limits, the fake drone and the DJI app |
+| [Old real-drone link and manual control](legacy/real-drones.md) | The HutSim-era Android app and manual-control code, kept for reference |
 | [Archived branches](legacy/branches.md) | The older research branches, kept as `archive/*` tags, and what each holds |
 
 Back to the [project README](../README.md).

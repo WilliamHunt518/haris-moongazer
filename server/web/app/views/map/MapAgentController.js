@@ -267,6 +267,28 @@ var MapAgentController = {
                 agent_id: agent.getId(),
                 simulated: agent.isSimulated()
             });
+            // Real vehicles (vehicle gateway): link and control state, and Hold / Return home / Resume
+            if (agent.get("platform")) {
+                var v = document.createElement("div");
+                v.className = "mg-vehicle-box";
+                var row = function (k, val) { return "<div><b>" + _.escape(k) + "</b> " + _.escape(String(val)) + "</div>"; };
+                v.innerHTML = "<div class='mg-vehicle-title'>Real vehicle</div>" +
+                    row("Model", agent.get("model")) + row("Link", agent.get("link")) +
+                    row("Control", agent.get("control") === "pilot" ? "Pilot (HARIS commands paused)" : "HARIS") +
+                    row("Flight", agent.get("flightState")) +
+                    row("Altitude", Math.round(agent.getAltitude()) + " m") +
+                    row("Battery", Math.round(agent.getBattery() * 100) + "%") +
+                    (agent.get("vehicleMessage") ? row("Note", agent.get("vehicleMessage")) : "") +
+                    "<div class='mg-vehicle-actions'><button type='button' data-cmd='hold'>Hold</button>" +
+                    "<button type='button' data-cmd='rth'>Return home</button>" +
+                    "<button type='button' data-cmd='resume'>Resume tasks</button></div>";
+                $(v).find("button").on("click", function () {
+                    $.ajax({url: "/vehicles/" + encodeURIComponent(agent.getId()) + "/command", type: "POST",
+                        contentType: "application/json", data: JSON.stringify({type: $(this).attr("data-cmd")})});
+                    iw.close();
+                });
+                property.appendChild(v);
+            }
             iw.setContent(property);
 
             google.maps.event.addListener(iw, 'domready', function(){

@@ -1,0 +1,123 @@
+{
+  "gameId": "REAL",
+  "simSpeed": 1.0,
+  "gameDescription": "Real vehicles join this mission through the vehicle gateway. Start the fake drone (tools/vehicles/fake_drone.py) or a real adapter, then give the drones tasks as usual. Drones may only fly inside the green geofence.",
+  "comment": "Vehicle gateway test mission (docs/real-vehicles.md): no simulated drones, a 350 m geofence round the centre of Southampton Common, three waypoint tasks. For real flights copy this file and set the geofence and limits for your site.",
+  "uIOptions": [
+    {
+      "name": "monitor",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "editmode",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "reviewPanel",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "scanButtons",
+      "default": true,
+      "toggleable": true
+    }
+  ],
+  "loggingById": true,
+  "hub": {
+    "lat": 50.928955248687274,
+    "lng": -1.40882186832185
+  },
+  "gameCentre": {
+    "lat": 50.929378522204615,
+    "lng": -1.4080147702592285
+  },
+  "reviewPanel": true,
+  "deepAllowed": true,
+  "realVehicles": {
+    "geofence": {
+      "centre": {
+        "lat": 50.929378522204615,
+        "lng": -1.4080147702592285
+      },
+      "radius": 350
+    },
+    "maxAltitude": 40,
+    "minAltitude": 10,
+    "cruiseAltitude": 25,
+    "maxSpeed": 5,
+    "arrivalRadius": 4,
+    "linkLossSeconds": 5,
+    "linkLossAction": "hold"
+  },
+  "agents": [],
+  "tasks": [
+    {
+      "lat": 50.93057852220461,
+      "lng": -1.4095147702592286,
+      "type": 0
+    },
+    {
+      "lat": 50.92837852220462,
+      "lng": -1.4068147702592284,
+      "type": 0
+    },
+    {
+      "lat": 50.92987852220462,
+      "lng": -1.4060147702592285,
+      "type": 0
+    }
+  ],
+  "targets": [
+    {
+      "lat": 50.929082575328884,
+      "lng": -1.4122195030671403,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
+      "real": true
+    },
+    {
+      "lat": 50.932706968098096,
+      "lng": -1.4157600189667985,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
+      "real": true
+    },
+    {
+      "lat": 50.93443792170355,
+      "lng": -1.4063186432343766,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
+      "real": false
+    },
+    {
+      "lat": 50.93528985177357,
+      "lng": -1.4016837860566422,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
+      "real": true
+    },
+    {
+      "lat": 50.93166566028517,
+      "lng": -1.4099449898225114,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT4.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png ",
+      "real": true
+    },
+    {
+      "lat": 50.9337617756191,
+      "lng": -1.4113397385102555,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT5.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT5.png",
+      "real": true
+    }
+  ]
+}

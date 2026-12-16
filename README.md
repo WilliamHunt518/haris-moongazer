@@ -87,8 +87,10 @@ The server holds **one mission at a time**, shared by every browser that connect
 | [Showcase and demo](docs/showcase.md) | The launch page tiles, the papers behind them, the GitHub Pages site and recorded replays |
 | [Architecture](docs/architecture.md) | How the server, the browser client, allocation, the drone programmer and PFM fit together |
 | [REST API](docs/api.md) | Every HTTP endpoint the server exposes |
+| [Camera and video feeds](docs/video-feeds.md) | Recorded and live drone camera feeds in View Scans, snapshots, and the MediaMTX relay |
 | [Contributing](CONTRIBUTING.md) | Branches, building, CI, and the rules for new features |
-| [For later: real drones and manual control](docs/legacy/real-drones.md) | The inherited real-drone and manual-control code, not currently maintained |
+| [Real vehicles](docs/real-vehicles.md) | Real drones in a mission: the vehicle gateway, safety limits, the fake drone and the DJI app |
+| [Old real-drone link and manual control](docs/legacy/real-drones.md) | The HutSim-era Android app and manual-control code, kept for reference |
 | [Archived branches](docs/legacy/branches.md) | The older research branches, kept as `archive/*` tags, and what each holds |
 
 ## Repository layout
