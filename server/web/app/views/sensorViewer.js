@@ -39,7 +39,8 @@ _.provide("App.Views.SensorViewer");
  * video's clock. "Take snapshot" turns the shown frame into a scan to review; snapshots stay in this browser and
  * decisions on them are logged through POST /feeds/log. See docs/video-feeds.md.
  *
- * Built-in detection source: images/detections.json, if present, maps an image path (relative to images/) to a
+ * Built-in detection source: images/detections.json, if present (or detections.json in the image's top folder, e.g.
+ * images/SARD/detections.json, for sets kept out of the repository), maps an image path (relative to images/) to a
  * list of detections, e.g. { "Water/Water1High.png": [{ "label": "person", "score": 0.88, "box": [.41,.52,.06,.11] }] }.
  * A YOLO run over the scenario images can write this file offline; no model runs in the browser.
  */
@@ -220,18 +221,22 @@ App.SensorViewer.feedItem = function (f, old) {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Built-in detection source: images/detections.json (fetched once; absent file = no detections)
+// Built-in detection source: images/detections.json, then detections.json in the image's top folder under images/ for
+// image sets kept out of the repository (such as images/SARD). Each is fetched once; absent file = no detections.
 
 (function () {
-    var manifest = null;
+    var manifests = {};
+    function manifest(folder) {
+        return manifests[folder] || (manifests[folder] =
+            $.ajax({url: "images/" + folder + "detections.json", dataType: "json", cache: false})
+                .then(function (m) { return m || {}; }, function () { return $.Deferred().resolve({}).promise(); }));
+    }
     App.SensorViewer.addDetectionSource(function (item) {
-        if (!manifest) {
-            manifest = $.ajax({url: "images/detections.json", dataType: "json", cache: false})
-                .then(function (m) { return m || {}; }, function () { return $.Deferred().resolve({}).promise(); });
-        }
-        return manifest.then(function (m) {
-            var key = String(item.src || "").replace(/^images\//, "");
-            return m[key] || m[decodeURIComponent(key)] || null;
+        if (!/^images\//.test(item.src || "")) return null;
+        var key = item.src.replace(/^images\//, ""), top = key.indexOf("/") > 0 ? key.slice(0, key.indexOf("/") + 1) : "";
+        function pick(m) { return m[key] || m[decodeURIComponent(key)] || null; }
+        return manifest("").then(function (m) {
+            return pick(m) || (top ? manifest(top).then(pick) : null);
         });
     });
 })();
