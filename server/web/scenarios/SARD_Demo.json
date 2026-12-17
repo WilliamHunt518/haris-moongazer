@@ -1,0 +1,136 @@
+{
+  "gameId": "SARD",
+  "simSpeed": 1.0,
+  "gameDescription": "Find the missing people inside the green area. Drones send compressed scans with a box where their onboard detector flagged something; request a high-resolution scan when you need a closer look, then decide: casualty (someone lying or sitting on the ground) or not. <br/>The scans are real aerial photos of actors from the SARD search-and-rescue dataset (University of Rijeka, CC BY 4.0); the boxes come from a YOLOX person detector.",
+  "comment": "SARD demo: the Resolution study layout (ResolutionStudy_SimpleHigh) with real aerial frames from SARD (Sambolek and Ivasic-Kos, University of Rijeka, CC BY 4.0, https://zenodo.org/records/24034563). The images are not in the repository: build them with tools/detect/prepare_sard.py and see docs/sard-demo.md. A target's real flag decides whether its frame shows someone lying or sitting.",
+  "uIOptions": [
+    {
+      "name": "monitor",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "editmode",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "reviewPanel",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "scanButtons",
+      "default": true,
+      "toggleable": true
+    }
+  ],
+  "loggingById": true,
+  "hub": {
+    "lat": 50.928955248687274,
+    "lng": -1.40882186832185
+  },
+  "uncertaintyRadius": 20.0,
+  "timeLimitSeconds": 480,
+  "deepAllowed": true,
+  "reviewPanel": true,
+  "gameCentre": {
+    "lat": 50.929378522204615,
+    "lng": -1.4080147702592285
+  },
+  "agents": [
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.409
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.408
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.407
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.406
+    },
+    {
+      "lat": 50.92880002299894,
+      "lng": -1.405
+    }
+  ],
+  "hazards": [
+    {
+      "lat": 50.93229829426595,
+      "lng": -1.4090726010153958,
+      "type": 1
+    }
+  ],
+  "targets": [
+    {
+      "lat": 50.92450259349932,
+      "lng": -1.405674554768035,
+      "type": 1,
+      "highRes": "sard/scan01_high.jpg",
+      "lowRes": "sard/scan01_low.jpg",
+      "real": false
+    },
+    {
+      "lat": 50.93356393802675,
+      "lng": -1.4114037532238455,
+      "type": 1,
+      "highRes": "sard/scan02_high.jpg",
+      "lowRes": "sard/scan02_low.jpg",
+      "real": true
+    },
+    {
+      "lat": 50.93134610043392,
+      "lng": -1.4035717029003592,
+      "type": 1,
+      "highRes": "sard/scan03_high.jpg",
+      "lowRes": "sard/scan03_low.jpg",
+      "real": true
+    },
+    {
+      "lat": 50.93543008528254,
+      "lng": -1.4052024859814138,
+      "type": 1,
+      "highRes": "sard/scan04_high.jpg",
+      "lowRes": "sard/scan04_low.jpg",
+      "real": false
+    },
+    {
+      "lat": 50.92658807294463,
+      "lng": -1.4115149667324078,
+      "type": 1,
+      "highRes": "sard/scan05_high.jpg",
+      "lowRes": "sard/scan05_low.jpg",
+      "real": true
+    },
+    {
+      "lat": 50.92247369243777,
+      "lng": -1.4129701632885427,
+      "type": 1,
+      "highRes": "sard/scan06_high.jpg",
+      "lowRes": "sard/scan06_low.jpg",
+      "real": false
+    },
+    {
+      "lat": 50.93088629159964,
+      "lng": -1.414236165943572,
+      "type": 1,
+      "highRes": "sard/scan07_high.jpg",
+      "lowRes": "sard/scan07_low.jpg",
+      "real": true
+    },
+    {
+      "lat": 50.92462022635584,
+      "lng": -1.4092209619232365,
+      "type": 1,
+      "highRes": "sard/scan08_high.jpg",
+      "lowRes": "sard/scan08_low.jpg",
+      "real": true
+    }
+  ]
+}

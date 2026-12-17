@@ -41,7 +41,8 @@ _.provide("App.Views.SensorViewer");
  *
  * Built-in detection source: images/detections.json, if present, maps an image path (relative to images/) to a
  * list of detections, e.g. { "Water/Water1High.png": [{ "label": "person", "score": 0.88, "box": [.41,.52,.06,.11] }] }.
- * A YOLO run over the scenario images can write this file offline; no model runs in the browser.
+ * A YOLO run over the scenario images can write this file offline; no model runs in the browser. Images under
+ * images/sard/ (the SARD demo, served from a folder outside the repository) use images/sard/detections.json instead.
  */
 App.SensorViewer = {
     renderers: {},
@@ -220,18 +221,31 @@ App.SensorViewer.feedItem = function (f, old) {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Built-in detection source: images/detections.json (fetched once; absent file = no detections)
+// Built-in detection source: images/detections.json, plus images/sard/detections.json for the SARD demo's frames
+// (fetched once each; an absent file = no detections). A manifest's "_about" may carry "chip" (a short line shown on
+// the image while boxes are on) and "note" (shown under the Detections list); both are copied onto its detections.
 
 (function () {
-    var manifest = null;
-    App.SensorViewer.addDetectionSource(function (item) {
-        if (!manifest) {
-            manifest = $.ajax({url: "images/detections.json", dataType: "json", cache: false})
+    var manifests = {};
+    var folders = [{prefix: "sard/", url: "images/sard/detections.json"}];
+    function load(url) {
+        if (!manifests[url]) {
+            manifests[url] = $.ajax({url: url, dataType: "json", cache: false})
                 .then(function (m) { return m || {}; }, function () { return $.Deferred().resolve({}).promise(); });
         }
-        return manifest.then(function (m) {
-            var key = String(item.src || "").replace(/^images\//, "");
-            return m[key] || m[decodeURIComponent(key)] || null;
+        return manifests[url];
+    }
+    App.SensorViewer.addDetectionSource(function (item) {
+        var key = String(item.src || "").replace(/^images\//, "");
+        try { key = decodeURIComponent(key); } catch (e) { /* keep as is */ }
+        var folder = _.find(folders, function (f) { return key.indexOf(f.prefix) === 0; });
+        return load(folder ? folder.url : "images/detections.json").then(function (m) {
+            var list = m[key];
+            if (!list) return null;
+            var about = m._about || {};
+            return about.chip || about.note ? list.map(function (d) {
+                return _.extend({chip: about.chip, note: about.note}, d);
+            }) : list;
         });
     });
 })();
@@ -295,7 +309,8 @@ App.SensorViewer.addInfoPanel({
             : _.some(viewer.detections, function (d) { return d.simulated; })
             ? "Illustrative only. The scans are staged images, and this box is simulated: it was found on the full-resolution " +
               "image and drawn on this compressed one, as a drone's onboard detector might flag something."
-            : "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
+            : _.find(_.pluck(viewer.detections, "note"), _.identity)
+            || "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
     }
 });
 
@@ -704,9 +719,10 @@ App.Views.SensorViewer = Backbone.View.extend({
         var item = this.items[this.currentImageName];
         this.$(".sv-boxes").prop("hidden", !dets.length && !this.track).toggleClass("is-on", this.showBoxes);
         var simFeed = item && item.simulated && (item.source === "feed" || item.source === "snapshot");
+        var chip = _.find(_.pluck(dets, "chip"), _.identity);
         this.$(".sv-sim-note").text(simFeed ? "Illustrative: simulated camera feed over a staged scan" :
-            "Illustrative: simulated detection on a staged scan")
-            .prop("hidden", !simFeed && (!this.showBoxes || !_.some(dets, function (d) { return d.simulated; })));
+            _.some(dets, function (d) { return d.simulated; }) ? "Illustrative: simulated detection on a staged scan" : chip || "")
+            .prop("hidden", !simFeed && (!this.showBoxes || !(chip || _.some(dets, function (d) { return d.simulated; }))));
         if (!this.showBoxes || !dets.length) return;
         // Line and label sizes are fixed on screen, whatever the zoom; labels are kept inside the image
         var W = c.width, H = c.height, px = W / (this.naturalW || W) / (this.zoom.s || 1);

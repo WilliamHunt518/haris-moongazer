@@ -1,5 +1,6 @@
 package server.controller;
 
+import server.ExternalImages;
 import server.HostedMode;
 import server.Simulator;
 import server.controller.handler.*;
@@ -68,6 +69,13 @@ public class ConnectionController extends AbstractController {
                         return 0;
                     }
 
+                    //Scan images kept outside the repository (the SARD demo frames, see ExternalImages)
+                    if (ExternalImages.isSard(req.getPath())) {
+                        File sard = ExternalImages.sardDir();
+                        if (req.getPath().contains("..")) return 403;   // serveFile's prefix check alone lets "haris_frames.csv" through
+                        return sard == null ? 404 : HttpServer.serveFile(sard, ExternalImages.SARD_PREFIX, req, resp);
+                    }
+
                     //If not endpoint then handle as file request.
                     return fileHandler.serve(req, resp);
                 }
@@ -129,6 +137,13 @@ public class ConnectionController extends AbstractController {
                     if (page.getPath().startsWith(dir.getCanonicalPath()) && MapsKey.isHtml(page)) {
                         MapsKey.serveHtml(page, resp);
                         return 0;
+                    }
+
+                    //Scan images kept outside the repository (the SARD demo frames, see ExternalImages)
+                    if (ExternalImages.isSard(req.getPath())) {
+                        File sard = ExternalImages.sardDir();
+                        if (req.getPath().contains("..")) return 403;   // serveFile's prefix check alone lets "haris_frames.csv" through
+                        return sard == null ? 404 : HttpServer.serveFile(sard, ExternalImages.SARD_PREFIX, req, resp);
                     }
 
                     //If not endpoint then handle as file request.
