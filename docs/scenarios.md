@@ -259,6 +259,14 @@ A `scouting` block turns a scenario into the AAMAS 2023 demo (Hunt et al., *Demo
 ]
 ```
 
+## localData
+
+For scenarios that need files which are not in the repository, such as images under their own licence. While `file` (a path under `server/web/`) is missing, the operator sees `help` instead of `gameDescription`. Example: `SARD_Demo.json` ([SARD detector demo](sard-demo.md)).
+
+```json
+"localData": { "file": "images/SARD/detections.json", "help": "Run python tools/detect/sard_demo.py first." }
+```
+
 ## Real vehicles
 
 A `realVehicles` block lets real drones join the mission through the vehicle gateway, within a geofence and altitude and speed limits. Without it, real drones are refused. Example: `RealVehicles_Test.json`. Keys, safety rules and the protocol are in [Real vehicles](real-vehicles.md).

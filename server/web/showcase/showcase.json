@@ -81,7 +81,8 @@
         {"label": "Simple, revisits allowed", "file": "ResolutionStudy_SimpleHigh.json"},
         {"label": "Simple, compressed only", "file": "ResolutionStudy_SimpleLow.json"},
         {"label": "Tutorial", "file": "ResolutionStudy_Tutorial.json"},
-        {"label": "With camera feeds", "file": "VideoFeeds_Demo.json"}
+        {"label": "With camera feeds", "file": "VideoFeeds_Demo.json"},
+        {"label": "Trained detector on real drone frames", "file": "SARD_Demo.json"}
       ]
     },
     {

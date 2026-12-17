@@ -39,7 +39,8 @@ _.provide("App.Views.SensorViewer");
  * video's clock. "Take snapshot" turns the shown frame into a scan to review; snapshots stay in this browser and
  * decisions on them are logged through POST /feeds/log. See docs/video-feeds.md.
  *
- * Built-in detection source: images/detections.json, if present, maps an image path (relative to images/) to a
+ * Built-in detection source: images/detections.json, if present (or detections.json in the image's top folder, e.g.
+ * images/SARD/detections.json, for sets kept out of the repository), maps an image path (relative to images/) to a
  * list of detections, e.g. { "Water/Water1High.png": [{ "label": "person", "score": 0.88, "box": [.41,.52,.06,.11] }] }.
  * A YOLO run over the scenario images can write this file offline; no model runs in the browser. Images under
  * images/sard/ (the SARD demo, served from a folder outside the repository) use images/sard/detections.json instead.
@@ -221,31 +222,22 @@ App.SensorViewer.feedItem = function (f, old) {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Built-in detection source: images/detections.json, plus images/sard/detections.json for the SARD demo's frames
-// (fetched once each; an absent file = no detections). A manifest's "_about" may carry "chip" (a short line shown on
-// the image while boxes are on) and "note" (shown under the Detections list); both are copied onto its detections.
+// Built-in detection source: images/detections.json, then detections.json in the image's top folder under images/ for
+// image sets kept out of the repository (such as images/SARD). Each is fetched once; absent file = no detections.
 
 (function () {
     var manifests = {};
-    var folders = [{prefix: "sard/", url: "images/sard/detections.json"}];
-    function load(url) {
-        if (!manifests[url]) {
-            manifests[url] = $.ajax({url: url, dataType: "json", cache: false})
-                .then(function (m) { return m || {}; }, function () { return $.Deferred().resolve({}).promise(); });
-        }
-        return manifests[url];
+    function manifest(folder) {
+        return manifests[folder] || (manifests[folder] =
+            $.ajax({url: "images/" + folder + "detections.json", dataType: "json", cache: false})
+                .then(function (m) { return m || {}; }, function () { return $.Deferred().resolve({}).promise(); }));
     }
     App.SensorViewer.addDetectionSource(function (item) {
-        var key = String(item.src || "").replace(/^images\//, "");
-        try { key = decodeURIComponent(key); } catch (e) { /* keep as is */ }
-        var folder = _.find(folders, function (f) { return key.indexOf(f.prefix) === 0; });
-        return load(folder ? folder.url : "images/detections.json").then(function (m) {
-            var list = m[key];
-            if (!list) return null;
-            var about = m._about || {};
-            return about.chip || about.note ? list.map(function (d) {
-                return _.extend({chip: about.chip, note: about.note}, d);
-            }) : list;
+        if (!/^images\//.test(item.src || "")) return null;
+        var key = item.src.replace(/^images\//, ""), top = key.indexOf("/") > 0 ? key.slice(0, key.indexOf("/") + 1) : "";
+        function pick(m) { return m[key] || m[decodeURIComponent(key)] || null; }
+        return manifest("").then(function (m) {
+            return pick(m) || (top ? manifest(top).then(pick) : null);
         });
     });
 })();
