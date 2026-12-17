@@ -813,7 +813,8 @@ public class Simulator {
             } else if (GsonUtils.getValue(obj, "legacyStudyPhysics") instanceof Boolean b) {
                 state.setLegacyStudyPhysics(b);
             }
-            this.state.setGameDescription(GsonUtils.getValue(obj, "gameDescription"));
+            String notReady = LocalData.notice(webRef, GsonUtils.getValue(obj, "localData"));
+            this.state.setGameDescription(notReady != null ? notReady : GsonUtils.getValue(obj, "gameDescription"));
             Object centre = GsonUtils.getValue(obj, "gameCentre");
             this.state.setGameCentre(new Coordinate(GsonUtils.getValue(centre, "lat"), GsonUtils.getValue(centre, "lng")));
 

@@ -178,3 +178,7 @@ __pycache__/
 
 # Detector weights for tools/detect (downloaded, not committed)
 *.onnx
+
+# SARD detector demo (docs/sard-demo.md): the downloaded model and images, and the scans prepared from them
+local-data/
+server/web/images/SARD/

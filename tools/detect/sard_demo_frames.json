@@ -1,0 +1,17 @@
+{
+  "_about": "SARD frames shown by SARD_Demo.json: image name, and the top-left corner of the 1280 x 720 scan cut from it. All are from locations the detector was not trained on.",
+  "scans": [
+    {"scan": "scan-01", "frame": "gss278", "crop": [606, 328]},
+    {"scan": "scan-02", "frame": "gss195", "crop": [640, 60]},
+    {"scan": "scan-03", "frame": "gss1970", "crop": [0, 360]},
+    {"scan": "scan-04", "frame": "gss132", "crop": [640, 240]},
+    {"scan": "scan-05", "frame": "gss108", "crop": [381, 32]},
+    {"scan": "scan-06", "frame": "gss2078", "crop": [343, 201]},
+    {"scan": "scan-07", "frame": "gss184", "crop": [0, 120]},
+    {"scan": "scan-08", "frame": "gss213", "crop": [0, 0]},
+    {"scan": "scan-09", "frame": "gss2016", "crop": [0, 300]},
+    {"scan": "scan-10", "frame": "gss165", "crop": [640, 360]},
+    {"scan": "scan-11", "frame": "gss146", "crop": [240, 60]},
+    {"scan": "scan-12", "frame": "gss28", "crop": [640, 128]}
+  ]
+}
