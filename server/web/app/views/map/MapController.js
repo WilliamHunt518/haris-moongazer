@@ -664,6 +664,9 @@ var MapController = {
             $('#monitor').prop("checked", false);
         }
 
+        // The corner notices are about the map (their links pan it) and would cover the scan
+        $("body").toggleClass("mg-scans-open", modeFlag === 3 && !!self.views.sensorViewer);
+
         this.drawing.setDrawingMode(null);
         this.hideForGametype();
         MapAgentController.updateAllAgentMarkerIcons(true)
