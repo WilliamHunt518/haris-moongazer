@@ -144,8 +144,12 @@ public class Constraint implements Comparable<Constraint>{
 		others.remove(var);
 
 		Message message = new Message(this, var);
+		// The maximizer tries every combination of the other agents' choices, which explodes when many agents are joined
+		// to one task. The standard utility only depends on who picks this task, so its maximum can be computed directly.
+		boolean direct = this.function.getClass() == EvaluationFunction.class && !this.task.getId().equals("none");
 		for(State dom : var.getDomains()){
-			Double maxVal = this.maximizer.getMaxValue(this, others, this.values, var, dom);
+			Double maxVal = direct ? this.function.maxOverOthers(this, others, this.values, var, dom)
+					: this.maximizer.getMaxValue(this, others, this.values, var, dom);
 			message.setValue(dom, maxVal);
 		}
 

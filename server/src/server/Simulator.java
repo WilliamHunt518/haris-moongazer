@@ -370,6 +370,7 @@ public class Simulator {
 
                 } else {
                     checkAgentsForTimeout();
+                    allocator.coverWaitingScans();
 
                     Hub hub = state.getHub();
                     if (hub instanceof AgentHub ah) {

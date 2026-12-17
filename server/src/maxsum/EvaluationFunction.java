@@ -7,6 +7,7 @@ import server.model.agents.Agent;
 import server.model.task.Task;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -18,6 +19,8 @@ import java.util.Map;
 //This is used to evaluate allocations
 public class EvaluationFunction{
 	
+	private static final double TOO_MANY = -10000.0, TOO_FEW = -1000.0;
+
 	protected MultiKeyMap<Variable, State, Double> utilityTable;
 
 	public EvaluationFunction(){
@@ -118,9 +121,9 @@ public class EvaluationFunction{
 
 		double value = 0.0;
 		if ((vars.size()+task.getAgents().size()) > task.getGroup()) {	
-			value =  -10000.0;
+			value = TOO_MANY;
 		} else if ((vars.size()+task.getAgents().size())!= task.getGroup()) {
-			value = -1000.0;
+			value = TOO_FEW;
 
 		} else {
 			value = computeUtilities(vars, domains);
@@ -136,6 +139,55 @@ public class EvaluationFunction{
 		*/
 		return value;
 
+	}
+
+
+	/**
+	 * Same result as Maximizer.computeMaxValue, without trying every combination: the best value of this task's utility
+	 * plus the others' messages, given var's choice. Each of the others either picks this task or its best alternative,
+	 * so for each number of agents on the task the best ones are those that gain most from picking it.
+	 */
+	double maxOverOthers(Constraint constraint, List<Variable> others, MultiKeyMap<Variable, State, Double> values,
+			Variable var, State dom) {
+		Task task = constraint.getTask();
+		boolean self = dom.getTask() == task;
+		int present = task.getAgents().size() + (self ? 1 : 0);
+
+		double base = 0.0;                              // everyone on their best alternative
+		List<Double> gains = new ArrayList<>();         // from picking this task instead
+		List<Double> gainsWithUtility = new ArrayList<>();
+		for (Variable v : others) {
+			double alternative = Double.NEGATIVE_INFINITY, pick = 0.0, utility = 0.0;
+			for (State d : v.getDomains()) {
+				Double message = values.get(v, d);
+				double m = message == null ? 0.0 : message;
+				if (d.getTask() == task) {
+					pick = m;
+					utility = computeUtility(v, d);
+				} else {
+					alternative = Math.max(alternative, m);
+				}
+			}
+			base += alternative;
+			gains.add(pick - alternative);
+			gainsWithUtility.add(pick + utility - alternative);
+		}
+		gains.sort(Collections.reverseOrder());
+		gainsWithUtility.sort(Collections.reverseOrder());
+
+		double best = Double.NEGATIVE_INFINITY, sum = 0.0, sumWithUtility = 0.0;
+		for (int picked = 0; picked <= others.size(); picked++) {
+			if (picked > 0) {
+				sum += gains.get(picked - 1);
+				sumWithUtility += gainsWithUtility.get(picked - 1);
+			}
+			int total = present + picked;
+			double value = total > task.getGroup() ? TOO_MANY + sum
+					: total < task.getGroup() ? TOO_FEW + sum
+					: sumWithUtility + (self ? computeUtility(var, dom) : 0.0);
+			best = Math.max(best, base + value);
+		}
+		return best;
 	}
 
 
