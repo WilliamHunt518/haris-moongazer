@@ -33,7 +33,11 @@ Twelve scans, listed in `tools/detect/sard_demo_frames.json`, each a 1280 x 720 
 | 7 with a person lying or sitting | finds someone in 6, misses the person in 1 |
 | 5 with nobody | correctly empty in 3, boxes a rock in 2 |
 
-All twelve come from places the detector was not trained on. The compressed scan carries the same boxes as the sharp one, because the drone would run the detector on its own full-resolution frame before sending a small image.
+All twelve come from places the detector was not trained on. The compressed scan carries the same boxes as the sharp one, because the drone would run the detector on its own full-resolution frame before sending a small image. On the compressed scan they are labelled "possible person" and have no score, since a score could give the answer away before anyone looks. Every compressed scan has at least one box (the best candidate at any score), because in the story the drone flagged something there. While boxes are on, the image carries a small "Real drone image: SARD dataset (actors), CC BY 4.0" line, and the Detections panel explains the boxes.
+
+To choose the scans automatically instead of using the hand-picked list, run `python tools/detect/sard_demo.py --pick --eval-list <split file>`. It reads the SARD annotations and rewrites `sard_demo_frames.json` so each scan matches its target's `real` flag in the scenario: someone lying or sitting in the crop (lying first), or nobody down in it. Pass the training run's split file (any format; frame names are picked out of it) to use only held-out scenes. `--seed` repeats a choice and `--gap` (30) keeps scans away from neighbouring video frames.
+
+On the launch page the variant is hidden until `images/SARD/detections.json` exists, so the public demo, which has no SARD images, does not offer it.
 
 ## The detector
 

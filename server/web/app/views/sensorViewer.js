@@ -234,7 +234,13 @@ App.SensorViewer.feedItem = function (f, old) {
     App.SensorViewer.addDetectionSource(function (item) {
         if (!/^images\//.test(item.src || "")) return null;
         var key = item.src.replace(/^images\//, ""), top = key.indexOf("/") > 0 ? key.slice(0, key.indexOf("/") + 1) : "";
-        function pick(m) { return m[key] || m[decodeURIComponent(key)] || null; }
+        // A manifest's "_about" may carry "chip" (a short line shown on the image while boxes are on) and "note"
+        // (shown under the Detections list); both are copied onto its detections
+        function pick(m) {
+            var list = m[key] || m[decodeURIComponent(key)] || null, about = m._about || {};
+            return list && (about.chip || about.note)
+                ? list.map(function (d) { return _.extend({chip: about.chip, note: about.note}, d); }) : list;
+        }
         return manifest("").then(function (m) {
             return pick(m) || (top ? manifest(top).then(pick) : null);
         });
@@ -300,7 +306,8 @@ App.SensorViewer.addInfoPanel({
             : _.some(viewer.detections, function (d) { return d.simulated; })
             ? "Illustrative only. The scans are staged images, and this box is simulated: it was found on the full-resolution " +
               "image and drawn on this compressed one, as a drone's onboard detector might flag something."
-            : "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
+            : _.find(_.pluck(viewer.detections, "note"), _.identity)
+            || "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
     }
 });
 
@@ -709,9 +716,10 @@ App.Views.SensorViewer = Backbone.View.extend({
         var item = this.items[this.currentImageName];
         this.$(".sv-boxes").prop("hidden", !dets.length && !this.track).toggleClass("is-on", this.showBoxes);
         var simFeed = item && item.simulated && (item.source === "feed" || item.source === "snapshot");
+        var chip = _.find(_.pluck(dets, "chip"), _.identity);
         this.$(".sv-sim-note").text(simFeed ? "Illustrative: simulated camera feed over a staged scan" :
-            "Illustrative: simulated detection on a staged scan")
-            .prop("hidden", !simFeed && (!this.showBoxes || !_.some(dets, function (d) { return d.simulated; })));
+            _.some(dets, function (d) { return d.simulated; }) ? "Illustrative: simulated detection on a staged scan" : chip || "")
+            .prop("hidden", !simFeed && (!this.showBoxes || !(chip || _.some(dets, function (d) { return d.simulated; }))));
         if (!this.showBoxes || !dets.length) return;
         // Line and label sizes are fixed on screen, whatever the zoom; labels are kept inside the image
         var W = c.width, H = c.height, px = W / (this.naturalW || W) / (this.zoom.s || 1);
