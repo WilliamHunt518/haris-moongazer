@@ -12,6 +12,8 @@ var MapImageController = {
         this.classify = _.bind(this.classify, context);
         this.classifyWithPrio = _.bind(this.classifyWithPrio, context);
         this.referDeep = _.bind(this.referDeep, context);
+        this.requestDeep = _.bind(this.requestDeep, context);
+        this.isDeepRequested = _.bind(this.isDeepRequested, context);
         this.getCurrentImageId = _.bind(this.getCurrentImageId, context);
         this.triggerImage = _.bind(this.triggerImage, context);
         this.reset = _.bind(this.reset, context);
@@ -133,28 +135,20 @@ var MapImageController = {
         }
     },
     referDeep: function () {
-        var self = this;
-        var tgtId = this.views.review.currentImageName;
-
-        if (!MapImageController.requestedIds.includes(tgtId)) {
-            MapImageController.requestedIds.push(tgtId);
-            var marker = self.$el.gmap("get", "markers")[tgtId];
-
-            var newId = "[" + tgtId + "]";
-            var existingMarker = self.$el.gmap("get", "markers")[newId];
-            console.log("Marker is: " + tgtId + " with marker at " + marker.getPosition());
-            if (!existingMarker) {
-                marker.setOptions({labelContent: newId});
-                MapTaskController.addDeepScanTask(marker.getPosition());
-                var icon = self.icons.TargetDeepScan;
-                marker.setIcon(icon.Image)
-            } else {
-                console.log("Already pressed")
-            }
-
-            MapController.clearReviewImage();
-        }
-
+        if (MapImageController.requestDeep(this.views.review.currentImageName)) MapController.clearReviewImage();
+    },
+    /** Asks for a high-resolution revisit of a target, once. Returns whether it was asked for now. */
+    requestDeep: function (tgtId) {
+        var marker = this.$el.gmap("get", "markers")[tgtId];
+        if (!marker || MapImageController.isDeepRequested(tgtId)) return false;
+        MapImageController.requestedIds.push(tgtId);
+        marker.setOptions({labelContent: "[" + tgtId + "]"});
+        MapTaskController.addDeepScanTask(marker.getPosition());
+        marker.setIcon(this.icons.TargetDeepScan.Image);
+        return true;
+    },
+    isDeepRequested: function (tgtId) {
+        return MapImageController.requestedIds.includes(tgtId) || (this.state.getPendingIds() || []).indexOf(tgtId) >= 0;
     }
 
 };
