@@ -42,8 +42,7 @@ _.provide("App.Views.SensorViewer");
  * Built-in detection source: images/detections.json, if present (or detections.json in the image's top folder, e.g.
  * images/SARD/detections.json, for sets kept out of the repository), maps an image path (relative to images/) to a
  * list of detections, e.g. { "Water/Water1High.png": [{ "label": "person", "score": 0.88, "box": [.41,.52,.06,.11] }] }.
- * A YOLO run over the scenario images can write this file offline; no model runs in the browser. Images under
- * images/sard/ (the SARD demo, served from a folder outside the repository) use images/sard/detections.json instead.
+ * A YOLO run over the scenario images can write this file offline; no model runs in the browser.
  */
 App.SensorViewer = {
     renderers: {},
@@ -301,8 +300,7 @@ App.SensorViewer.addInfoPanel({
             : _.some(viewer.detections, function (d) { return d.simulated; })
             ? "Illustrative only. The scans are staged images, and this box is simulated: it was found on the full-resolution " +
               "image and drawn on this compressed one, as a drone's onboard detector might flag something."
-            : _.find(_.pluck(viewer.detections, "note"), _.identity)
-            || "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
+            : "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
     }
 });
 
@@ -711,10 +709,9 @@ App.Views.SensorViewer = Backbone.View.extend({
         var item = this.items[this.currentImageName];
         this.$(".sv-boxes").prop("hidden", !dets.length && !this.track).toggleClass("is-on", this.showBoxes);
         var simFeed = item && item.simulated && (item.source === "feed" || item.source === "snapshot");
-        var chip = _.find(_.pluck(dets, "chip"), _.identity);
         this.$(".sv-sim-note").text(simFeed ? "Illustrative: simulated camera feed over a staged scan" :
-            _.some(dets, function (d) { return d.simulated; }) ? "Illustrative: simulated detection on a staged scan" : chip || "")
-            .prop("hidden", !simFeed && (!this.showBoxes || !(chip || _.some(dets, function (d) { return d.simulated; }))));
+            "Illustrative: simulated detection on a staged scan")
+            .prop("hidden", !simFeed && (!this.showBoxes || !_.some(dets, function (d) { return d.simulated; })));
         if (!this.showBoxes || !dets.length) return;
         // Line and label sizes are fixed on screen, whatever the zoom; labels are kept inside the image
         var W = c.width, H = c.height, px = W / (this.naturalW || W) / (this.zoom.s || 1);
