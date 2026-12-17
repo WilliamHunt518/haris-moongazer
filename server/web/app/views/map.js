@@ -861,7 +861,13 @@ App.Views.Map = Backbone.View.extend({
         var polyline = this.$el.gmap("get", "overlays > Polyline", [])[lineId];
 
 
-        var route = isTempLine ? agent.getTempRoute() : agent.getRoute();
+        var route = agent ? (isTempLine ? agent.getTempRoute() : agent.getRoute()) : null;
+        // An allocation can exist before its route does (for example a high-res revisit allocated while another is
+        // still running): hide the line until there is a route, instead of throwing and stopping the state updates
+        if (!route || !route.length) {
+            if (polyline) polyline.setMap(null);
+            return;
+        }
         var convertedRoute = route.map(function (c) {
             return new google.maps.LatLng(c.latitude, c.longitude);
         });

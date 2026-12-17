@@ -16,7 +16,11 @@ The twelve scans are listed in sard_demo_frames.json (hand-picked). To choose th
 annotations, so each scan matches its target's "real" flag in the scenario (someone lying or sitting in the crop, or
 nobody down), add --pick, ideally with --eval-list <the training run's split file> to use only held-out scenes:
 
-    python tools/detect/sard_demo.py --pick --eval-list local-data/sard/splits.json
+    python tools/detect/sard_demo.py --pick --eval-list local-data/sard/sard_val.json local-data/sard/sard_test.json
+
+(the validation and test split files from the training bundle; never sard_train.json, whose scenes the model saw).
+The hand-picked list is the better demo: --pick's "no casualty" crops avoid people altogether, but it cannot judge
+what else is in them.
 
 Writes server/web/images/SARD/ (git-ignored): a sharp and a compressed version of each scan, and detections.json.
 Runs offline; the browser and the HARIS server never run the model.
@@ -31,6 +35,7 @@ MODEL = "sard_yolox_m_best.onnx"
 CROP = (1280, 720)          # size of a scan, cut from the 1920 x 1080 frame
 LOW = (384, 216)            # size of the compressed version
 NET_W, NET_H = 1280, 736    # model input
+MIN_BOX = 24                # smallest box (px in the frame) used for a compressed scan's fallback box
 
 
 def find(data, name):
@@ -71,10 +76,12 @@ def detect(boxes, score, conf, iou=0.45):
 
 
 def best_in_crop(boxes, score, x0, y0, size=CROP):
-    """The single highest-scoring candidate centred in the crop, at any score, as [x1, y1, x2, y2, score]."""
+    """The single highest-scoring candidate inside the crop, at any score, as [x1, y1, x2, y2, score]. Only boxes of
+    at least person size (MIN_BOX px) lying wholly inside the crop count, so the box is never a sliver at an edge."""
     import numpy as np
-    cx, cy = (boxes[:, 0] + boxes[:, 2]) / 2, (boxes[:, 1] + boxes[:, 3]) / 2
-    inside = (cx >= x0) & (cx < x0 + size[0]) & (cy >= y0) & (cy < y0 + size[1])
+    w, h = boxes[:, 2] - boxes[:, 0], boxes[:, 3] - boxes[:, 1]
+    inside = ((boxes[:, 0] >= x0) & (boxes[:, 2] <= x0 + size[0]) & (boxes[:, 1] >= y0) & (boxes[:, 3] <= y0 + size[1])
+              & (w >= MIN_BOX) & (h >= MIN_BOX))
     if not inside.any():
         return []
     i = int(np.argmax(np.where(inside, score, -1)))
@@ -126,7 +133,8 @@ def annotations(data):
 
 def pick_frames(data, scenario, eval_list, seed, gap):
     """One frame and crop per scenario target: someone lying or sitting in the crop for "real": true (lying first),
-    nobody down in it for "real": false. Frames come from eval_list (the held-out scenes) when given."""
+    nobody at all in it for "real": false (someone standing would make the right answer unclear). Frames come from
+    the eval_list files (the held-out scenes) when given."""
     import random
     import re
     ann = annotations(data)
@@ -134,7 +142,9 @@ def pick_frames(data, scenario, eval_list, seed, gap):
         sys.exit(f"No Pascal VOC annotations under {data}")
     pool = sorted(ann)
     if eval_list:
-        names = set(re.findall(r"[A-Za-z0-9_\-]+", eval_list.read_text(encoding="utf-8", errors="replace")))
+        names = set()
+        for f in eval_list:
+            names |= set(re.findall(r"[A-Za-z0-9_\-]+", f.read_text(encoding="utf-8", errors="replace")))
         pool = [s for s in pool if s in names]
     rng = random.Random(seed)
     rng.shuffle(pool)
@@ -157,8 +167,8 @@ def pick_frames(data, scenario, eval_list, seed, gap):
                 x0 = int(min(max(cx - W * rng.uniform(0.25, 0.75), 0), 1920 - W))
                 y0 = int(min(max(cy - H * rng.uniform(0.25, 0.75), 0), 1080 - H))
             elif not want:
-                spots = [(x, y) for x in (0, 320, 640) for y in (0, 180, 360)
-                         if not any(x <= (o[1] + o[3]) / 2 < x + W and y <= (o[2] + o[4]) / 2 < y + H for o in down)]
+                spots = [(x, y) for x in (0, 320, 640) for y in (0, 180, 360)   # no one at all overlapping the crop
+                         if not any(o[3] > x and o[1] < x + W and o[4] > y and o[2] < y + H for o in ann[s])]
                 if not spots:
                     continue
                 x0, y0 = rng.choice(spots)
@@ -179,7 +189,9 @@ def main():
     ap.add_argument("--conf", type=float, default=0.3, help="minimum score")
     ap.add_argument("--pick", action="store_true",
                     help="choose frames and crops from the SARD annotations and rewrite sard_demo_frames.json")
-    ap.add_argument("--eval-list", type=Path, help="with --pick: file naming the held-out frames (any format)")
+    ap.add_argument("--eval-list", type=Path, nargs="+",
+                    help="with --pick: the held-out split files (any format), e.g. sard_val.json sard_test.json; "
+                         "never the training split")
     ap.add_argument("--seed", type=int, default=7, help="with --pick: repeatable choice")
     ap.add_argument("--gap", type=int, default=30, help="with --pick: minimum frame-number gap between scans")
     a = ap.parse_args()
