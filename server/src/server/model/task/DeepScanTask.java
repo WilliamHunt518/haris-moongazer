@@ -49,6 +49,22 @@ public class DeepScanTask extends Task {
      * @return True if the task has been completed, false otherwise.
      */
     public boolean step() {
+        // A drone that scanned the target and is back at the hub completes the task, even if a later allocation took it
+        // off this task's list (re-running auto-allocation during a revisit did that, and the revisit then never
+        // finished while the drone sat at the hub marked as working). Put it back on the list so that deleting the
+        // finished task frees it, unless it has since been given another task.
+        Coordinate hub = Simulator.instance.getState().getHubLocation();
+        for (Agent agent : scannedAgents) {
+            if (agent.getCoordinate().getDistance(hub) < 3) {
+                Task current = agent.getTask();
+                if ((current == null || current == this) && !getAgents().contains(agent))
+                    getAgents().add(agent);
+                Simulator.instance.getImageController().takeImage(targetToScan, true);
+                setStatus(Task.STATUS_DONE);
+                return true;
+            }
+        }
+
         if (status == STATUS_TODO) {
             boolean hasAnyAgentArrived = false;
             for (Agent agent : getAgents()) {
