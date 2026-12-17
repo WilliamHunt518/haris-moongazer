@@ -826,11 +826,10 @@ public class Allocator {
         }
 
         //Build the factor graph
-        HashMap<Double, Edge> graph = createGraph(agents, tasks);
-        TreeMap<Double, Edge> edgeGraph = new TreeMap<>(graph);
+        List<Edge> graph = createGraph(agents, tasks);
 
         //Remove cycles to form a cycle-free graph using minimum spanning tree
-        MultiMap tree = minimumSpanningTree(edgeGraph);
+        MultiMap tree = minimumSpanningTree(graph);
 
         Variable[] variables = new Variable[agents.size()];
         for (int i = 0; i < agents.size(); ++i) {
@@ -902,20 +901,44 @@ public class Allocator {
         }
 
         //Compute the maxsum solution
-        maxsum.computeSolution(20);
+        // Enough rounds for messages to cross the whole tree (a fixed 20 can be too few for a large swarm)
+        maxsum.computeSolution(Math.max(20, agents.size() + tasks.size() + 1));
         Map<Variable, Domain.State> solution = maxsum.getSolution();
 
+        Map<Agent, Task> picks = new LinkedHashMap<>();
         for (int i = 0; i < maxsum.getVariables().size(); ++i) {
             Variable var = maxsum.getVariables().get(i);
             Domain.State val = solution.get(var);
-
-            Agent agent = var.getAgent();
-            Task task = val.getTask();
-
-            if (task != TASK_NONE) { // task is not none
-                result.put(agent.getId(), task.getId());
-                resultObjs.put(agent, task);  // TEMP
+            if (val.getTask() != TASK_NONE) { // task is not none
+                picks.put(var.getAgent(), val.getTask());
             }
+        }
+
+        // The spanning tree only joins each task to a few agents, so max-sum on its own can leave a task with no
+        // agent while another agent sits idle (two tasks hanging off the same agent, say), and it can put two agents
+        // on a one-agent task. Fix that up: take extra agents off over-full tasks, then give every task that still
+        // needs agents the nearest idle ones.
+        Map<Agent, Map<Task, Double>> distances = new HashMap<>();
+        for (Edge edge : graph) {
+            distances.computeIfAbsent(edge.getAgent(), a -> new HashMap<>()).put(edge.getTask(), edge.getWeight());
+        }
+        Map<Task, Integer> openSlots = new LinkedHashMap<>();
+        for (Task task : tasks) {
+            openSlots.put(task, Math.max(0, task.getGroup() - task.getAgents().size()));
+        }
+        // Same trade-off as max-sum's own utility: distance over priority, so a high-priority task (a requested
+        // high-res scan has priority 100) is filled first when there are not enough agents for every task
+        Map<Agent, Task> repaired = repairCoverage(picks, agents, openSlots,
+                (a, t) -> distances.get(a).get(t) / (t.getPriority() + 1e-6));
+        if (!repaired.equals(picks)) {
+            LOGGER.info(String.format("%s; MSREP; Max-sum coverage repair; %d -> %d agents assigned;",
+                    simulator.getState().getTime(), picks.size(), repaired.size()));
+        }
+        picks = repaired;
+
+        for (Map.Entry<Agent, Task> pick : picks.entrySet()) {
+            result.put(pick.getKey().getId(), pick.getValue().getId());
+            resultObjs.put(pick.getKey(), pick.getValue());  // TEMP
         }
 
         for (Agent _agent : resultObjs.keySet()) { // TEMP
@@ -924,6 +947,53 @@ public class Allocator {
             }
         }
         return result;
+    }
+
+    /**
+     * Makes an allocation cover as many tasks as the agents allow. Agents beyond a task's open slots are taken off
+     * it (furthest first), then free agents fill the tasks that still have open slots, cheapest agent-task pair
+     * first. Assignments that are already fine are kept as they are.
+     * @param picks agent to task, as chosen by the allocator (agents with no task are absent)
+     * @param agents every agent that may be allocated
+     * @param openSlots how many more agents each task needs
+     * @param cost cost of sending an agent to a task (for example its predicted path length)
+     * @return the repaired allocation
+     */
+    static <A, T> Map<A, T> repairCoverage(Map<A, T> picks, List<A> agents, Map<T, Integer> openSlots,
+                                          java.util.function.ToDoubleBiFunction<A, T> cost) {
+        Map<A, T> out = new LinkedHashMap<>();
+        Map<T, List<A>> byTask = new LinkedHashMap<>();
+        for (Map.Entry<A, T> e : picks.entrySet()) {
+            if (openSlots.containsKey(e.getValue())) {
+                byTask.computeIfAbsent(e.getValue(), t -> new ArrayList<>()).add(e.getKey());
+            }
+        }
+        Map<T, Integer> remaining = new LinkedHashMap<>(openSlots);
+        for (Map.Entry<T, List<A>> e : byTask.entrySet()) {
+            T task = e.getKey();
+            List<A> onTask = e.getValue();
+            onTask.sort(Comparator.comparingDouble(a -> cost.applyAsDouble(a, task)));
+            int keep = Math.min(onTask.size(), remaining.get(task));
+            for (int i = 0; i < keep; i++) out.put(onTask.get(i), task);
+            remaining.put(task, remaining.get(task) - keep);
+        }
+
+        List<A> free = new ArrayList<>();
+        for (A agent : agents) if (!out.containsKey(agent)) free.add(agent);
+        List<Map.Entry<A, T>> pairs = new ArrayList<>();
+        for (A agent : free) {
+            for (Map.Entry<T, Integer> slot : remaining.entrySet()) {
+                if (slot.getValue() > 0) pairs.add(new AbstractMap.SimpleEntry<>(agent, slot.getKey()));
+            }
+        }
+        pairs.sort(Comparator.comparingDouble(p -> cost.applyAsDouble(p.getKey(), p.getValue())));
+        for (Map.Entry<A, T> pair : pairs) {
+            if (!out.containsKey(pair.getKey()) && remaining.get(pair.getValue()) > 0) {
+                out.put(pair.getKey(), pair.getValue());
+                remaining.merge(pair.getValue(), -1, Integer::sum);
+            }
+        }
+        return out;
     }
 
     //TODO Alternative allocation algorithm - unused - to remove?
@@ -1051,94 +1121,51 @@ public class Allocator {
 
 
     /* Added by Jack */
-    private HashMap<Double, Edge> createGraph(List<Agent> agents, List<Task> tasks) {
-
-        HashMap<Double, Edge> result = new HashMap<>();
-
+    /**
+     * Every agent-task edge, weighted by the agent's predicted path length to the task.
+     * (This used to be a map keyed by distance, so two edges with the same length overwrote each other and
+     * some agent-task pairs silently disappeared from the graph.)
+     */
+    private List<Edge> createGraph(List<Agent> agents, List<Task> tasks) {
+        List<Edge> result = new ArrayList<>();
         for (Agent agent : agents) {
             for (Task task : tasks) {
                 double distance = agent.predictPathLength(agent.getCoordinate(), task.getCoordinate(), agent.getSpeed());
-                result.put(distance, new Edge(agent, task));
+                result.add(new Edge(agent, task, distance));
             }
         }
         return result;
     }
 
-    //Run MST algorithm on graph of weighted edges between agents and tasks
-    private MultiMap minimumSpanningTree(TreeMap<Double, Edge> graph) {
+    /**
+     * Kruskal's minimum spanning tree over the agent-task graph, with union-find. Max-sum is exact on a tree, and
+     * the tree keeps each task's factor small enough to enumerate. Returns, for each agent, the tasks it is joined to.
+     */
+    static MultiMap minimumSpanningTree(List<Edge> graph) {
         MultiMap result = new MultiMap();
-        List<HashSet<MObject>> nodes = new ArrayList<>();
-
-        //Loop through graph, adding edges if no cycles are created
-        for (Edge edge : graph.values()) {
-            Agent agent = edge.getAgent();
-            Task task = edge.getTask();
-
-            //Initial case
-            if (nodes.size() == 0) {
-                HashSet<MObject> firstSet = new HashSet<>();
-                firstSet.add(agent);
-                firstSet.add(task);
-                nodes.add(firstSet);
-                result.put(agent, task);
-            } else {
-                //Loop through all disjoint sets of nodes
-                boolean needNew = true;
-                for (HashSet<MObject> set : nodes) {
-                    //Neither agent/task is in any set of nodes
-                    if (set.contains(agent) && set.contains(task)) {
-                        needNew = false;
-                        //One agent/task, but not both, is in a set of nodes (XOR)
-                    } else if (set.contains(agent) ^ set.contains(task)) {
-                        if (set.contains(agent)) {
-                            set.add(task);
-                        } else {
-                            set.add(agent);
-                        }
-
-                        if (!result.containsEntry(agent, task)) result.put(agent, task);
-                        needNew = false;
-                    }
-                }
-
-                //If no set contained either (or both) node from edge, create new set
-                if (needNew) {
-                    HashSet<MObject> newSet = new HashSet<>();
-                    newSet.add(agent);
-                    newSet.add(task);
-                    nodes.add(newSet);
-
-                    result.put(agent, task);
-                }
-
-                //Merge sets if they share a node
-                int merged = 0;
-                for (HashSet<MObject> set : nodes) {
-                    int index = nodes.indexOf(set);
-
-                    if (index != nodes.size() - 1) {
-                        if (shareNode(set, nodes.get(index + 1))) {
-                            for (MObject m : nodes.get(index + 1)) {
-                                if (!set.contains(m)) {
-                                    set.add(m);
-                                }
-                            }
-                            merged = index + 1;
-                        }
-                    }
-                }
-                if (merged > 0) nodes.remove(merged);
+        List<Edge> sorted = new ArrayList<>(graph);
+        sorted.sort(Comparator.comparingDouble(Edge::getWeight));
+        Map<Object, Object> parent = new IdentityHashMap<>();
+        for (Edge edge : sorted) {
+            Object rootA = findRoot(parent, edge.getAgent());
+            Object rootT = findRoot(parent, edge.getTask());
+            if (rootA != rootT) {
+                parent.put(rootA, rootT);
+                result.put(edge.getAgent(), edge.getTask());
             }
         }
-
         return result;
     }
 
-    private boolean shareNode(HashSet<MObject> x, HashSet<MObject> y) {
-        for (MObject m : y) {
-            if (x.contains(m)) return true;
+    private static Object findRoot(Map<Object, Object> parent, Object node) {
+        Object root = node;
+        while (parent.containsKey(root)) root = parent.get(root);
+        while (node != root) {  // path compression
+            Object next = parent.get(node);
+            parent.put(node, root);
+            node = next;
         }
-        return false;
+        return root;
     }
 
     /**
@@ -1462,14 +1489,20 @@ public class Allocator {
     }
 
     //Inner class to provide generic pair of Agent-Task
-    private class Edge {
+    static class Edge {
 
         private final Agent agent;
         private final Task task;
+        private final double weight;
 
-        public Edge(Agent agent, Task task) {
+        public Edge(Agent agent, Task task, double weight) {
             this.agent = agent;
             this.task = task;
+            this.weight = weight;
+        }
+
+        public double getWeight() {
+            return this.weight;
         }
 
         public Agent getAgent() {
@@ -1481,7 +1514,7 @@ public class Allocator {
         }
     }
 
-    public class MultiMap extends HashMap<Agent, List<Task>> {
+    public static class MultiMap extends HashMap<Agent, List<Task>> {
 
         private static final long serialVersionUID = 1L;
 

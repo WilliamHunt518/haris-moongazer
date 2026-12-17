@@ -85,6 +85,8 @@ Dragging from an agent to a task (`POST /allocation/allocate`) or pressing auto-
 
 `Allocator` runs the planner named by the scenario's `allocationMethod` (MaxSum by default; also saturated MaxSum, random, MaxSum with overspill, best-first, basic and heuristic bundles, CBAA, CBBA and CBBA coverage). The algorithms live in their own packages so another planner can be added without touching the rest of the server.
 
+MaxSum works on a minimum spanning tree of the agent-task graph, which keeps it fast but joins each task to only a few agents, so on its own it can leave a task with no agent while another agent sits idle. After MaxSum, `Allocator` therefore runs a small coverage repair: it takes extra agents off tasks that already have enough, then gives each task still short of agents the cheapest free agent (distance over priority, so a requested high-res scan goes first). With at least as many free agents as task slots, every task is covered.
+
 `allocationStyle` sets how much of this the operator does. With `manual` and `manualwithstop` the operator assigns or confirms (with `manualwithstop`, agents hold position while the operator edits). With `dynamic`, free agents are given the next task automatically, and the operator can still intervene. The heatmap interface adds `POST /allocation/groupAllocate`, which assigns a cluster of agents to a cluster of tasks at once.
 
 ### Tasks
