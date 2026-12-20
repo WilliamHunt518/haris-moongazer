@@ -75,6 +75,7 @@ AUTOPILOTS = {
 COPTER_TYPES = (M.MAV_TYPE_QUADROTOR, M.MAV_TYPE_HEXAROTOR, M.MAV_TYPE_OCTOROTOR, M.MAV_TYPE_TRICOPTER, M.MAV_TYPE_COAXIAL)
 POSITION_ONLY = 0x0DF8           # SET_POSITION_TARGET type mask: use x, y, z; ignore velocity, acceleration, yaw
 POSITION_VELOCITY = 0x0DC0       # the same, also using velocity (PX4's paced targets)
+USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
 AIRBORNE = 1.5                   # metres above take-off; below this HARIS never gets control
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
@@ -148,6 +149,7 @@ class Drone:
         self.last_beat = self.last_ask = self.last_send = 0.0
         self.legs, self.speed = [], None
         self.reached = False                # PX4: the last leg has been reached (it is still streamed)
+        self.yaw = None                     # PX4: heading to hold, radians from north
         self.rtl_by_haris = False
         self.on_mode = lambda old, new: None
         self.last_text = ""
@@ -252,7 +254,7 @@ class Drone:
     def send_leg(self):
         (lat, lng), alt = self.legs[0]
         self.last_send = time.time()
-        mask, vn, ve = POSITION_ONLY, 0.0, 0.0
+        mask, vn, ve, yaw = POSITION_ONLY, 0.0, 0.0, 0.0
         if self.ap.paced and self.pos and self.alt is not None:
             # A target a little ahead of the drone, moving with it, so it flies at the mission's speed
             north = (lat - self.pos[0]) * METRES_PER_DEGREE
@@ -263,10 +265,17 @@ class Drone:
                 lead = 0.1 * v
                 lat, lng = offset(self.pos, north * lead / d, east * lead / d)
                 mask, vn, ve = POSITION_VELOCITY, v * north / d, v * east / d
+                self.yaw = math.atan2(east, north)
             if abs(alt - self.alt) > 2:
                 alt = self.alt + math.copysign(2, alt - self.alt)
+            # Face the way it flies (ArduPilot does this by itself; PX4 keeps whatever yaw it had), and keep that
+            # heading while it holds
+            if self.yaw is None and self.heading is not None:
+                self.yaw = math.radians(self.heading)
+            if self.yaw is not None:
+                mask, yaw = mask & ~USE_YAW, self.yaw
         self.m.mav.set_position_target_global_int_send(0, self.sysid, 1, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mask,
-                                                       int(lat * 1e7), int(lng * 1e7), alt, vn, ve, 0, 0, 0, 0, 0, 0)
+                                                       int(lat * 1e7), int(lng * 1e7), alt, vn, ve, 0, 0, 0, 0, yaw, 0)
 
     def fly(self, points, speed):
         """Height first, then across, so it never cuts diagonally through something it should have climbed over."""
