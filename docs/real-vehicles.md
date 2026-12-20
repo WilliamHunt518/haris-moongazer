@@ -151,6 +151,16 @@ python tools/vehicles/mavlink_adapter.py --connect udpin:0.0.0.0:14542 --name Ch
 
 Take off as the pilot would (ArduPilot: arm and climb in LOITER; PX4: `px4-commander --instance N arm` then `takeoff`, after setting `MIS_TAKEOFF_ALT`), then type `go` in each adapter. Both autopilots also send to UDP 14550, so one QGroundControl shows every drone. The SITL GPS gives a home anywhere: ArduPilot `--home lat,lng,alt,heading`, PX4 `PX4_HOME_LAT`/`PX4_HOME_LON`/`PX4_HOME_ALT`.
 
+### Everything one drone sends
+
+`tools/vehicles/mavlink_panel.py` is a browser page for one drone: flight state, attitude, a height and speed graph, battery, GPS, CPU, vibration, estimator flags, RC channels, motor outputs, the drone's text messages, and every MAVLink message with its rate (click one to see its fields). It only listens, so give it a copy of the ground station link, not the link the adapter uses:
+
+```bash
+python tools/vehicles/mavlink_panel.py --connect udpin:127.0.0.1:14590 --port 8100 --name Alpha   # then open localhost:8100
+```
+
+Use MAVProxy's `--out` or any UDP splitter to make the copy. Keep away from UDP 14580+N: PX4 instance N listens there.
+
 ## Writing a new adapter
 
 Copy what `fake_drone.py` does, with the real drone underneath:
