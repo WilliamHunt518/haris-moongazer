@@ -1,0 +1,74 @@
+/* Drone screen (drone.html): one real vehicle's telemetry, camera and manual control */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--mg-font); background: var(--mg-bg); color: var(--mg-text); font-size: 14px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--mg-navy); margin: 0; }
+button { font: inherit; }
+
+.dr-top { display: flex; align-items: center; gap: 14px; padding: 10px 18px; background: var(--mg-navy-900); color: #fff; }
+.dr-logo { width: 34px; height: 34px; }
+.dr-title { flex: 1; min-width: 0; }
+.dr-name { font-size: 18px; font-weight: 650; }
+.dr-sub { font-size: 12px; opacity: .75; }
+.dr-pick { font-size: 12px; opacity: .9; display: flex; align-items: center; gap: 6px; }
+.dr-pick select { font: inherit; padding: 4px 6px; border-radius: var(--mg-radius-sm); border: 0; min-width: 140px; }
+.dr-badges { display: flex; gap: 6px; }
+.dr-badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #ffffff22; }
+.dr-badge.ok { background: var(--mg-green); }
+.dr-badge.warn { background: var(--mg-orange); }
+.dr-badge.bad { background: var(--mg-red); }
+
+.dr-banner { margin: 12px 18px 0; padding: 10px 14px; border-radius: var(--mg-radius-sm); background: var(--mg-orange-50); border: 1px solid var(--mg-orange-300); }
+
+.dr-main { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 14px; padding: 14px 18px 18px; }
+@media (max-width: 1100px) { .dr-main { grid-template-columns: 1fr; } }
+.dr-left, .dr-right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+.dr-card { background: var(--mg-surface); border: 1px solid var(--mg-line); border-radius: var(--mg-radius); box-shadow: var(--mg-shadow); padding: 12px 14px; }
+.dr-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.dr-muted { color: var(--mg-muted); font-size: 12px; }
+
+.dr-camera { position: relative; background: #0b1620; border-radius: var(--mg-radius); overflow: hidden; aspect-ratio: 16 / 9; box-shadow: var(--mg-shadow); }
+.dr-camera video, .dr-camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.dr-nocam { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9fb3c0; }
+.dr-hud { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 18px; padding: 8px 12px; font-family: var(--mg-mono); font-size: 13px; color: #e8f5ff; background: linear-gradient(transparent, #000a); }
+.dr-camlabel { position: absolute; top: 8px; left: 10px; font-size: 12px; color: #e8f5ff; background: #0008; padding: 2px 8px; border-radius: 999px; }
+.dr-camlabel:empty { display: none; }
+
+.dr-modes { display: flex; flex-wrap: wrap; gap: 8px; }
+.dr-modes button { padding: 7px 14px; border-radius: var(--mg-radius-sm); border: 1px solid var(--mg-line-strong); background: var(--mg-surface-2); cursor: pointer; }
+.dr-modes button:hover:not(:disabled) { border-color: var(--mg-blue); }
+.dr-modes button.active { background: var(--mg-navy); border-color: var(--mg-navy); color: #fff; }
+.dr-modes .dr-teleop-btn.active { background: var(--mg-orange); border-color: var(--mg-orange); }
+.dr-modes button:disabled { opacity: .45; cursor: not-allowed; }
+
+.dr-teleop { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--mg-line); }
+.dr-pads { display: flex; flex-wrap: wrap; gap: 22px; align-items: center; }
+.dr-pad { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 4px; }
+.dr-pad button { border-radius: 8px; border: 1px solid var(--mg-line-strong); background: var(--mg-surface-2); font-size: 20px; cursor: pointer; touch-action: none; user-select: none; }
+.dr-pad button.on { background: var(--mg-orange); border-color: var(--mg-orange); color: #fff; }
+.dr-pad-mid { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 10px; color: var(--mg-muted); line-height: 1.1; }
+.dr-teleop-side { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.dr-teleop-side input[type=range] { width: 100%; }
+.dr-check { display: flex; gap: 6px; align-items: center; }
+.dr-keys { color: var(--mg-muted); font-size: 12px; }
+.dr-teleop-status { margin-top: 10px; font-weight: 600; color: var(--mg-navy); min-height: 1.3em; }
+.dr-teleop-status.warn { color: var(--mg-orange); }
+.dr-teleop-status.bad { color: var(--mg-red); }
+.dr-safety { margin: 10px 0 0; font-size: 12px; color: var(--mg-muted); }
+
+.dr-tel { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+.dr-tel dt { color: var(--mg-muted); }
+.dr-tel dd { margin: 0; font-variant-numeric: tabular-nums; }
+.dr-tel .dr-bar { display: inline-block; width: 80px; height: 8px; border-radius: 4px; background: var(--mg-line); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.dr-tel .dr-bar i { display: block; height: 100%; background: var(--mg-green-300); }
+
+#dr-map { width: 100%; height: auto; border-radius: var(--mg-radius-sm); background: var(--mg-surface-2); display: block; }
+
+.dr-events-card { flex: 1; }
+.dr-events { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; font-size: 12.5px; }
+.dr-events li { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--mg-surface-2); }
+.dr-events time { color: var(--mg-muted); font-family: var(--mg-mono); min-width: 56px; }
+.dr-events .VSAFE, .dr-events .VLINK-bad { color: var(--mg-red); }
+.dr-events .VCTRL { color: var(--mg-orange); font-weight: 600; }
+.dr-nocam[hidden], .dr-teleop[hidden], .dr-banner[hidden] { display: none; }
+.dr-teleop.off .dr-pad button { opacity: .4; cursor: not-allowed; }

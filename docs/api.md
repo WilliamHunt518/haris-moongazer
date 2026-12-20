@@ -132,7 +132,9 @@ The vehicle gateway for real drones; refused in the online demo. Full protocol i
 | GET | `/vehicles` | | `{protocol, enabled, limits, vehicles}`: the mission's limits and every connected vehicle |
 | POST | `/vehicles` | JSON `{protocol, platform, model, name, position, key, video}` | Register a vehicle. Returns `{id, token, telemetryHz, limits}`. **403** if the mission has no `realVehicles` |
 | POST | `/vehicles/<id>/telemetry` | JSON `{position, heading, battery, control, flightState, command, message}`, header `X-Vehicle-Token` | Report state; the answer carries the latest command. **404**: register again |
-| POST | `/vehicles/<id>/command` | JSON `{type: hold \| rth \| resume}` | Operator command from the map popup |
+| GET | `/vehicles/<id>` | | One vehicle in detail, for the drone screen (telemetry, feed, track, events, teleop state) |
+| POST | `/vehicles/<id>/command` | JSON `{type: hold \| rth \| teleop \| resume}` | Operator command from the map popup or drone screen |
+| POST | `/vehicles/<id>/teleop` | JSON `{vn, ve, vu, yawRate}` | Manual control velocity, repeated while a control is held. **409** unless in teleop with HARIS in control |
 | DELETE | `/vehicles/<id>` | | Remove a vehicle |
 
 ## Legacy
