@@ -7,6 +7,7 @@ HARIS doesn't talk to any drone directly. It runs a **vehicle gateway**: a small
 ```
  DJI drone ⇄ RC ⇄ Android app (controller-msdk5/) ─┐
  ArduPilot / PX4 (MAVLink) ⇄ mavlink_adapter.py ────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
+ Crazyflie (cflib radio or CrazySim) ⇄ crazyflie_adapter.py ┤
  tools/vehicles/fake_drone.py (no hardware) ────────┘                         │
  camera (RTMP/RTSP) ─▶ MediaMTX ─▶ WebRTC ─────────────────────────────▶ View Scans (see video-feeds.md)
 ```
@@ -19,6 +20,8 @@ The gateway thinks in HARIS terms (positions, waypoints, hold, return home); eac
 | DJI (Mobile SDK v5) | `controller-msdk5/` | Written, not yet built or flown. See its [README](../controller-msdk5/README.md). Research and search-and-rescue use only. |
 | ArduPilot copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` | Tested on ArduCopter 4.7 SITL, not yet flown. Needs pymavlink. HARIS flies only in GUIDED mode, after the pilot types `go`; `--steps` makes small typed moves without HARIS. |
 | PX4 copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` (the same adapter) | Tested on PX4 1.16 SITL (SIH), not yet flown. Found from the heartbeat. HARIS flies only in OFFBOARD, after the pilot types `go` from HOLD or POSITION; targets are streamed at 5 Hz and paced to the scenario's `maxSpeed`. If the adapter stops, PX4's offboard-loss failsafe takes over. |
+
+| Crazyflie (Bitcraze) | `tools/vehicles/crazyflie_adapter.py` | Tested on CrazySim (Crazyflie firmware in the loop, MuJoCo physics), not yet flown. Needs cflib and a positioning system (Lighthouse, Loco, motion capture or Flow deck). Maps the Crazyflie's metres to the map with `--origin`, `--x-bearing` and `--scale`; the person running it types `takeoff`, `go`, `hold` and `land`. |
 
 ## Who is in control
 
@@ -160,6 +163,19 @@ python tools/vehicles/mavlink_panel.py --connect udpin:127.0.0.1:14590 --port 81
 ```
 
 Use MAVProxy's `--out` or any UDP splitter to make the copy. Keep away from UDP 14580+N: PX4 instance N listens there.
+
+## Simulated Crazyflies (CrazySim)
+
+[CrazySim](https://github.com/gtfactslab/CrazySim) runs the Crazyflie firmware on a PC against a MuJoCo (or Gazebo) world, and cflib talks to it over UDP. Its MuJoCo backend needs no GPU (`pip install mujoco`). `scenarios/Interop_Crazyflie.json` is a six-task mission for it. Crazyflies fly indoors, so the adapter scales: with `--scale 25`, 1 m in the room is 25 m on the map, and the scenario's 25 m cruise altitude becomes 1 m.
+
+```bash
+# in CrazySim/crazyflie-firmware, after building sitl_make: two drones in one world
+bash tools/crazyflie-simulation/simulator_files/mujoco/launch/sitl_multiagent_text.sh -m cf2x_T350 -f two.txt   # two.txt in drone_spawn_list/: lines "0,0" and "1,0"
+# one adapter per drone (cflib port 19850 + N), then type takeoff, then go
+python tools/vehicles/crazyflie_adapter.py --uri udp://127.0.0.1:19850 --origin 50.929378,-1.408015 --scale 25 --arena 12,12,2 --name Echo
+```
+
+Two things we hit building it on Ubuntu 24.04 (GCC 13): the SITL firmware hung at "Wait for sensor calibration" until `lastWakeTime` in `src/modules/src/stabilizer.c` was declared `TickType_t` (it is 64-bit in the POSIX port, so the 32-bit variable was overwritten); and on a busy machine `src/hal/src/socketlink.c` asserted when its packet queue filled, so drop the packet there instead.
 
 ## Writing a new adapter
 
