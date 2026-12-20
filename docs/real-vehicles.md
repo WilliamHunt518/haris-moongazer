@@ -6,7 +6,7 @@ HARIS doesn't talk to any drone directly. It runs a **vehicle gateway**: a small
 
 ```
  DJI drone ⇄ RC ⇄ Android app (controller-msdk5/) ─┐
- PX4 / ArduPilot (MAVLink) ⇄ bridge (planned) ──────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
+ ArduPilot (MAVLink) ⇄ mavlink_adapter.py ──────────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
  tools/vehicles/fake_drone.py (no hardware) ────────┘                         │
  camera (RTMP/RTSP) ─▶ MediaMTX ─▶ WebRTC ─────────────────────────────▶ View Scans (see video-feeds.md)
 ```
@@ -17,7 +17,8 @@ The gateway thinks in HARIS terms (positions, waypoints, hold, return home); eac
 |---|---|---|
 | Fake drone | `tools/vehicles/fake_drone.py` | Working, Python standard library only. The reference adapter. |
 | DJI (Mobile SDK v5) | `controller-msdk5/` | Written, not yet built or flown. See its [README](../controller-msdk5/README.md). Research and search-and-rescue use only. |
-| MAVLink (PX4, ArduPilot) | planned | Suggested next: a bridge using pymavlink or MAVSDK, tested on PX4 + Gazebo SITL. |
+| ArduPilot copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` | Tested on ArduCopter 4.7 SITL, not yet flown. Needs pymavlink. HARIS flies only in GUIDED mode, after the pilot types `go`; `--steps` makes small typed moves without HARIS. |
+| PX4 (MAVLink) | planned | Suggested: a bridge tested on PX4 + Gazebo SITL. |
 
 ## Who is in control
 
