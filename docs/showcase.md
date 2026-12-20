@@ -101,7 +101,7 @@ The tiles come from one file, `server/web/showcase/showcase.json`, so adding a s
 | `title`, `showcasing`, `description` | The tile's heading, subheading and text. |
 | `image` | A 16:10 image, relative to `server/web/`. Put new images in `server/web/showcase/img/`. WebP keeps them small. |
 | `file` | The scenario the tile launches, relative to `server/web/scenarios/`. |
-| `variants` | Optional. One chip per study condition; the chosen chip's file replaces `file`. |
+| `variants` | Optional. One chip per study condition; the chosen chip's file replaces `file`. A variant with `"needs": "<path under web/>"` is hidden unless that file exists (for data kept out of the repository, such as the SARD demo's images). |
 | `papers` | Optional. Shown on the tile as citations. |
 | `note` | Optional. A short requirement or caveat. |
 

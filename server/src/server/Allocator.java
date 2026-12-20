@@ -63,6 +63,9 @@ public class Allocator {
         //agentsToAllocate.removeIf(agent -> agent.isManuallyControlled() || agent.isTimedOut() || (agent instanceof AgentHub)
         //        || (agent.getTask() !=null && agent.getTask().getType() == Task.TASK_DEEP_SCAN && ((DeepScanTask) agent.getTask()).hasAgentScanned(agent)));
 
+        List<Task> tasksToAllocate = new ArrayList<>(simulator.getState().getTasks());
+        Map<String, String> carryingScans = new HashMap<>();  // drones that took their image and are flying it home
+
         List<Agent> newAgentsToAllocate = new ArrayList<>();
         for (Agent agent : agentsToAllocate) {
             if (agent.isManuallyControlled() || agent.isTimedOut() || (agent instanceof AgentHub) || (agent instanceof AgentProgrammed)) {
@@ -71,6 +74,8 @@ public class Allocator {
                 // Remove, but reassign own task
                 agent.getTask().addAgent(agent);
                 agent.setWorking(true);
+                carryingScans.put(agent.getId(), agent.getAllocatedTaskId());
+                tasksToAllocate.remove(agent.getTask());
             } else {
                 // Keep
                 newAgentsToAllocate.add(agent);
@@ -81,8 +86,6 @@ public class Allocator {
         // Last 2 conditions above filter out the case where it is a Deep scan and this agent has done it.
         //  Note that the sequential nature of logical conjunctions protects against exceptions in this instance
 
-        List<Task> tasksToAllocate = new ArrayList<>(simulator.getState().getTasks());
-
         String allocationStyle = simulator.getState().getAllocationStyle();
         // Remove and ignore deep scans that have been assigned
 
@@ -91,6 +94,14 @@ public class Allocator {
         tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_GROUND);
 
         String allocationMethod = simulator.getState().getAllocationMethod();
+
+        // The methods below clear drones' tasks and tasks' drones as they work. The result is only a proposal until it is
+        // confirmed, so the allocation being flown is put back afterwards: otherwise a drone that reaches its task
+        // before the operator confirms (or after they cancel) never completes it.
+        Map<Agent, String> flownTasks = new LinkedHashMap<>();
+        for (Agent agent : simulator.getState().getAgents()) flownTasks.put(agent, agent.getAllocatedTaskId());
+        Map<Task, List<Agent>> flownAgents = new LinkedHashMap<>();
+        for (Task task : simulator.getState().getTasks()) flownAgents.put(task, new ArrayList<>(task.getAgents()));
 
         if (allocationStyle.equals("bundle")) {
             allocation = computeBundle(allocationMethod, agentsToAllocate, tasksToAllocate, simulator.getState().getEditMode() == 2);
@@ -104,7 +115,16 @@ public class Allocator {
             }
         }
 
+        flownTasks.forEach((agent, taskId) -> {
+            if (taskId != null && simulator.getState().getTask(taskId) != null) agent.setAllocatedTaskId(taskId);
+        });
+        flownAgents.forEach((task, taskAgents) -> {
+            task.getAgents().clear();
+            task.getAgents().addAll(taskAgents);
+        });
+
         if (allocation != null) {
+            allocation.putAll(carryingScans);
             simulator.getState().setTempAllocation(allocation);
 
             //Set temp route of each agent to task coordinate if allocated, else ensure route is empty
@@ -783,17 +803,12 @@ public class Allocator {
     }
 
     protected Map<String, String> runMaxSum(List<Agent> agents, List<Task> tasks) throws IndexOutOfBoundsException {
-        MaxSum maxsum = new MaxSum();
         HashMap<Agent, Task> resultObjs = new HashMap<>(); // TEMP solution
         HashMap<String, String> result = new HashMap<>();
 
         for (Task task : tasks) {
             task.clearAgents();
         }
-
-        System.out.println("Running maxsum");
-        System.out.println(agents);
-        System.out.println(tasks);
 
         //Make sure the assignments won't be modified if the agent is working
         ArrayList<Agent> workingAgents = new ArrayList<>();
@@ -825,98 +840,48 @@ public class Allocator {
             agents.remove(agent);
         }
 
-        //Build the factor graph
-        HashMap<Double, Edge> graph = createGraph(agents, tasks);
-        TreeMap<Double, Edge> edgeGraph = new TreeMap<>(graph);
-
-        //Remove cycles to form a cycle-free graph using minimum spanning tree
-        MultiMap tree = minimumSpanningTree(edgeGraph);
-
-        Variable[] variables = new Variable[agents.size()];
-        for (int i = 0; i < agents.size(); ++i) {
-            Agent agent = agents.get(i);
-
-            // one variable per agent
-            variables[i] = new Variable(agent);
-
-            /* Added by Jack */
-            //Create Domain for this agent only including those tasks in the MST
-            List<Task> validTasks = tree.get(agent);
-            //List<Task> validTasks = tasks;
-            //If agent does not exist in tree (manual allocation), set size to zero
-            int domainSize = 0;
-            if (validTasks != null) domainSize = validTasks.size();
-
-
-            Domain.State[] domain = new Domain.State[domainSize + 1];
-            for (int j = 0; j < domainSize; ++j) {
-                domain[j] = new Domain.State(validTasks.get(j));
+        // One max-sum pass cannot always cover everything. It runs on a spanning tree of the drone-task graph (so that it
+        // converges), which leaves some drones joined to a single task: when five drones sit together, for example, all
+        // are joined to the nearest task and only one of them to the others. So run it again on the drones and tasks
+        // left over until nothing changes, then pair off any that remain, nearest first.
+        List<Agent> freeAgents = new ArrayList<>(agents);
+        Map<Agent, Task> assigned = new LinkedHashMap<>();
+        boolean progress = true;
+        while (progress) {
+            List<Task> openTasks = openTasks(tasks);
+            if (freeAgents.isEmpty() || openTasks.isEmpty()) break;
+            progress = false;
+            for (Map.Entry<Agent, Task> entry : solveMaxSum(freeAgents, openTasks).entrySet()) {
+                // The solution may put too many drones on one task if the messages have not settled
+                if (entry.getValue().getAgents().size() >= entry.getValue().getGroup()) continue;
+                assign(entry.getKey(), entry.getValue(), freeAgents, assigned);
+                progress = true;
             }
-            domain[domainSize] = new Domain.State(TASK_NONE);
-
-            variables[i].addDomains(domain);
         }
-
-
-        maxsum.addVariables(variables);
-
-
-        Constraint[] constraints = new Constraint[tasks.size() + 1];
-        EvaluationFunction func = new EvaluationFunction();
-
-        for (int i = 0; i < tasks.size(); ++i) {
-
-            constraints[i] = new Constraint(tasks.get(i), func);
-        }
-
-        constraints[tasks.size()] = new Constraint(TASK_NONE, func);
-
-        maxsum.addConstraints(constraints);
-        for (int i = 0; i < variables.length; ++i) {
-            Agent agent = agents.get(i);
-
-            if (tree.get(agent) != null) {
-                for (Task t : tree.get(agent)) {
-                    for (Constraint constraint : constraints) {
-                        if ((Task) constraint.getTask() == t) {
-                            variables[i].addConstraint(constraint);
-                        }
-                    }
-                }
-            }
-
-        }
-        for (Constraint constraint : constraints) {
-            for (Variable var : variables) {
-                if (var.getConstraints().contains(constraint)) {
-                    constraint.addVariable(var);
-                }
+        for (Edge edge : createGraph(freeAgents, openTasks(tasks))) {
+            if (freeAgents.contains(edge.getAgent()) && edge.getTask().getAgents().size() < edge.getTask().getGroup()) {
+                assign(edge.getAgent(), edge.getTask(), freeAgents, assigned);
             }
         }
 
-        for (Variable var : variables) {
-            for (Domain.State dom : var.getDomains()) {
-                //TODO Solve nullpointer exception
-                var.getConstraints().get(0).getFunction().computeUtility(var, dom);
-            }
+        // With more tasks than drones something has to wait, but not a revisit the operator asked for: it takes the
+        // nearest drone that was given something else
+        for (Task task : tasks) {
+            if (!(task instanceof DeepScanTask) || !task.getAgents().isEmpty()) continue;
+            assigned.entrySet().stream()
+                    .filter(e -> !(e.getValue() instanceof DeepScanTask))
+                    .map(Map.Entry::getKey)
+                    .min(Comparator.comparingDouble(a -> a.getCoordinate().getDistance(task.getCoordinate())))
+                    .ifPresent(a -> {
+                        assigned.get(a).getAgents().remove(a);
+                        assign(a, task, freeAgents, assigned);
+                    });
         }
 
-        //Compute the maxsum solution
-        maxsum.computeSolution(20);
-        Map<Variable, Domain.State> solution = maxsum.getSolution();
-
-        for (int i = 0; i < maxsum.getVariables().size(); ++i) {
-            Variable var = maxsum.getVariables().get(i);
-            Domain.State val = solution.get(var);
-
-            Agent agent = var.getAgent();
-            Task task = val.getTask();
-
-            if (task != TASK_NONE) { // task is not none
-                result.put(agent.getId(), task.getId());
-                resultObjs.put(agent, task);  // TEMP
-            }
-        }
+        assigned.forEach((agent, task) -> {
+            result.put(agent.getId(), task.getId());
+            task.getAgents().remove(agent);  // only a proposal: confirmAllocation puts drones on tasks
+        });
 
         for (Agent _agent : resultObjs.keySet()) { // TEMP
             if (_agent.getTask() != null) {
@@ -924,6 +889,56 @@ public class Allocator {
             }
         }
         return result;
+    }
+
+    private static List<Task> openTasks(List<Task> tasks) {
+        List<Task> open = new ArrayList<>(tasks);
+        open.removeIf(task -> task.getAgents().size() >= task.getGroup());
+        return open;
+    }
+
+    /** Notes an assignment while allocating. Adds to the list directly, as Task.addAgent can also change the drone's route. */
+    private static void assign(Agent agent, Task task, List<Agent> freeAgents, Map<Agent, Task> assigned) {
+        task.getAgents().add(agent);
+        assigned.put(agent, task);
+        freeAgents.remove(agent);
+    }
+
+    /** One max-sum pass: at most one task for each drone. */
+    private Map<Agent, Task> solveMaxSum(List<Agent> agents, List<Task> tasks) {
+        MaxSum maxsum = new MaxSum();
+
+        // Factor graph: one variable per drone, one constraint per task, joined along a minimum spanning tree so that
+        // it has no cycles
+        MultiMap tree = minimumSpanningTree(createGraph(agents, tasks));
+
+        EvaluationFunction func = new EvaluationFunction();
+        Map<Task, Constraint> constraints = new LinkedHashMap<>();
+        for (Task task : tasks) {
+            constraints.put(task, new Constraint(task, func));
+        }
+        for (Agent agent : agents) {
+            Variable variable = new Variable(agent);
+            for (Task task : tree.getOrDefault(agent, Collections.emptyList())) {
+                variable.addDomain(new Domain.State(task));
+                variable.addConstraint(constraints.get(task));
+                constraints.get(task).addVariable(variable);
+            }
+            variable.addDomain(new Domain.State(TASK_NONE));
+            maxsum.addVariable(variable);
+        }
+        constraints.values().forEach(maxsum::addConstraint);
+
+        // A message needs a step per link, and a tree can be a long chain
+        maxsum.computeSolution(Math.max(20, Math.min(agents.size(), tasks.size()) + 1));
+
+        Map<Agent, Task> solution = new LinkedHashMap<>();
+        Map<Variable, Domain.State> states = maxsum.getSolution();
+        for (Variable variable : maxsum.getVariables()) {
+            Task task = states.get(variable).getTask();
+            if (task != TASK_NONE) solution.put(variable.getAgent(), task);
+        }
+        return solution;
     }
 
     //TODO Alternative allocation algorithm - unused - to remove?
@@ -1050,95 +1065,38 @@ public class Allocator {
     }
 
 
-    /* Added by Jack */
-    private HashMap<Double, Edge> createGraph(List<Agent> agents, List<Task> tasks) {
-
-        HashMap<Double, Edge> result = new HashMap<>();
-
+    /** Every drone-task pair, shortest path first. A list, since pairs can tie: drones parked together all do. */
+    private List<Edge> createGraph(List<Agent> agents, List<Task> tasks) {
+        List<Edge> edges = new ArrayList<>();
         for (Agent agent : agents) {
             for (Task task : tasks) {
                 double distance = agent.predictPathLength(agent.getCoordinate(), task.getCoordinate(), agent.getSpeed());
-                result.put(distance, new Edge(agent, task));
+                edges.add(new Edge(agent, task, distance));
             }
         }
-        return result;
+        edges.sort(Comparator.comparingDouble(Edge::getDistance));
+        return edges;
     }
 
-    //Run MST algorithm on graph of weighted edges between agents and tasks
-    private MultiMap minimumSpanningTree(TreeMap<Double, Edge> graph) {
+    /** The tasks each drone is joined to in a minimum spanning tree of the graph (Kruskal's algorithm). */
+    private MultiMap minimumSpanningTree(List<Edge> edges) {
         MultiMap result = new MultiMap();
-        List<HashSet<MObject>> nodes = new ArrayList<>();
-
-        //Loop through graph, adding edges if no cycles are created
-        for (Edge edge : graph.values()) {
-            Agent agent = edge.getAgent();
-            Task task = edge.getTask();
-
-            //Initial case
-            if (nodes.size() == 0) {
-                HashSet<MObject> firstSet = new HashSet<>();
-                firstSet.add(agent);
-                firstSet.add(task);
-                nodes.add(firstSet);
-                result.put(agent, task);
-            } else {
-                //Loop through all disjoint sets of nodes
-                boolean needNew = true;
-                for (HashSet<MObject> set : nodes) {
-                    //Neither agent/task is in any set of nodes
-                    if (set.contains(agent) && set.contains(task)) {
-                        needNew = false;
-                        //One agent/task, but not both, is in a set of nodes (XOR)
-                    } else if (set.contains(agent) ^ set.contains(task)) {
-                        if (set.contains(agent)) {
-                            set.add(task);
-                        } else {
-                            set.add(agent);
-                        }
-
-                        if (!result.containsEntry(agent, task)) result.put(agent, task);
-                        needNew = false;
-                    }
-                }
-
-                //If no set contained either (or both) node from edge, create new set
-                if (needNew) {
-                    HashSet<MObject> newSet = new HashSet<>();
-                    newSet.add(agent);
-                    newSet.add(task);
-                    nodes.add(newSet);
-
-                    result.put(agent, task);
-                }
-
-                //Merge sets if they share a node
-                int merged = 0;
-                for (HashSet<MObject> set : nodes) {
-                    int index = nodes.indexOf(set);
-
-                    if (index != nodes.size() - 1) {
-                        if (shareNode(set, nodes.get(index + 1))) {
-                            for (MObject m : nodes.get(index + 1)) {
-                                if (!set.contains(m)) {
-                                    set.add(m);
-                                }
-                            }
-                            merged = index + 1;
-                        }
-                    }
-                }
-                if (merged > 0) nodes.remove(merged);
+        Map<MObject, MObject> parent = new IdentityHashMap<>();
+        for (Edge edge : edges) {
+            MObject agentRoot = root(parent, edge.getAgent());
+            MObject taskRoot = root(parent, edge.getTask());
+            if (agentRoot != taskRoot) {  // not joined yet, so no cycle
+                parent.put(agentRoot, taskRoot);
+                result.put(edge.getAgent(), edge.getTask());
             }
         }
-
         return result;
     }
 
-    private boolean shareNode(HashSet<MObject> x, HashSet<MObject> y) {
-        for (MObject m : y) {
-            if (x.contains(m)) return true;
-        }
-        return false;
+    private static MObject root(Map<MObject, MObject> parent, MObject node) {
+        MObject next;
+        while ((next = parent.get(node)) != null) node = next;
+        return node;
     }
 
     /**
@@ -1191,6 +1149,32 @@ public class Allocator {
         }
         runAutoAllocation();
         confirmAllocation(simulator.getState().getTempAllocation());
+    }
+
+    /**
+     * Sends idle drones to revisits nobody is on. With more revisits than free drones some have to wait, and where
+     * drones only take tasks when the operator allocates, nothing else would pick those up when a drone comes free.
+     */
+    public void coverWaitingScans() {
+        for (Task task : new ArrayList<>(simulator.getState().getTasks())) {
+            if (!(task instanceof DeepScanTask) || !task.getAgents().isEmpty() || task.getStatus() == Task.STATUS_DONE) continue;
+            Agent nearest = null;
+            for (Agent agent : simulator.getState().getAgents()) {
+                if (!(agent instanceof AgentVirtual av) || agent instanceof Hub || agent instanceof AgentProgrammed
+                        || !av.isAlive() || agent.isTimedOut() || agent.isManuallyControlled() || agent.isWorking()
+                        || agent.getTask() != null) continue;
+                if (nearest == null || agent.getCoordinate().getDistance(task.getCoordinate())
+                        < nearest.getCoordinate().getDistance(task.getCoordinate())) nearest = agent;
+            }
+            if (nearest == null) return;
+            nearest.setAllocatedTaskId(task.getId());
+            task.addAgent(nearest);  // also sets the route there and home
+            nearest.resume();
+            simulator.getState().getAllocation().put(nearest.getId(), task.getId());
+            simulator.getState().getTempAllocation().put(nearest.getId(), task.getId());
+            LOGGER.info(String.format("%s; SCNAS; Idle agent sent to a waiting scan (agentId, taskId); %s; %s",
+                    simulator.getState().getTime(), nearest.getId(), task.getId()));
+        }
     }
 
     /**
@@ -1466,10 +1450,16 @@ public class Allocator {
 
         private final Agent agent;
         private final Task task;
+        private final double distance;
 
-        public Edge(Agent agent, Task task) {
+        public Edge(Agent agent, Task task, double distance) {
             this.agent = agent;
             this.task = task;
+            this.distance = distance;
+        }
+
+        public double getDistance() {
+            return this.distance;
         }
 
         public Agent getAgent() {

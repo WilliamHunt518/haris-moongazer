@@ -88,6 +88,7 @@ The server holds **one mission at a time**, shared by every browser that connect
 | [Architecture](docs/architecture.md) | How the server, the browser client, allocation, the drone programmer and PFM fit together |
 | [REST API](docs/api.md) | Every HTTP endpoint the server exposes |
 | [Camera and video feeds](docs/video-feeds.md) | Recorded and live drone camera feeds in View Scans, snapshots, and the MediaMTX relay |
+| [SARD detector demo](docs/sard-demo.md) | View Scans with real drone images and a trained person detector; model and images downloaded separately |
 | [Contributing](CONTRIBUTING.md) | Branches, building, CI, and the rules for new features |
 | [Real vehicles](docs/real-vehicles.md) | Real drones in a mission: the vehicle gateway, safety limits, the drone screen with manual control, the fake drone and the DJI app |
 | [Old real-drone link and manual control](docs/legacy/real-drones.md) | The HutSim-era Android app and manual-control code, kept for reference |

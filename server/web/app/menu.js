@@ -91,7 +91,9 @@ function menuInit() {
             return "<li>" + esc(p.cite) + " · <em>" + esc(p.venue) + "</em>, " + esc(p.year) + "</li>";
         }).join("");
         var variants = (t.variants || []).map(function (v, i) {
-            return '<button class="mg-chip" type="button" data-file="' + esc(v.file) + '" aria-pressed="' + (v.file === t.file) + '">' + esc(v.label) + '</button>';
+            // "needs": a file under web/ that must exist (data kept out of the repository); hidden until it is found
+            return '<button class="mg-chip" type="button" data-file="' + esc(v.file) + '" aria-pressed="' + (v.file === t.file) + '"' +
+                (v.needs ? ' data-needs="' + esc(v.needs) + '" hidden' : '') + '>' + esc(v.label) + '</button>';
         }).join("");
 
         var tile = $(
@@ -134,6 +136,10 @@ function menuInit() {
             $(this).attr("aria-pressed", "true");
             tile.find(".mg-file").text(selected);
             showWatch();
+        });
+        tile.find(".mg-chip[data-needs]").each(function () {
+            var chip = $(this);
+            $.ajax({url: chip.data("needs"), dataType: "text", cache: false}).done(function () { chip.prop("hidden", false); });
         });
         button.on("click", function () { launchScenario(selected, button); });
         tile.find(".mg-tile-media").on("click", function () { launchScenario(selected, button); });

@@ -39,7 +39,8 @@ _.provide("App.Views.SensorViewer");
  * video's clock. "Take snapshot" turns the shown frame into a scan to review; snapshots stay in this browser and
  * decisions on them are logged through POST /feeds/log. See docs/video-feeds.md.
  *
- * Built-in detection source: images/detections.json, if present, maps an image path (relative to images/) to a
+ * Built-in detection source: images/detections.json, if present (or detections.json in the image's top folder, e.g.
+ * images/SARD/detections.json, for sets kept out of the repository), maps an image path (relative to images/) to a
  * list of detections, e.g. { "Water/Water1High.png": [{ "label": "person", "score": 0.88, "box": [.41,.52,.06,.11] }] }.
  * A YOLO run over the scenario images can write this file offline; no model runs in the browser.
  */
@@ -220,18 +221,30 @@ App.SensorViewer.feedItem = function (f, old) {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Built-in detection source: images/detections.json (fetched once; absent file = no detections)
+// Built-in detection source: images/detections.json, then detections.json in the image's top folder under images/ for
+// image sets kept out of the repository (such as images/SARD). Each is fetched once; absent file = no detections.
 
 (function () {
-    var manifest = null;
+    var manifests = {};
+    function manifest(folder) {
+        return manifests[folder] || (manifests[folder] =
+            $.ajax({url: "images/" + folder + "detections.json", dataType: "json", cache: false})
+                .then(function (m) { return m || {}; }, function () { return $.Deferred().resolve({}).promise(); }));
+    }
     App.SensorViewer.addDetectionSource(function (item) {
-        if (!manifest) {
-            manifest = $.ajax({url: "images/detections.json", dataType: "json", cache: false})
-                .then(function (m) { return m || {}; }, function () { return $.Deferred().resolve({}).promise(); });
+        if (!/^images\//.test(item.src || "")) return null;
+        var key = item.src.replace(/^images\//, ""), top = key.indexOf("/") > 0 ? key.slice(0, key.indexOf("/") + 1) : "";
+        // A manifest's "_about" may carry "chip" (a short line shown on the image while boxes are on) and "note"
+        // (shown under the Detections list); both are copied onto its detections
+        function pick(m) {
+            var list = m[key] || m[decodeURIComponent(key)] || null, about = m._about || {};
+            // ...plus one entry without a box, so the credit and note show on an image where nothing was detected
+            return list && (about.chip || about.note)
+                ? list.map(function (d) { return _.extend({chip: about.chip, note: about.note}, d); })
+                    .concat([{chip: about.chip, note: about.note}]) : list;
         }
-        return manifest.then(function (m) {
-            var key = String(item.src || "").replace(/^images\//, "");
-            return m[key] || m[decodeURIComponent(key)] || null;
+        return manifest("").then(function (m) {
+            return pick(m) || (top ? manifest(top).then(pick) : null);
         });
     });
 })();
@@ -266,26 +279,13 @@ App.SensorViewer.addInfoPanel({
 });
 
 App.SensorViewer.addInfoPanel({
-    id: "versions", title: "Versions",
-    render: function (item, el, viewer) {
-        if (!item.versions || item.versions.length < 2) return false;
-        el.innerHTML = "";
-        item.versions.slice().reverse().forEach(function (v) {
-            var b = document.createElement("button");
-            b.type = "button";
-            b.className = "sv-version" + (v.src === viewer.shownSrc ? " is-active" : "");
-            b.innerHTML = "<img alt='' src='" + _.escape(v.src) + "'><span><b>" + (v.resolution === "high" ? "High res" : "Low res") +
-                "</b><small>" + (v.receivedAt != null ? App.SensorViewer.fmtTime(v.receivedAt) : "") + "</small></span>";
-            b.addEventListener("click", function () { viewer.showVersion(v.src); });
-            el.appendChild(b);
-        });
-    }
-});
-
-App.SensorViewer.addInfoPanel({
     id: "detections", title: "Detections",
     render: function (item, el, viewer) {
-        if (!viewer.detections || !viewer.detections.length) return false;
+        if (!viewer.detections || !viewer.detections.length) {
+            if (!viewer.detectionMeta || !viewer.detectionMeta.note) return false;
+            el.innerHTML = "<p>Nothing detected on this image.</p><div class='sv-note'>" + _.escape(viewer.detectionMeta.note) + "</div>";
+            return;
+        }
         el.innerHTML = "<ul class='sv-det-list'>" + viewer.detections.map(function (d, i) {
             return "<li><i style='background:" + App.SensorViewer.colourFor(d.label) + "'></i>" + _.escape(d.label) +
                 (d.score != null ? "<span>" + Math.round(d.score * 100) + "%</span>" : "") + "</li>";
@@ -295,6 +295,7 @@ App.SensorViewer.addInfoPanel({
             : _.some(viewer.detections, function (d) { return d.simulated; })
             ? "Illustrative only. The scans are staged images, and this box is simulated: it was found on the full-resolution " +
               "image and drawn on this compressed one, as a drone's onboard detector might flag something."
+            : viewer.detectionMeta && viewer.detectionMeta.note ? _.escape(viewer.detectionMeta.note)
             : "Boxes are suggestions from an automatic detector. Check them against the image.") + "</div>";
     }
 });
@@ -306,6 +307,31 @@ App.SensorViewer.dl = function (rows) {
     return "<dl class='sv-dl'>" + rows.map(function (r) {
         return "<dt>" + _.escape(r[0]) + "</dt><dd>" + _.escape(String(r[1])) + "</dd>";
     }).join("") + "</dl>";
+};
+
+/** Promise of {detections: the boxes every source gives for this item, meta: its credit line and note, or null}. */
+App.SensorViewer.detectionsFor = function (item) {
+    var lists = [item.detections].concat(App.SensorViewer.detectionSources.map(function (fn) {
+        try { return fn(item); } catch (e) { return null; }
+    }));
+    return $.when.apply($, lists).then(function () {
+        var all = [];
+        _.each(arguments, function (l) { if (_.isArray(l)) all = all.concat(l); });
+        return {
+            detections: all.filter(function (d) { return d && d.box && d.box.length === 4; }),
+            meta: _.find(all, function (d) { return d && (d.chip || d.note); }) || null
+        };
+    });
+};
+
+/** The part of a W x H image to show for a detection: the box with room around it, in the shape of the view. */
+App.SensorViewer.cropFor = function (det, W, H, aspect) {
+    if (!det) return {x: 0, y: 0, w: W, h: H};
+    var bw = det.box[2] * W, bh = det.box[3] * H, cx = (det.box[0] + det.box[2] / 2) * W, cy = (det.box[1] + det.box[3] / 2) * H;
+    var w = Math.max(bw * 2.5, bh * 2.5 * aspect, W / 6), h = w / aspect;
+    if (w > W) { w = W; h = w / aspect; }
+    if (h > H) { h = H; w = h * aspect; }
+    return {x: Math.max(0, Math.min(W - w, cx - w / 2)), y: Math.max(0, Math.min(H - h, cy - h / 2)), w: w, h: h};
 };
 
 App.SensorViewer.fmtTime = function (s) {
@@ -355,6 +381,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         var refresh = _.debounce(function () { self.update(); }, 50);
         this.state.on("change:storedImages change:pendingIds change:deepScannedIds change:deepAllowed change:uiOptions change:cameraFeeds", refresh);
         this.state.targets.on("remove reset", refresh);
+        this.state.on("change:storedImages change:pendingIds", function () { MapTargetController.refreshScanCard(); });
         this.state.targets.on("change:resolutionLevel", function (target) {
             var item = self.items[target.getId()];
             if (!item) return;
@@ -382,12 +409,11 @@ App.Views.SensorViewer = Backbone.View.extend({
             "  <div class='sv-stage' tabindex='0' aria-label='Scan image. Scroll to zoom, drag to pan.'>" +
             "    <div class='sv-world'><canvas class='sv-overlay'></canvas></div>" +
             "    <div class='sv-empty'></div>" +
+            "    <div class='sv-versions' hidden></div>" +
             "    <div class='sv-tools'>" +
             "      <button type='button' class='sv-btn sv-zout' title='Zoom out (−)'>−</button>" +
-            "      <span class='sv-zoom'>100%</span>" +
             "      <button type='button' class='sv-btn sv-zin' title='Zoom in (+)'>+</button>" +
             "      <button type='button' class='sv-btn sv-fit' title='Fit to window (F)'>Fit</button>" +
-            "      <button type='button' class='sv-btn sv-one' title='Actual pixels (1)'>1:1</button>" +
             "      <button type='button' class='sv-btn sv-boxes' title='Show or hide detection boxes (B)' hidden>Boxes</button>" +
             "      <button type='button' class='sv-btn sv-full' title='Full screen'>⤢</button>" +
             "    </div>" +
@@ -410,7 +436,6 @@ App.Views.SensorViewer = Backbone.View.extend({
         this.$(".sv-zin").on("click", function () { self.zoomBy(1.25); });
         this.$(".sv-zout").on("click", function () { self.zoomBy(0.8); });
         this.$(".sv-fit").on("click", function () { self.fit(); });
-        this.$(".sv-one").on("click", function () { self.setZoom(1); });
         this.$(".sv-boxes").on("click", function () { self.showBoxes = !self.showBoxes; self.drawOverlay(); });
         this.$(".sv-full").on("click", function () {
             var el = self.el;
@@ -428,7 +453,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         }, {passive: false});
         var drag = null;
         stage.addEventListener("pointerdown", function (e) {
-            if (!self.naturalW || e.button !== 0 || $(e.target).closest(".sv-tools").length) return;
+            if (!self.naturalW || e.button !== 0 || $(e.target).closest(".sv-tools, .sv-versions").length) return;
             drag = {x: e.clientX, y: e.clientY, zx: self.zoom.x, zy: self.zoom.y};
             stage.setPointerCapture(e.pointerId);
             stage.classList.add("is-dragging");
@@ -564,8 +589,9 @@ App.Views.SensorViewer = Backbone.View.extend({
         if (!this.currentImageName) this.autoSelect();
         setTimeout(function () { self.fit(); self.$stage.focus(); self.layoutSide(); }, 0);
     },
+    /** Opens the next scan to review. Never one already decided or waiting for a revisit: those only open on a click. */
     autoSelect: function () {
-        var next = this.queue()[0];
+        var next = this.groups().todo[0];
         if (next) this.select(next);
     },
     /** Ids in the order the gallery shows them: to review (newest first), awaiting high-res, reviewed */
@@ -608,7 +634,7 @@ App.Views.SensorViewer = Backbone.View.extend({
             self.update();
             var cur = self.currentImageName;
             var next = _.find(self.groups().todo, function (id) { return id !== cur; });
-            self.select(next || cur || null);
+            self.select(next || null);
         }, 0);
     },
 
@@ -623,8 +649,10 @@ App.Views.SensorViewer = Backbone.View.extend({
         this.stopTrack();
         this.naturalW = this.naturalH = 0;
         this.detections = null;
+        this.detectionMeta = null;
         this.shownSrc = src || "";
         this.drawOverlay();
+        this.renderVersions();
         this.$(".sv-world").toggle(!!item);
         this.renderEmpty(item);
         if (!item) return;
@@ -685,14 +713,10 @@ App.Views.SensorViewer = Backbone.View.extend({
     },
     loadDetections: function (item, token) {
         var self = this;
-        var lists = [item.detections].concat(App.SensorViewer.detectionSources.map(function (fn) {
-            try { return fn(item); } catch (e) { return null; }
-        }));
-        $.when.apply($, lists).then(function () {
+        App.SensorViewer.detectionsFor(item).then(function (r) {
             if (token !== self.mountToken) return;
-            var all = [];
-            _.each(arguments, function (l) { if (_.isArray(l)) all = all.concat(l); });
-            self.detections = all.filter(function (d) { return d && d.box && d.box.length === 4; });
+            self.detections = r.detections;
+            self.detectionMeta = r.meta;
             self.drawOverlay();
             self.renderInfo();
         });
@@ -704,9 +728,12 @@ App.Views.SensorViewer = Backbone.View.extend({
         var item = this.items[this.currentImageName];
         this.$(".sv-boxes").prop("hidden", !dets.length && !this.track).toggleClass("is-on", this.showBoxes);
         var simFeed = item && item.simulated && (item.source === "feed" || item.source === "snapshot");
+        // A credit line (manifest "chip") shows whether or not anything was detected; the simulated note needs boxes on
+        var chip = this.detectionMeta && this.detectionMeta.chip;
+        var simBox = this.showBoxes && _.some(dets, function (d) { return d.simulated; });
         this.$(".sv-sim-note").text(simFeed ? "Illustrative: simulated camera feed over a staged scan" :
-            "Illustrative: simulated detection on a staged scan")
-            .prop("hidden", !simFeed && (!this.showBoxes || !_.some(dets, function (d) { return d.simulated; })));
+            simBox ? "Illustrative: simulated detection on a staged scan" : chip || "")
+            .prop("hidden", !simFeed && !simBox && !chip);
         if (!this.showBoxes || !dets.length) return;
         // Line and label sizes are fixed on screen, whatever the zoom; labels are kept inside the image
         var W = c.width, H = c.height, px = W / (this.naturalW || W) / (this.zoom.s || 1);
@@ -759,7 +786,6 @@ App.Views.SensorViewer = Backbone.View.extend({
         z.x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, z.x));
         z.y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, z.y));
         this.world.style.transform = "translate(" + z.x + "px," + z.y + "px) scale(" + z.s + ")";
-        this.$(".sv-zoom").text(Math.round(z.s * 100) + "%");
         if (this.detections && this.detections.length && this.showBoxes) this.drawOverlay();
         this.$stage.toggleClass("is-zoomed", !z.fit);
     },
@@ -776,14 +802,12 @@ App.Views.SensorViewer = Backbone.View.extend({
         else if (item.level >= 0) c.push(["res", item.level === 0 ? "Full res" : "Level " + item.level]);
         else c.push([item.resolution === "high" ? "high" : "low", item.resolution === "high" ? "High res" : "Low res"]);
         if (item.status === "reviewed") c.push(["done", item.decision || "Reviewed"]);
-        else if (item.status === "pending" || item.status === "requested") c.push(["wait", "Revisit " + (item.status === "pending" ? "scheduled" : "requested")]);
-        else c.push(["new", "To review"]);
         return c.map(function (x) { return "<span class='sv-chip sv-chip-" + x[0] + "'>" + _.escape(x[1]) + "</span>"; }).join("");
     },
     renderHeader: function () {
         var item = this.items[this.currentImageName];
         this.$(".sv-id").text(!item ? "No scan selected" : item.source === "feed" ? "Camera · " + item.label :
-            item.source === "snapshot" ? "Snapshot · " + item.id : "Scan · " + item.id);
+            item.source === "snapshot" ? "Snapshot · " + item.id : item.id);
         this.$(".sv-chips").html(item ? this.chipsFor(item) : "");
         var q = this.queue(), i = q.indexOf(this.currentImageName);
         this.$(".sv-pos").text(q.length ? (i >= 0 ? (i + 1) + " of " + q.length : q.length + (q.length === 1 ? " scan" : " scans")) : "");
@@ -794,22 +818,37 @@ App.Views.SensorViewer = Backbone.View.extend({
         if (item && !msg) { e.hide(); return; }
         var waiting = (this.state.getPendingIds() || []).length;
         e.html(msg ? _.escape(msg) :
-            "<div class='sv-empty-icon'>◎</div><b>" + (this.order.length ? "Pick a scan from the list" : "No scans yet") + "</b>" +
-            "<p>" + (this.order.length ? "Use the list on the right, or the arrow keys." :
+            "<div class='sv-empty-icon'>◎</div><b>" + (this.order.length ? "Nothing left to review" : "No scans yet") + "</b>" +
+            "<p>" + (this.order.length ? "New scans open here as they arrive. Earlier ones are in the list on the right." :
                 "Drones take an image when they reach a possible casualty. It appears here and in the list on the right.") +
             (waiting ? "<br>" + waiting + " high-res revisit" + (waiting > 1 ? "s are" : " is") + " on the way." : "") + "</p>").show();
     },
     renderInfo: function () {
         var self = this, info = this.$info.empty();
         var item = this.items[this.currentImageName];
-        if (!item) { info.append("<div class='sv-card sv-card-muted'>Details of the open scan show here.</div>"); return; }
+        if (!item) { this.layoutSide(); return; }
+        // Closed until asked for: what the decision needs is on the image itself
+        var box = $("<details class='sv-details'><summary>Details</summary></details>").prop("open", !!this.detailsOpen);
+        box.on("toggle", function () { self.detailsOpen = this.open; self.layoutSide(); });
+        info.append(box);
         App.SensorViewer.infoPanels.forEach(function (p) {
             var card = $("<section class='sv-card'><h4></h4><div class='sv-card-body'></div></section>");
             card.attr("data-panel", p.id).find("h4").text(p.title);
             if (p.render(item, card.find(".sv-card-body")[0], self) === false) return;
-            info.append(card);
+            box.append(card);
         });
         this.layoutSide();
+    },
+    /** Low / High switch on the image, once a revisit has brought a sharper one. */
+    renderVersions: function () {
+        var self = this, el = this.$(".sv-versions").empty();
+        var item = this.items[this.currentImageName], versions = item && item.versions || [];
+        el.prop("hidden", versions.length < 2);
+        if (versions.length < 2) return;
+        versions.forEach(function (v) {
+            $("<button type='button' class='sv-btn'></button>").text(v.resolution === "high" ? "High res" : "Low res")
+                .toggleClass("is-on", v.src === self.shownSrc).on("click", function () { self.showVersion(v.src); }).appendTo(el);
+        });
     },
     renderActions: function () {
         var self = this, bar = this.$(".sv-actions").empty();
@@ -871,8 +910,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         else post();
         this.decisions[id] = label;
         this.update();
-        var next = _.find(this.groups().todo, function (x) { return x !== id; });
-        if (next) this.select(next);
+        this.select(_.find(this.groups().todo, function (x) { return x !== id; }) || null);
     },
     renderFeedActions: function (bar, item) {
         var self = this, media = this.handle && this.handle.media;
@@ -946,7 +984,7 @@ App.Views.SensorViewer = Backbone.View.extend({
         var el = $(this.gallery), list = el.find(".sv-g-list"), more = el.find(".sv-g-more");
         if (!list.length) return;
         var bottom = list[0].getBoundingClientRect().bottom, n = 0;
-        list.find(".sv-g-item").each(function () { if (this.getBoundingClientRect().top + 20 > bottom) n++; });
+        list.find(".sv-g-item").each(function () { if (!$(this).closest("details:not([open])").length && this.getBoundingClientRect().top + 20 > bottom) n++; });
         more.prop("hidden", !n).text("▾ " + n + " more");
     },
     renderGallery: function () {
@@ -954,7 +992,8 @@ App.Views.SensorViewer = Backbone.View.extend({
         if (!el.length) return;
         var section = function (title, ids, extra) {
             if (!ids.length && !(extra && extra.length)) return "";
-            return "<div class='sv-g-sec'><h4>" + title + " <span>" + (ids.length + (extra ? extra.length : 0)) + "</span></h4>" +
+            return "<div class='sv-g-sec'>" +
+                (title ? "<h4>" + title + " <span>" + (ids.length + (extra ? extra.length : 0)) + "</span></h4>" : "") +
                 ids.map(function (id) {
                     var it = self.items[id];
                     var blur = it.level > 0 ? " style='filter: blur(" + (it.level * 0.35).toFixed(1) + "px)'" : "";
@@ -962,7 +1001,6 @@ App.Views.SensorViewer = Backbone.View.extend({
                         " sv-g-" + it.status + "' data-id='" + _.escape(id) + "'>" +
                         "<span class='sv-g-thumb'><img alt='' loading='lazy' src='" + _.escape(it.src) + "'" + blur + "></span>" +
                         "<span class='sv-g-text'><b>" + _.escape(id) + "</b><span class='sv-g-chips'>" + self.chipsFor(it) + "</span>" +
-                        (it.receivedAt != null ? "<small>at " + App.SensorViewer.fmtTime(it.receivedAt) + "</small>" : "") +
                         "</span></button>";
                 }).join("") +
                 (extra || []).map(function (id) {
@@ -978,14 +1016,16 @@ App.Views.SensorViewer = Backbone.View.extend({
                     "<span class='sv-g-text'><b>" + _.escape(it.label) + "</b><span class='sv-g-chips'>" + self.chipsFor(it) + "</span>" +
                     (it.agent ? "<small>" + _.escape(it.agent) + "</small>" : "") + "</span></button>";
             }).join("") + "</div>" : "";
-        var html = feeds + section("To review", g.todo) + section("Awaiting high-res", g.waiting, this.pendingOnly) + section("Reviewed", g.done);
+        var html = feeds + section("To review", g.todo) + section("Awaiting high-res", g.waiting, this.pendingOnly) + (g.done.length
+            ? "<details class='sv-g-done'" + (this.doneOpen ? " open" : "") + "><summary>Reviewed (" + g.done.length + ")</summary>" +
+              section("", g.done) + "</details>" : "");
         var list = el.find(".sv-g-list"), top = list.length ? list.scrollTop() : 0;
-        el.html("<div class='sv-g-head'><b>Scans</b><span>" + this.order.length + " total</span></div>" +
-            "<div class='sv-g-list'>" +
+        el.html("<div class='sv-g-list'>" +
             (html || "<div class='sv-g-empty'>No scans yet. They appear here as drones reach possible casualties.</div>") +
             "</div><button type='button' class='sv-g-more' hidden></button>");
         el.find("button.sv-g-item").on("click", function () { self.select($(this).attr("data-id")); });
         list = el.find(".sv-g-list").scrollTop(top);
+        el.find(".sv-g-done").on("toggle", function () { self.doneOpen = this.open; self.updateMore(); });
         list.on("scroll", function () { self.updateMore(); });
         el.find(".sv-g-more").on("click", function () {
             list.animate({scrollTop: list.scrollTop() + list.innerHeight() * 0.8}, 250);

@@ -26,6 +26,8 @@ var MapTargetController = {
         this.checkIcon = _.bind(this.checkIcon, context);
         this.openScoutPopup = _.bind(this.openScoutPopup, context);
         this.drawScoutImage = _.bind(this.drawScoutImage, context);
+        this.openScanCard = _.bind(this.openScanCard, context);
+        this.refreshScanCard = _.bind(this.refreshScanCard, context);
     },
     bindEvents: function () {
         this.state.targets.on("add", function (target) {
@@ -38,6 +40,11 @@ var MapTargetController = {
         // Scouting: a drone classified this target on arrival, so mark it as the operator's own decisions are marked
         var mapView = this;
         this.state.targets.on("remove", function (target) {
+            if (MapTargetController.scanCard && MapTargetController.scanCard.id === target.getId()) {
+                var showing = $.contains(document, MapTargetController.scanCard.el[0]);
+                MapTargetController.scanCard = null;
+                if (showing) mapView.$el.gmap("closeInfoWindow");
+            }
             // AAMAS demo: a drone classified the target whose popup is open, so close it
             if (MapTargetController.scoutPopupTarget && MapTargetController.scoutPopupTarget.getId() === target.getId()) {
                 MapTargetController.scoutPopupTarget = null;
@@ -113,6 +120,10 @@ var MapTargetController = {
             MapTargetController.openScoutPopup(target, marker);
             return;
         }
+        if (this.views.sensorViewer) {
+            MapTargetController.openScanCard(target);
+            return;
+        }
         try {
             self = this;
             this.$el.gmap("openInfoWindow", {minWidth: 300}, null, function (iw) {
@@ -175,6 +186,73 @@ var MapTargetController = {
         } catch (e) {
             alert("Scan window error: " + e)
         }
+    },
+    /**
+     * Modern look: clicking a target shows what the drone flagged, zoomed in, with a way to ask for a better scan and to
+     * open it in View Scans. The classic look keeps its original popup (openScanWindow).
+     */
+    openScanCard: function (target) {
+        var self = this, id = target.getId();
+        this.$el.gmap("openInfoWindow", {minWidth: 260}, null, function (iw) {
+            var el = $("<div class='sv-mapcard'><canvas width='520' height='300'></canvas><div class='sv-mapcard-text'></div>" +
+                "<div class='sv-mapcard-actions'><button type='button' class='is-request'>Request better scan</button>" +
+                "<button type='button' class='is-open'>View in panel</button></div></div>");
+            el.find(".is-request").on("click", function () {
+                MapImageController.requestDeep(id);
+                MapTargetController.refreshScanCard();
+            });
+            el.find(".is-open").on("click", function () {
+                MapTargetController.scanCard = null;
+                self.$el.gmap("closeInfoWindow");
+                self.views.sensorViewer.update();
+                self.views.sensorViewer.select(id);
+                MapController.swapMode(3, true);
+            });
+            google.maps.event.addListener(iw, "closeclick", function () { MapTargetController.scanCard = null; });
+            MapTargetController.scanCard = {id: id, el: el, src: null};
+            MapTargetController.refreshScanCard();
+            iw.setContent(el[0]);
+            iw.setPosition(target.getPosition());
+            self.views.clickedTarget = target;
+        });
+    },
+    /** Redraws the open card, if any: its image can be replaced by a sharper one while it is open. */
+    refreshScanCard: function () {
+        var card = MapTargetController.scanCard;
+        if (!card) return;
+        var src = (this.state.getStoredImages() || {})[card.id];
+        var high = (this.state.getDeepScannedIds() || []).indexOf(card.id) >= 0;
+        var waiting = !high && MapImageController.isDeepRequested(card.id);
+        card.el.find("canvas").toggle(!!src);
+        card.el.find(".is-open").toggle(!!src);
+        card.el.find(".is-request").toggle(!!src && !high && !!this.state.getDeepAllowed())
+            .prop("disabled", waiting).text(waiting ? "Better scan requested" : "Request better scan");
+        if (!src) card.el.find(".sv-mapcard-text").text("No scan of this yet.");
+        if (!src || src === card.src) return;
+        card.src = src;
+        var canvas = card.el.find("canvas")[0], img = new Image();
+        img.onload = function () {
+            App.SensorViewer.detectionsFor({id: card.id, src: src}).then(function (r) {
+                if (card.src !== src) return;
+                var dets = r.detections.slice().sort(function (a, b) { return (b.score || 0) - (a.score || 0); }), best = dets[0];
+                var W = img.naturalWidth, H = img.naturalHeight;
+                var c = App.SensorViewer.cropFor(best, W, H, canvas.width / canvas.height), k = canvas.width / c.w;
+                var ctx = canvas.getContext("2d");
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, canvas.width, canvas.height);
+                dets.forEach(function (d) {
+                    ctx.lineWidth = 4;
+                    ctx.strokeStyle = App.SensorViewer.colourFor(d.label);
+                    ctx.strokeRect((d.box[0] * W - c.x) * k, (d.box[1] * H - c.y) * k, d.box[2] * W * k, d.box[3] * H * k);
+                });
+                var text = !best ? (r.meta ? "Nothing detected" : "") :
+                    best.label + (best.score != null ? " " + Math.round(best.score * 100) + "%" : "") +
+                    (dets.length > 1 ? ", and " + (dets.length - 1) + " more in this scan" : "");
+                var note = _.some(dets, function (d) { return d.simulated; }) ? "Illustrative: simulated detection" : r.meta && r.meta.chip;
+                card.el.find(".sv-mapcard-text").text(text).append(note ? $("<small></small>").text(note) : "");
+            });
+        };
+        img.src = src;
     },
     /**
      * AAMAS 2023 demo (exp_ai_demo): clicking a target opens a popup on the map with its current image, which sharpens
