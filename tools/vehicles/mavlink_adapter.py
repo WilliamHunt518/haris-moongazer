@@ -139,6 +139,7 @@ class Drone:
         self.sysid = a.sysid
         self.ap = None                      # the Autopilot, once its first heartbeat is heard
         self.handover_at = None             # PX4: when to ask for OFFBOARD, once targets are already streaming
+        self.handover_wait = 0.0            # PX4: stream until then while the switch to OFFBOARD is confirmed
         self.ready = False
         self.mode, self.armed, self.flying_mode_by_us = None, False, False
         self.pos = self.alt = self.heading = self.battery = None
@@ -239,11 +240,13 @@ class Drone:
                 self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, msg, 1e6 / hz)
         # PX4 goes on hearing targets for as long as it is in OFFBOARD and armed, even if a height check or a stale
         # position stops HARIS's commands, because a gap in the stream is itself a failsafe
-        streaming = self.haris_control or self.handover_at or (self.ap.paced and self.mode == self.ap.haris and self.armed)
+        streaming = (self.haris_control or self.handover_at or now < self.handover_wait
+                     or (self.ap.paced and self.mode == self.ap.haris and self.armed))
         if self.legs and streaming and now - self.last_send >= self.ap.repeat_s:
             self.send_leg()                         # targets have no acknowledgement, so repeat them
         if self.handover_at and now >= self.handover_at:
-            self.handover_at = None
+            # Go on streaming until the heartbeat shows OFFBOARD: PX4 switches before we hear that it has
+            self.handover_at, self.handover_wait = None, now + 3.0
             self.command(M.MAV_CMD_DO_SET_MODE, M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, *self.ap.set_mode)
 
     def send_leg(self):
