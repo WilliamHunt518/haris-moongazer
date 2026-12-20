@@ -228,7 +228,7 @@ class Drone:
         if now - self.last_beat >= 1:
             self.last_beat = now
             self.m.mav.heartbeat_send(M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, 0, 0, 0)
-        if self.sysid is None:
+        if self.ap is None:                 # nothing heard yet (with --sysid, the system is known before its autopilot)
             return
         # Modest rates, because the radio link is slow. Asked again when the drone has restarted or a request was lost.
         if now - self.last_ask > (30 if self.fresh() else 3):

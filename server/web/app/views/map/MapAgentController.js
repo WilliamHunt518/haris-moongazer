@@ -104,6 +104,22 @@ var MapAgentController = {
             MapAgentHeatmapController.adjustHeatmapLocation(a)
         })
     },
+    fitRealVehicleArea: function (map) {
+        var fallback = function () { map.setZoom(19); };
+        $.getJSON("/vehicles").done(function (v) {
+            var f = v && v.limits && v.limits.geofence, b = new google.maps.LatLngBounds();
+            if (f && f.polygon && f.polygon.length >= 3) {
+                f.polygon.forEach(function (p) { b.extend(p); });
+            } else if (f && f.centre && f.radius > 0) {
+                var dLat = f.radius / 111320, dLng = dLat / Math.cos(f.centre.lat * Math.PI / 180);
+                b.extend({lat: f.centre.lat - dLat, lng: f.centre.lng - dLng});
+                b.extend({lat: f.centre.lat + dLat, lng: f.centre.lng + dLng});
+            } else return fallback();
+            //after the marker's own bounds fit has settled
+            google.maps.event.addListenerOnce(map, "idle", function () { map.fitBounds(b, 30); });
+            map.fitBounds(b, 30);
+        }).fail(fallback);
+    },
     onAgentAdd: function (agent) {
         console.log("Agent add")
         if (MapController.heatmapModeAtLoad === undefined) MapController.heatmapModeAtLoad = MapController.isHeatmapMode();
@@ -128,14 +144,10 @@ var MapAgentController = {
                 zIndex: 20000000,
             });
 
-            //If a real agent is added, the map fits all real agents (bounds above); don't zoom in further than
-            //street level, so several drones starting from one spot still show their surroundings
-            if (!agent.isSimulated()) {
-                var map = this.map;
-                google.maps.event.addListenerOnce(map, "idle", function () {
-                    if (map.getZoom() > 17) map.setZoom(17);
-                });
-            }
+            //If a real agent is added, show the area it may fly in (the scenario's geofence), so a 16 m garden
+            //and a 700 m park both fill the map, and several drones starting from one spot still show their area
+            if (!agent.isSimulated())
+                MapAgentController.fitRealVehicleArea(this.map);
 
             MapAgentController.updateAgentMarkerIcon(agent);
             var marker = this.$el.gmap("get", "markers")[id];
