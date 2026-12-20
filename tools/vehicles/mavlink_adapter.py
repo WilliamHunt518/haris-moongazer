@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Connects one ArduPilot copter to the HARIS vehicle gateway (docs/real-vehicles.md) over MAVLink.
+"""Connects one ArduPilot or PX4 copter to the HARIS vehicle gateway (docs/real-vehicles.md) over MAVLink.
 
 Needs pymavlink (pip install pymavlink). One adapter per drone.
 
   python tools/vehicles/mavlink_adapter.py --connect COM5                  # mLRS or another telemetry radio
   python tools/vehicles/mavlink_adapter.py --connect tcp:127.0.0.1:5760    # ArduPilot SITL
+  python tools/vehicles/mavlink_adapter.py --connect udpin:0.0.0.0:14540   # PX4 SITL (instance 0; 14541 for instance 1, ...)
   python tools/vehicles/mavlink_adapter.py --connect COM5 --steps          # no HARIS: small moves typed by hand
   python tools/vehicles/mavlink_adapter.py --connect COM5 --watch          # only listen, never control
 
@@ -14,6 +15,9 @@ Who flies:
     (or give GUIDED a position on the mode switch). Nothing else puts the drone in GUIDED.
   * Any other flight mode means the pilot is flying. Moving the mode switch takes control back at once, the current
     target is forgotten, and HARIS gets control again only by another hand-over.
+  * PX4 works the same way with its own modes: hand over from HOLD or POSITION, HARIS flies in OFFBOARD (targets are
+    streamed at 5 Hz, as PX4 requires, and paced to the scenario's speed), and any other mode is the pilot's. If this
+    program stops, PX4's own offboard-loss failsafe (COM_OBL_RC_ACT) takes over within a second.
   * Every target is checked here as well as in HARIS: geofence (the whole straight line, not just its end), height and speed.
   * HARIS silent for linkLossSeconds: hold, or return home, as the scenario says.
   * The drone silent: telemetry to HARIS stops, so HARIS shows the link as stale, then lost. What the drone does about a lost
@@ -41,9 +45,36 @@ METRES_PER_DEGREE = 111320.0
 COPTER_MODES = {v: k for k, v in mavutil.mode_mapping_acm.items()}
 COPTER_MODES = mavutil.mode_mapping_acm if 4 in mavutil.mode_mapping_acm else COPTER_MODES   # number -> name
 GUIDED, RTL = 4, 6
-ARDUPILOT = M.MAV_AUTOPILOT_ARDUPILOTMEGA
+ARDUPILOT, PX4 = M.MAV_AUTOPILOT_ARDUPILOTMEGA, M.MAV_AUTOPILOT_PX4
+
+
+def px4_mode(main, sub=0):
+    """PX4 packs its main mode and sub mode into bytes 2 and 3 of the heartbeat's custom_mode."""
+    return (main << 16) | (sub << 24)
+
+
+class Autopilot:
+    """The parts that differ between autopilots: mode numbers and how often a target must be repeated."""
+
+    def __init__(self, name, names, haris, haris_name, still, still_name, rtl, set_mode, repeat_s, paced):
+        self.name, self.names, self.haris, self.haris_name = name, names, haris, haris_name
+        self.still, self.still_name, self.rtl, self.set_mode = still, still_name, rtl, set_mode
+        self.repeat_s, self.paced = repeat_s, paced
+
+
+AUTOPILOTS = {
+    # ArduPilot: GUIDED takes a target and holds it, so repeating it once a second is only insurance
+    ARDUPILOT: Autopilot("ArduPilot", COPTER_MODES, GUIDED, "GUIDED", (5,), "LOITER", RTL, (GUIDED,), 1.0, False),
+    # PX4: OFFBOARD drops out (failsafe) unless targets keep coming at more than 2 Hz, and flies to a target as fast as
+    # it is allowed to, so targets are a short way ahead of the drone instead (see Drone.send_leg)
+    PX4: Autopilot("PX4", {px4_mode(1): "MANUAL", px4_mode(2): "ALTITUDE", px4_mode(3): "POSITION", px4_mode(4, 2): "TAKEOFF",
+                           px4_mode(4, 3): "HOLD", px4_mode(4, 4): "MISSION", px4_mode(4, 5): "RTL", px4_mode(4, 6): "LAND",
+                           px4_mode(5): "ACRO", px4_mode(6): "OFFBOARD", px4_mode(7): "STABILIZED"},
+                   px4_mode(6), "OFFBOARD", (px4_mode(4, 3), px4_mode(3)), "HOLD or POSITION", px4_mode(4, 5), (6, 0), 0.2, True),
+}
 COPTER_TYPES = (M.MAV_TYPE_QUADROTOR, M.MAV_TYPE_HEXAROTOR, M.MAV_TYPE_OCTOROTOR, M.MAV_TYPE_TRICOPTER, M.MAV_TYPE_COAXIAL)
 POSITION_ONLY = 0x0DF8           # SET_POSITION_TARGET type mask: use x, y, z; ignore velocity, acceleration, yaw
+POSITION_VELOCITY = 0x0DC0       # the same, also using velocity (PX4's paced targets)
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
 AIRBORNE = 1.5                   # metres above take-off; below this HARIS never gets control
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
@@ -106,6 +137,8 @@ class Drone:
         # source_system must equal the drone's MAV_GCS_SYSID (255 by default), or it ignores us
         self.m = mavutil.mavlink_connection(a.connect, baud=a.baud, source_system=255, source_component=190, autoreconnect=True)
         self.sysid = a.sysid
+        self.ap = None                      # the Autopilot, once its first heartbeat is heard
+        self.handover_at = None             # PX4: when to ask for OFFBOARD, once targets are already streaming
         self.ready = False
         self.mode, self.armed, self.flying_mode_by_us = None, False, False
         self.pos = self.alt = self.heading = self.battery = None
@@ -113,6 +146,7 @@ class Drone:
         self.seen = {"HEARTBEAT": 0.0, "GLOBAL_POSITION_INT": 0.0}
         self.last_beat = self.last_ask = self.last_send = 0.0
         self.legs, self.speed = [], None
+        self.reached = False                # PX4: the last leg has been reached (it is still streamed)
         self.rtl_by_haris = False
         self.on_mode = lambda old, new: None
         self.last_text = ""
@@ -127,10 +161,10 @@ class Drone:
 
     @property
     def haris_control(self):
-        return not self.watch and self.mode == GUIDED and self.airborne and self.fresh() and self.fresh("HEARTBEAT", 5)
+        return not self.watch and self.ap is not None and self.mode == self.ap.haris and self.airborne and self.fresh() and self.fresh("HEARTBEAT", 5)
 
     def mode_name(self):
-        return COPTER_MODES.get(self.mode, str(self.mode))
+        return self.ap.names.get(self.mode, str(self.mode)) if self.ap else str(self.mode)
 
     def poll(self, until):
         while True:
@@ -144,12 +178,12 @@ class Drone:
         t = x.get_type()
         if t == "BAD_DATA" or x.get_srcComponent() != M.MAV_COMP_ID_AUTOPILOT1:
             return                                  # for example the radio's own heartbeat
-        if self.sysid is None and t == "HEARTBEAT" and x.autopilot == ARDUPILOT:
+        if t == "HEARTBEAT" and self.ap is None and x.autopilot in AUTOPILOTS and self.sysid in (None, x.get_srcSystem()):
             if x.type not in COPTER_TYPES:
                 raise SystemExit("This is not a copter (MAV_TYPE %d); this adapter only flies copters" % x.type)
-            self.sysid = x.get_srcSystem()
-            self.log("found ArduPilot copter, system", self.sysid)
-        if x.get_srcSystem() != self.sysid:
+            self.sysid, self.ap = x.get_srcSystem(), AUTOPILOTS[x.autopilot]
+            self.log("found %s copter, system" % self.ap.name, self.sysid)
+        if x.get_srcSystem() != self.sysid or self.ap is None:
             return
         now = time.time()
         if t == "HEARTBEAT":
@@ -161,9 +195,10 @@ class Drone:
             if x.custom_mode != self.mode:
                 old, self.mode = self.mode, x.custom_mode
                 self.log("mode:", self.mode_name())
-                if self.mode != GUIDED:
+                if self.mode != self.ap.haris:
                     self.legs = []                  # the pilot (or a failsafe) has it: forget the target for good
-                if self.mode != RTL:
+                    self.handover_at = None
+                if self.mode != self.ap.rtl:
                     self.rtl_by_haris = False
                 self.on_mode(old, self.mode)
         elif t == "GLOBAL_POSITION_INT":
@@ -176,7 +211,7 @@ class Drone:
             self.battery = x.battery_remaining / 100.0 if x.battery_remaining >= 0 else None
         elif t == "GPS_RAW_INT":
             self.fix, self.sats, self.hdop = x.fix_type, x.satellites_visible, x.eph / 100.0 if x.eph != 65535 else 99.0
-        elif t == "EKF_STATUS_REPORT":
+        elif t in ("EKF_STATUS_REPORT", "ESTIMATOR_STATUS"):     # ArduPilot, PX4: the same flag bits
             self.ekf = x.flags
         elif t == "STATUSTEXT":
             self.last_text = x.text
@@ -199,25 +234,46 @@ class Drone:
         if now - self.last_ask > (30 if self.fresh() else 3):
             self.last_ask = now
             for msg, hz in ((M.MAVLINK_MSG_ID_GLOBAL_POSITION_INT, 4), (M.MAVLINK_MSG_ID_SYS_STATUS, 0.5),
-                            (M.MAVLINK_MSG_ID_GPS_RAW_INT, 1), (M.MAVLINK_MSG_ID_EKF_STATUS_REPORT, 1)):
+                            (M.MAVLINK_MSG_ID_GPS_RAW_INT, 1),
+                            (M.MAVLINK_MSG_ID_ESTIMATOR_STATUS if self.ap.name == "PX4" else M.MAVLINK_MSG_ID_EKF_STATUS_REPORT, 1)):
                 self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, msg, 1e6 / hz)
-        if self.legs and self.haris_control and now - self.last_send >= 1:
+        # PX4 goes on hearing targets for as long as it is in OFFBOARD and armed, even if a height check or a stale
+        # position stops HARIS's commands, because a gap in the stream is itself a failsafe
+        streaming = self.haris_control or self.handover_at or (self.ap.paced and self.mode == self.ap.haris and self.armed)
+        if self.legs and streaming and now - self.last_send >= self.ap.repeat_s:
             self.send_leg()                         # targets have no acknowledgement, so repeat them
+        if self.handover_at and now >= self.handover_at:
+            self.handover_at = None
+            self.command(M.MAV_CMD_DO_SET_MODE, M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, *self.ap.set_mode)
 
     def send_leg(self):
         (lat, lng), alt = self.legs[0]
         self.last_send = time.time()
-        self.m.mav.set_position_target_global_int_send(0, self.sysid, 1, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, POSITION_ONLY,
-                                                       int(lat * 1e7), int(lng * 1e7), alt, 0, 0, 0, 0, 0, 0, 0, 0)
+        mask, vn, ve = POSITION_ONLY, 0.0, 0.0
+        if self.ap.paced and self.pos and self.alt is not None:
+            # A target a little ahead of the drone, moving with it, so it flies at the mission's speed
+            north = (lat - self.pos[0]) * METRES_PER_DEGREE
+            east = (lng - self.pos[1]) * METRES_PER_DEGREE * math.cos(math.radians(self.pos[0]))
+            d, v = math.hypot(north, east), self.speed or 1.0
+            if d > max(2.0, v):
+                # PX4 adds its own pull towards the target (about 1 m/s per metre) to this velocity, so keep it close
+                lead = 0.1 * v
+                lat, lng = offset(self.pos, north * lead / d, east * lead / d)
+                mask, vn, ve = POSITION_VELOCITY, v * north / d, v * east / d
+            if abs(alt - self.alt) > 2:
+                alt = self.alt + math.copysign(2, alt - self.alt)
+        self.m.mav.set_position_target_global_int_send(0, self.sysid, 1, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mask,
+                                                       int(lat * 1e7), int(lng * 1e7), alt, vn, ve, 0, 0, 0, 0, 0, 0)
 
     def fly(self, points, speed):
         """Height first, then across, so it never cuts diagonally through something it should have climbed over."""
-        self.legs, at, alt = [], self.pos, self.alt
+        self.legs, at, alt, self.reached = [], self.pos, self.alt, False
         for p, z in points:
             if abs(z - alt) > 0.7:
                 self.legs.append((at, z))
             self.legs.append((p, z))
             at, alt = p, z
+        self.speed = speed
         self.command(M.MAV_CMD_DO_CHANGE_SPEED, 1, speed, -1)
         self.send_leg()
 
@@ -229,6 +285,12 @@ class Drone:
         if dist(self.pos, p) > radius or abs(self.alt - z) > 0.7:
             return False
         if len(self.legs) == 1:
+            if self.ap.paced:
+                # PX4 must go on hearing the last target, or OFFBOARD fails safe: keep it, and report arriving once
+                if self.reached:
+                    return False
+                self.reached = True
+                return True
             self.legs = []                          # GUIDED keeps holding at the last target
             return True
         self.legs.pop(0)
@@ -236,7 +298,7 @@ class Drone:
         return False
 
     def hold(self):
-        self.legs = []
+        self.legs, self.reached = [], False
         if self.haris_control:
             self.legs = [(self.pos, self.alt)]
             self.send_leg()
@@ -266,11 +328,18 @@ class Drone:
         return None
 
     def hand_over(self, limits):
-        why = self.not_ready(limits) or (None if self.mode == 5 else "switch to LOITER first, so it is already holding still")
+        why = self.not_ready(limits) or (None if self.mode in self.ap.still else
+                                         "switch to %s first, so it is already holding still" % self.ap.still_name)
         if why:
             return self.log("NOT handed over:", why)
-        self.log("handing over: asking for GUIDED. Move the mode switch to take it back.")
-        self.command(M.MAV_CMD_DO_SET_MODE, M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, GUIDED)
+        self.log("handing over: asking for %s. Move the mode switch to take it back." % self.ap.haris_name)
+        if self.ap.paced:
+            # PX4 accepts OFFBOARD only while targets are already arriving: stream "stay here" for a second first
+            self.legs, self.speed, self.reached = [(self.pos, self.alt)], limits.max_speed, False
+            self.handover_at = time.time() + 1.0
+            self.send_leg()
+        else:
+            self.command(M.MAV_CMD_DO_SET_MODE, M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, *self.ap.set_mode)
 
 
 class Haris(threading.Thread):
@@ -354,14 +423,15 @@ class Adapter:
         return self.step_limits if self.a.steps else self.haris.limits
 
     def mode_changed(self, old, new):
-        if old == GUIDED and not (new == RTL and self.drone.rtl_by_haris):
+        ap = self.drone.ap
+        if old == ap.haris and not (new == ap.rtl and self.drone.rtl_by_haris):
             self.log("PILOT HAS CONTROL")
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="failed", reason="pilot took over")
-        elif new == GUIDED:
+        elif new == ap.haris:
             why = self.drone.not_ready(self.limits)
             if why:
-                self.log("in GUIDED but HARIS will not fly it:", why)
+                self.log("in %s but HARIS will not fly it:" % ap.haris_name, why)
             else:
                 self.log("HARIS HAS CONTROL")
                 self.drone.hold()
@@ -469,10 +539,10 @@ class Adapter:
             return
         state = None
         if d.pos and d.fresh() and d.fresh("HEARTBEAT", 5):
-            returning = d.mode == RTL and d.rtl_by_haris
+            returning = d.mode == d.ap.rtl and d.rtl_by_haris
             state = {"position": {"lat": d.pos[0], "lng": d.pos[1], "alt": round(d.alt, 1)},
                      "control": "haris" if d.haris_control or (returning and d.armed) else "pilot",
-                     "flightState": "landed" if not d.armed else "returning" if d.mode == RTL else "flying" if d.airborne else "on the ground",
+                     "flightState": "landed" if not d.armed else "returning" if d.mode == d.ap.rtl else "flying" if d.airborne else "on the ground",
                      "message": self.message or ("Pilot is flying (%s)" % d.mode_name() if not d.haris_control else "HARIS is flying")}
             if d.heading is not None:
                 state["heading"] = d.heading
@@ -510,7 +580,7 @@ class Adapter:
             pass
         if self.drone.haris_control:
             self.drone.hold()
-            self.log("LEAVING WHILE IN GUIDED: the drone holds here. The pilot must take over with the mode switch.")
+            self.log("LEAVING WHILE IN %s: the drone holds here. The pilot must take over with the mode switch." % self.drone.ap.haris_name)
         if self.haris:
             self.haris.stop.set()
             self.haris.join(3)

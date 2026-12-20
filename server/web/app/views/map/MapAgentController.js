@@ -128,9 +128,14 @@ var MapAgentController = {
                 zIndex: 20000000,
             });
 
-            //If real agent is added, zoom to it
-            if (!agent.isSimulated())
-                this.map.setZoom(19);
+            //If a real agent is added, the map fits all real agents (bounds above); don't zoom in further than
+            //street level, so several drones starting from one spot still show their surroundings
+            if (!agent.isSimulated()) {
+                var map = this.map;
+                google.maps.event.addListenerOnce(map, "idle", function () {
+                    if (map.getZoom() > 17) map.setZoom(17);
+                });
+            }
 
             MapAgentController.updateAgentMarkerIcon(agent);
             var marker = this.$el.gmap("get", "markers")[id];

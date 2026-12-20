@@ -6,7 +6,7 @@ HARIS doesn't talk to any drone directly. It runs a **vehicle gateway**: a small
 
 ```
  DJI drone ⇄ RC ⇄ Android app (controller-msdk5/) ─┐
- ArduPilot (MAVLink) ⇄ mavlink_adapter.py ──────────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
+ ArduPilot / PX4 (MAVLink) ⇄ mavlink_adapter.py ────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
  tools/vehicles/fake_drone.py (no hardware) ────────┘                         │
  camera (RTMP/RTSP) ─▶ MediaMTX ─▶ WebRTC ─────────────────────────────▶ View Scans (see video-feeds.md)
 ```
@@ -18,7 +18,7 @@ The gateway thinks in HARIS terms (positions, waypoints, hold, return home); eac
 | Fake drone | `tools/vehicles/fake_drone.py` | Working, Python standard library only. The reference adapter. |
 | DJI (Mobile SDK v5) | `controller-msdk5/` | Written, not yet built or flown. See its [README](../controller-msdk5/README.md). Research and search-and-rescue use only. |
 | ArduPilot copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` | Tested on ArduCopter 4.7 SITL, not yet flown. Needs pymavlink. HARIS flies only in GUIDED mode, after the pilot types `go`; `--steps` makes small typed moves without HARIS. |
-| PX4 (MAVLink) | planned | Suggested: a bridge tested on PX4 + Gazebo SITL. |
+| PX4 copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` (the same adapter) | Tested on PX4 1.16 SITL (SIH), not yet flown. Found from the heartbeat. HARIS flies only in OFFBOARD, after the pilot types `go` from HOLD or POSITION; targets are streamed at 5 Hz and paced to the scenario's `maxSpeed`. If the adapter stops, PX4's offboard-loss failsafe takes over. |
 
 ## Who is in control
 
@@ -137,6 +137,19 @@ python3 tools/vehicles/fake_drone.py --drop-link-at 30 --drop-link-for 20 # radi
 ```
 
 Auto-allocate in the browser; the fake drones fly their tasks at real speed, hold when done, and react to the popup buttons. Add `--video 'http://${host}:8889/live1/whep'` together with `tools/feeds/push_test_stream.sh` to give one a camera.
+
+## Simulated MAVLink drones (SITL)
+
+ArduPilot and PX4 both run their real flight code in a simulator (SITL), so the MAVLink adapter can be tried with no hardware. `scenarios/Interop_Mixed.json` is a ten-task mission for that. With HARIS running and the scenario started, one adapter per drone:
+
+```bash
+# ArduPilot SITL instance N (arducopter -IN): the adapter takes serial 0, a pilot script or MAVProxy takes serial 2
+python tools/vehicles/mavlink_adapter.py --connect tcp:127.0.0.1:5760 --name Alpha --model "ArduCopter SITL"
+# PX4 SITL instance N (build/px4_sitl_default/bin/px4 -i N, e.g. PX4_SIM_MODEL=sihsim_quadx): its onboard link
+python tools/vehicles/mavlink_adapter.py --connect udpin:0.0.0.0:14542 --name Charlie --model "PX4 SITL"   # 14540 + N
+```
+
+Take off as the pilot would (ArduPilot: arm and climb in LOITER; PX4: `px4-commander --instance N arm` then `takeoff`, after setting `MIS_TAKEOFF_ALT`), then type `go` in each adapter. Both autopilots also send to UDP 14550, so one QGroundControl shows every drone. The SITL GPS gives a home anywhere: ArduPilot `--home lat,lng,alt,heading`, PX4 `PX4_HOME_LAT`/`PX4_HOME_LON`/`PX4_HOME_ALT`.
 
 ## Writing a new adapter
 

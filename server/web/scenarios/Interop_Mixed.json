@@ -1,0 +1,158 @@
+{
+  "gameId": "INTEROP",
+  "simSpeed": 1.0,
+  "gameDescription": "Drones from two autopilots, ArduPilot and PX4 (both simulated), join through the vehicle gateway and take tasks like any other HARIS drone.",
+  "comment": "Interoperability demo: each drone comes from an external simulator through tools/vehicles/mavlink_adapter.py.",
+  "uIOptions": [
+    {
+      "name": "monitor",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "editmode",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "reviewPanel",
+      "default": true,
+      "toggleable": true
+    },
+    {
+      "name": "scanButtons",
+      "default": true,
+      "toggleable": true
+    }
+  ],
+  "loggingById": true,
+  "hub": {
+    "lat": 50.928955248687274,
+    "lng": -1.40882186832185
+  },
+  "gameCentre": {
+    "lat": 50.929378522204615,
+    "lng": -1.4080147702592285
+  },
+  "reviewPanel": true,
+  "deepAllowed": true,
+  "realVehicles": {
+    "geofence": {
+      "centre": {
+        "lat": 50.929378522204615,
+        "lng": -1.4080147702592285
+      },
+      "radius": 350
+    },
+    "maxAltitude": 40,
+    "minAltitude": 10,
+    "cruiseAltitude": 25,
+    "maxSpeed": 5,
+    "arrivalRadius": 4,
+    "linkLossSeconds": 5,
+    "linkLossAction": "hold"
+  },
+  "agents": [],
+  "tasks": [
+    {
+      "lat": 50.930725988967104,
+      "lng": -1.410580242343985,
+      "type": 0
+    },
+    {
+      "lat": 50.928300548794624,
+      "lng": -1.4108652947978468,
+      "type": 0
+    },
+    {
+      "lat": 50.9311751445546,
+      "lng": -1.407159612897643,
+      "type": 0
+    },
+    {
+      "lat": 50.92794122432463,
+      "lng": -1.4067320342168503,
+      "type": 0
+    },
+    {
+      "lat": 50.92991750890961,
+      "lng": -1.4047366670398174,
+      "type": 0
+    },
+    {
+      "lat": 50.92901919773462,
+      "lng": -1.408869927620814,
+      "type": 0
+    },
+    {
+      "lat": 50.93162430014209,
+      "lng": -1.408869927620814,
+      "type": 0
+    },
+    {
+      "lat": 50.92740223761964,
+      "lng": -1.408584875166952,
+      "type": 0
+    },
+    {
+      "lat": 50.93036666449711,
+      "lng": -1.4063044555360575,
+      "type": 0
+    },
+    {
+      "lat": 50.92883953549962,
+      "lng": -1.4051642457206102,
+      "type": 0
+    }
+  ],
+  "targets": [
+    {
+      "lat": 50.929082575328884,
+      "lng": -1.4122195030671403,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
+      "real": true
+    },
+    {
+      "lat": 50.932706968098096,
+      "lng": -1.4157600189667985,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
+      "real": true
+    },
+    {
+      "lat": 50.93443792170355,
+      "lng": -1.4063186432343766,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
+      "real": false
+    },
+    {
+      "lat": 50.93528985177357,
+      "lng": -1.4016837860566422,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
+      "real": true
+    },
+    {
+      "lat": 50.93166566028517,
+      "lng": -1.4099449898225114,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT4.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png ",
+      "real": true
+    },
+    {
+      "lat": 50.9337617756191,
+      "lng": -1.4113397385102555,
+      "type": 1,
+      "highRes": "Complex/Complex - High Res/ComplexHighT5.png ",
+      "lowRes": "Complex/Complex - Low Res/ComplexLowT5.png",
+      "real": true
+    }
+  ]
+}
