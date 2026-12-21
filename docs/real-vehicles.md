@@ -8,7 +8,8 @@ HARIS doesn't talk to any drone directly. It runs a **vehicle gateway**: a small
 
 ```
  DJI drone ⇄ RC ⇄ Android app (controller-msdk5/) ─┐
- PX4 / ArduPilot (MAVLink) ⇄ bridge (planned) ──────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
+ ArduPilot / PX4 (MAVLink) ⇄ mavlink_adapter.py ────┼─ HTTP+JSON ─▶ HARIS vehicle gateway ⇄ allocator, map, logs
+ Crazyflie (cflib radio or CrazySim) ⇄ crazyflie_adapter.py ┤
  tools/vehicles/fake_drone.py (no hardware) ────────┘                         │
  camera (RTMP/RTSP) ─▶ MediaMTX ─▶ WebRTC ─────────────────────────────▶ View Scans (see video-feeds.md)
 ```
@@ -19,7 +20,10 @@ The gateway thinks in HARIS terms (positions, waypoints, hold, return home); eac
 |---|---|---|
 | Fake drone | `tools/vehicles/fake_drone.py` | Working, Python standard library only. The reference adapter. |
 | DJI (Mobile SDK v5) | `controller-msdk5/` | Written, not yet built or flown. See its [README](../controller-msdk5/README.md). Research and search-and-rescue use only. |
-| MAVLink (PX4, ArduPilot) | planned | Suggested next: a bridge using pymavlink or MAVSDK, tested on PX4 + Gazebo SITL. |
+| ArduPilot copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` | Tested on ArduCopter 4.7 SITL, not yet flown. Needs pymavlink. HARIS flies only in GUIDED mode, after the pilot types `go`; `--steps` makes small typed moves without HARIS. |
+| PX4 copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` (the same adapter) | Tested on PX4 1.16 SITL (SIH), not yet flown. Found from the heartbeat. HARIS flies only in OFFBOARD, after the pilot types `go` from HOLD or POSITION; targets are streamed at 5 Hz and paced to the scenario's `maxSpeed`. If the adapter stops, PX4's offboard-loss failsafe takes over. |
+
+| Crazyflie (Bitcraze) | `tools/vehicles/crazyflie_adapter.py` | Tested on CrazySim (Crazyflie firmware in the loop, MuJoCo physics), not yet flown. Needs cflib and a positioning system (Lighthouse, Loco, motion capture or Flow deck). Maps the Crazyflie's metres to the map with `--origin`, `--x-bearing` and `--scale`; the person running it types `takeoff`, `go`, `hold` and `land`. |
 
 ## Who is in control
 
@@ -157,6 +161,44 @@ python3 tools/vehicles/fake_drone.py --drop-link-at 30 --drop-link-for 20 # radi
 ```
 
 Auto-allocate in the browser; the fake drones fly their tasks at real speed, hold when done, and react to the popup buttons. Add `--video 'http://${host}:8889/live1/whep'` together with `tools/feeds/push_test_stream.sh` to give one a camera.
+
+## Simulated MAVLink drones (SITL)
+
+ArduPilot and PX4 both run their real flight code in a simulator (SITL), so the MAVLink adapter can be tried with no hardware. `scenarios/Interop_Mixed.json` is a ten-task mission for that. With HARIS running and the scenario started, one adapter per drone:
+
+```bash
+# ArduPilot SITL instance N (arducopter -IN): the adapter takes serial 0, a pilot script or MAVProxy takes serial 2
+python tools/vehicles/mavlink_adapter.py --connect tcp:127.0.0.1:5760 --name Alpha --model "ArduCopter SITL"
+# PX4 SITL instance N (build/px4_sitl_default/bin/px4 -i N, e.g. PX4_SIM_MODEL=sihsim_quadx): its onboard link
+python tools/vehicles/mavlink_adapter.py --connect udpin:0.0.0.0:14542 --name Charlie --model "PX4 SITL"   # 14540 + N
+```
+
+Take off as the pilot would (ArduPilot: arm and climb in LOITER; PX4: `px4-commander --instance N arm` then `takeoff`, after setting `MIS_TAKEOFF_ALT`), then type `go` in each adapter. Both autopilots also send to UDP 14550, so one QGroundControl shows every drone. The SITL GPS gives a home anywhere: ArduPilot `--home lat,lng,alt,heading`, PX4 `PX4_HOME_LAT`/`PX4_HOME_LON`/`PX4_HOME_ALT`.
+
+### Everything one drone sends
+
+`tools/vehicles/mavlink_panel.py` is a browser page for one drone: flight state, attitude, a height and speed graph, battery, GPS, CPU, vibration, estimator flags, RC channels, motor outputs, the drone's text messages, and every MAVLink message with its rate (click one to see its fields). It only listens, so give it a copy of the ground station link, not the link the adapter uses:
+
+```bash
+python tools/vehicles/mavlink_panel.py --connect udpin:127.0.0.1:14590 --port 8100 --name Alpha   # then open localhost:8100
+```
+
+Use MAVProxy's `--out` or any UDP splitter to make the copy. Keep away from UDP 14580+N: PX4 instance N listens there.
+
+## Simulated Crazyflies (CrazySim)
+
+[CrazySim](https://github.com/gtfactslab/CrazySim) runs the Crazyflie firmware on a PC against a MuJoCo (or Gazebo) world, and cflib talks to it over UDP. Its MuJoCo backend needs no GPU (`pip install mujoco`). `scenarios/Interop_Crazyflie.json` is a six-task mission for it. Crazyflies fly indoors, so the adapter scales: with `--scale 25`, 1 m in the room is 25 m on the map, and the scenario's 25 m cruise altitude becomes 1 m.
+
+```bash
+# in CrazySim/crazyflie-firmware, after building sitl_make: two drones in one world
+bash tools/crazyflie-simulation/simulator_files/mujoco/launch/sitl_multiagent_text.sh -m cf2x_T350 -f two.txt   # two.txt in drone_spawn_list/: lines "0,0" and "1,0"
+# one adapter per drone (cflib port 19850 + N), then type takeoff, then go
+python tools/vehicles/crazyflie_adapter.py --uri udp://127.0.0.1:19850 --origin 50.929378,-1.408015 --scale 25 --arena 12,12,2 --name Echo
+```
+
+Add `--panel 8100` to an adapter for a live page of everything that Crazyflie reports (the Crazyflie takes one client at a time, so the page is served by the adapter on the same link): position in the room and on the map, attitude, a height and speed graph, motors and thrust, battery, link quality, the controller's target, the firmware console, and every log group and parameter (click a group to stream it).
+
+Two things we hit building it on Ubuntu 24.04 (GCC 13): the SITL firmware hung at "Wait for sensor calibration" until `lastWakeTime` in `src/modules/src/stabilizer.c` was declared `TickType_t` (it is 64-bit in the POSIX port, so the 32-bit variable was overwritten); and on a busy machine `src/hal/src/socketlink.c` asserted when its packet queue filled, so drop the packet there instead.
 
 ## Writing a new adapter
 
