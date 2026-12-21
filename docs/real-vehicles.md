@@ -20,7 +20,7 @@ The gateway thinks in HARIS terms (positions, waypoints, hold, return home); eac
 |---|---|---|
 | Fake drone | `tools/vehicles/fake_drone.py` | Working, Python standard library only. The reference adapter. |
 | DJI (Mobile SDK v5) | `controller-msdk5/` | Written, not yet built or flown. See its [README](../controller-msdk5/README.md). Research and search-and-rescue use only. |
-| ArduPilot copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` | Tested on ArduCopter 4.7 SITL, not yet flown. Needs pymavlink. HARIS flies only in GUIDED mode, after the pilot types `go`; `--steps` makes small typed moves without HARIS. |
+| ArduPilot copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` | Tested on ArduCopter 4.7 SITL, not yet flown. Needs pymavlink. HARIS flies only in GUIDED mode, after the pilot types `go`; `--steps` makes small typed moves without HARIS. Manual control from the drone screen works too (tested in SITL). |
 | PX4 copters (MAVLink) | `tools/vehicles/mavlink_adapter.py` (the same adapter) | Tested on PX4 1.16 SITL (SIH), not yet flown. Found from the heartbeat. HARIS flies only in OFFBOARD, after the pilot types `go` from HOLD or POSITION; targets are streamed at 5 Hz and paced to the scenario's `maxSpeed`. If the adapter stops, PX4's offboard-loss failsafe takes over. |
 
 | Crazyflie (Bitcraze) | `tools/vehicles/crazyflie_adapter.py` | Tested on CrazySim (Crazyflie firmware in the loop, MuJoCo physics), not yet flown. Needs cflib and a positioning system (Lighthouse, Loco, motion capture or Flow deck). Maps the Crazyflie's metres to the map with `--origin`, `--x-bearing` and `--scale`; the person running it types `takeoff`, `go`, `hold` and `land`. |
@@ -135,6 +135,8 @@ It is a dead-man control at every step:
 - The pilot's takeover still wins: teleop is refused while `control` is `pilot`, and the drone hovers when control comes back.
 
 Expect about a quarter to half a second of delay from key to drone on a local network.
+
+With `mavlink_adapter.py`, manual control flies ArduPilot in GUIDED (and PX4 in OFFBOARD) with velocity targets sent 10 times a second. The drone's own mode switch still wins at once. ArduPilot also stops by itself if velocity targets stop for 3 seconds, as a last resort behind the adapter's `ttl`.
 
 ## Logs
 
