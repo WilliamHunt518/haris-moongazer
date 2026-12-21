@@ -179,7 +179,7 @@ python tools/vehicles/fleet.py            # then open http://localhost:44101/fle
 
 Joining is not flying. The pilot takes off, switches to Loiter, and **Hand over to HARIS** then does what typing `go` in the adapter does, with the same checks. The mode switch still takes the drone back at once.
 
-One link carries one drone. For several drones, use a radio pair each, or mesh radios that give each drone its own address on the computer; see ArduPilot's [Multi-Vehicle Flying](https://ardupilot.org/copter/docs/common-multi-vehicle-flying.html).
+One link carries one drone ([a sketch for several drones over mLRS](mlrs-fleet.md)). For several drones, use a radio pair each, or mesh radios that give each drone its own address on the computer; see ArduPilot's [Multi-Vehicle Flying](https://ardupilot.org/copter/docs/common-multi-vehicle-flying.html).
 
 The page can change a drone's settings, so it only works in a browser on the computer that runs HARIS, and never in the online demo.
 

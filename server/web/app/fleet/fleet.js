@@ -163,8 +163,7 @@
 
     function linkState(k) {
         if (!k.running) return ["Can't open it", "bad"];
-        if (k.heard == null) return ["Listening", ""];
-        if (k.heard > 10) return ["Silent", "warn"];
+        if (k.heard == null || k.heard > 10) return [k.radio ? "Radio on, no drone yet" : k.heard == null ? "Listening" : "Silent", ""];
         if (k.board && !k.known) return ["Not set up", "warn"];
         return [k.name || "Drone found", "ok"];
     }
@@ -198,7 +197,7 @@
             return drones.length ? drones.map(droneCard) : empty(on ? "None yet. The first one you set up appears here." : "Shown when the helper is running.");
         });
         var links = (s.links || []).map(function (k) {
-            return {address: k.address, running: k.running, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
+            return {address: k.address, running: k.running, radio: k.radio, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
                 log: k.running ? [] : k.log};
         });
         redraw("fl-links", [on, links], function () {
