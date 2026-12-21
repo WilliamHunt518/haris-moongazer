@@ -6,6 +6,7 @@ Needs pymavlink and pyserial (pip install pymavlink pyserial). Props off and bat
   python tools/vehicles/drone_setup.py                                  # wait for drones to be plugged in, one after another
   python tools/vehicles/drone_setup.py --check                          # the same, but never change a drone
   python tools/vehicles/drone_setup.py --undo                           # put back what the last setup of the drone changed
+  python tools/vehicles/drone_setup.py --restore FILE                   # put a whole backup back, for example to return a drone
   python tools/vehicles/drone_setup.py --list                           # the drones it knows
   python tools/vehicles/drone_setup.py --connect tcp:127.0.0.1:5760     # one drone at a given address (SITL, or a COM port)
 
@@ -47,6 +48,9 @@ MAX_NUMBER = 250                 # 255 is the ground station
 # USB ids of flight controllers running ArduPilot. Radio modules and other serial devices are left alone.
 USB_IDS = {(0x1209, 0x5740), (0x1209, 0x5741)}
 USB_VENDORS = {0x2DAE, 0x3162}   # CubePilot, Holybro
+# What a drone rewrites by itself when it starts (gyro zero, sensor IDs, magnetic declination, counters), so it says
+# nothing about how the drone was set up
+ITS_OWN = re.compile(r"INS\d?_(GYR\d?(OFFS|_ID|_CALTEMP)|ACC\d?_(ID|CALTEMP))|COMPASS_(DEC$|DEV_ID|PRIO)|STAT_|BARO\d?_(GND_PRESS|DEVID)|MIS_TOTAL$|FORMAT_VERSION$")
 CALIBRATION = {"accelerometer": (re.compile(r"INS_?\d?_?ACC\d?(OFFS|SCAL)_[XYZ]$"), "OFFS"),
                "compass": (re.compile(r"COMPASS_(OFS|DIA|ODI)\d?_[XYZ]$"), "OFS")}
 
@@ -86,7 +90,13 @@ class Book:
         self.folder.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.drones, indent=2), encoding="utf-8")
-        os.replace(tmp, self.file)
+        for attempt in range(10):
+            try:
+                return os.replace(tmp, self.file)
+            except PermissionError:             # Windows: another program is reading it this moment
+                if attempt == 9:
+                    raise
+                time.sleep(0.1)
 
     def owner(self, sysid, other_than=None):
         return next((d for i, d in self.drones.items() if d["number"] == sysid and i != other_than), None)
@@ -117,6 +127,9 @@ class Profile:
             return "%s (%s)" % (s["means"], number(value))
         if param.startswith("FLTMODE") and value in mavutil.mode_mapping_acm:
             return "%s (%s)" % (mavutil.mode_mapping_acm[value], number(value))
+        if param == "FENCE_TYPE":
+            shapes = [w for bit, w in enumerate(("height limit", "circle", "drawn shapes", "minimum height")) if int(value) >> bit & 1]
+            return "%s (%s)" % (", ".join(shapes) or "none", number(value))
         if param.endswith("_ENABLE") and value == 0:
             return "off (0)"
         return number(value) + (" " + s["unit"] if "unit" in s else "")
@@ -247,6 +260,10 @@ def same_calibration(a, b):
     return a.keys() == b.keys() and all(same(a[p], b[p]) for p in a)
 
 
+def is_calibration(p):
+    return p.startswith("AHRS_TRIM") or any(rule.match(p) for rule, _ in CALIBRATION.values())
+
+
 def ask(question, default=None):
     try:
         answer = input(question + (" [%s] " % default if default is not None else " ")).strip()
@@ -262,6 +279,41 @@ def backup(folder, board, name, params):
     f.write_text("# %s, board %s, %s, %s\n" % (name, board.id, board.firmware, stamp.isoformat(" ", "seconds"))
                  + "".join("%s,%s\n" % (p, number(params[p])) for p in sorted(params)), encoding="utf-8")
     return f
+
+
+def read_backup(path):
+    """(board ID or None, {setting: value}) from a backup: ours, Mission Planner's or QGroundControl's .param/.params files."""
+    owner, values = None, {}
+    for line in Path(path).read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        if line.startswith("#"):
+            found = re.search(r"board ((?:[0-9A-F]{4} ?)+)", line)
+            owner = found.group(1).strip() if found and not owner else owner
+            continue
+        w = re.split(r"[,\s]+", line.strip())
+        if len(w) == 5 and w[0].isdigit() and w[1].isdigit():       # QGroundControl: system, component, name, value, type
+            w = w[2:4]
+        try:
+            if len(w) >= 2 and re.fullmatch(r"[A-Z][A-Z0-9_]{0,15}", w[0]):
+                values[w[0]] = float(w[1])
+        except ValueError:
+            pass
+    if len(values) < 100:
+        raise Problem("%s doesn't look like a full backup (%d settings)." % (Path(path).name, len(values)))
+    return owner, values
+
+
+def changes(params, wanted, profile, firmware):
+    """The part of wanted that the drone doesn't have yet. A Problem if its firmware lacks one of the settings."""
+    missing = [p for p in wanted if p not in params]
+    if missing:
+        raise Problem("This firmware (%s) has no %s, so the agreed settings (made for %s) don't fit it. Nothing was changed."
+                      % (firmware, ", ".join(missing), profile.firmware))
+    return {p: v for p, v in wanted.items() if not same(params[p], v)}
+
+
+def restore_changes(params, saved):
+    """What differs from a backup, without calibration (a newer one must not be lost) or what the drone sets by itself."""
+    return {p: v for p, v in saved.items() if p in params and not same(params[p], v) and not ITS_OWN.match(p) and not is_calibration(p)}
 
 
 def write_all(board, wanted, before, profile):
@@ -280,6 +332,24 @@ def write_all(board, wanted, before, profile):
     if wrong:
         raise Problem("These did not stay as written: %s. Don't fly it; plug it in again to retry." % ", ".join(wrong))
     return after
+
+
+def restore_all(board, saved, params):
+    """Puts a backup back. Settings that only appear once others are set take another round. Returns (settings now, what stayed different)."""
+    for _ in range(3):
+        todo = restore_changes(params, saved)
+        if not todo:
+            break
+        for p in sorted(todo, key=lambda p: p == SYSID):
+            board.write(p, todo[p])
+        params = board.read_all()
+    return params, sorted(restore_changes(params, saved))
+
+
+def remember(book, board, drone, params, **more):
+    book.drones[board.id] = dict(drone, firmware=board.firmware, calibration=calibration(params),
+                                 seen=datetime.now().isoformat(" ", "seconds"), **more)
+    book.save()
 
 
 def left_to_do(board, book, params, mode_switch_changed):
@@ -323,7 +393,7 @@ def identify(board, book, a):
     clash = book.owner(board.sysid)
     if clash:
         print("It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]))
-    if a.check or a.undo:
+    if a.check or a.undo or a.restore:
         return {"name": "Unknown drone", "number": board.sysid}
     while True:
         typed = ask("What number is on its label?", book.free_number(board.sysid))
@@ -335,6 +405,38 @@ def identify(board, book, a):
         else:
             break
     return {"name": ask("What should it be called?", "Drone %d" % n), "number": n}
+
+
+def agreed_for(drone, profile):
+    return dict({p: s["value"] for p, s in profile.settings.items()}, **{SYSID: drone["number"]})
+
+
+def put_back(board, book, drone, params, path, profile):
+    owner, saved = read_backup(path)
+    if owner and owner != board.id:
+        raise Problem("That backup is from another drone (board %s). Nothing was changed." % owner)
+    if not owner:
+        print("This file doesn't say which drone it came from. Make sure it is this one.")
+    wanted = restore_changes(params, saved)
+    if not wanted:
+        print("\nThe drone already matches that backup (calibration aside).")
+        return
+    print("\n%d to put back:" % len(wanted))
+    for p, v in wanted.items():
+        print("  %-42s %s -> %s" % (profile.label(p), profile.show(p, params[p]), profile.show(p, v)))
+    print("Calibration is left as it is now. The old settings may have fewer safety checks and no geofence.")
+    if ask("\nProps off? Type yes to put these back on %s:" % drone["name"]).lower() != "yes":
+        print("Nothing was changed.")
+        return
+    forget(book, board)
+    _, stuck = restore_all(board, saved, params)
+    print("\nDone." if not stuck else "\nDone, except for: %s" % ", ".join(stuck))
+    print("This drone is no longer on the list of set-up drones. Unplug it to restart it.")
+
+
+def forget(book, board):
+    if book.drones.pop(board.id, None):
+        book.save()
 
 
 def set_up(address, a, profile):
@@ -350,28 +452,19 @@ def set_up(address, a, profile):
         params = board.read_all()
         print("Saved all %d settings to %s" % (len(params), backup(a.data, board, drone["name"], params)))
 
+        if a.restore:
+            return put_back(board, book, drone, params, a.restore, profile)
         if a.undo:
             wanted = drone.get("undo") or {}
             if not wanted:
                 raise Problem("There is nothing to undo on this drone.")
         else:
-            wanted = {p: s["value"] for p, s in profile.settings.items()}
-            wanted[SYSID] = drone["number"]
-        missing = [p for p in wanted if p not in params]
-        if missing:
-            raise Problem("This firmware (%s) has no %s, so the agreed settings (made for %s) don't fit it. Nothing was changed."
-                          % (board.firmware, ", ".join(missing), profile.firmware))
-        wanted = {p: v for p, v in wanted.items() if not same(params[p], v)}
-
-        def remember(p, **more):
-            book.drones[board.id] = dict(drone, firmware=board.firmware, calibration=calibration(p),
-                                         seen=datetime.now().isoformat(" ", "seconds"), **more)
-            book.save()
-
+            wanted = agreed_for(drone, profile)
+        wanted = changes(params, wanted, profile, board.firmware)
         if not wanted:
             print("\nAll the agreed settings are already right. Nothing to change." if not a.undo else "\nAlready undone.")
             if not a.check and not a.undo:
-                remember(params)
+                remember(book, board, drone, params)
             return report(board, book, params)
 
         print("\n%d setting%s to change:" % (len(wanted), "" if len(wanted) == 1 else "s"))
@@ -379,15 +472,15 @@ def set_up(address, a, profile):
             print("  %-42s %s -> %s   (%s)" % (profile.label(p), profile.show(p, params[p]), profile.show(p, v), p))
         if a.check:
             print("\nOnly checking, so nothing was changed.")
-            return report(board, book, params)
+            return report(board, book, dict(params, **wanted))
         if ask("\nProps off? Type yes to write %s to %s:" % ("this" if len(wanted) == 1 else "these", drone["name"])).lower() != "yes":
             print("Nothing was changed.")
             return
         # Remembered before the first write, so a cable pulled half way can still be undone
-        remember(params, undo={p: params[p] for p in wanted})
+        remember(book, board, drone, params, undo={p: params[p] for p in wanted})
         after = write_all(board, wanted, params, profile)
         print("\nDone. All %d were written and read back." % len(wanted))
-        remember(after, undo={} if a.undo else {p: params[p] for p in wanted})
+        remember(book, board, drone, after, undo={} if a.undo else {p: params[p] for p in wanted})
         report(board, book, after, any(p.startswith("FLTMODE") for p in wanted))
         print("\nNow unplug it and plug it in again: some settings only start then, and I'll check that they all stayed.")
     finally:
@@ -446,6 +539,7 @@ def main():
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--check", action="store_true", help="compare and back up only; never change a drone")
     what.add_argument("--undo", action="store_true", help="put back what the last setup of the drone changed")
+    what.add_argument("--restore", metavar="FILE", help="put back every setting (except calibration) from a backup of the drone")
     what.add_argument("--list", action="store_true", help="show the known drones")
     a = ap.parse_args()
     if a.list:

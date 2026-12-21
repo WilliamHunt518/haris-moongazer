@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""The helper behind HARIS's Drones page (fleet.html): sets drones up over USB, and lets known ones join by themselves.
+
+Needs pymavlink and pyserial (pip install pymavlink pyserial). Start HARIS, then this, then open the page:
+
+  python tools/vehicles/fleet.py                 # http://localhost:44101/fleet.html
+
+  * USB: a flight controller that is plugged in is recognised, backed up and compared with the agreed settings. Nothing is
+    written until you press the button on the page. All of that is drone_setup.py's code, with the same checks.
+  * Radio links: one mavlink_adapter.py runs for each link listed on the page, one drone per link. When a drone that has
+    been set up is switched on, it joins the HARIS mission under its own name. One that hasn't been set up doesn't join.
+  * Joining is not flying: the pilot takes off, and HARIS gets control only when someone presses Hand over (the adapter's
+    "go", with all its checks). The drone's mode switch still takes it back.
+
+The list of drones, the backups and the list of links stay on this computer, in local-data/drones (ignored by git).
+"""
+import argparse
+import hashlib
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+from pathlib import Path
+
+import drone_setup as ds
+
+HERE = Path(__file__).resolve().parent
+LINK_ADDRESS = re.compile(r"(COM\d{1,3}|/dev/[\w./-]{1,60}|(tcp|udp|udpin|udpout):[\w.-]{1,60}:\d{1,5})$")
+
+
+def digest(changes):
+    """Names exactly the changes that were shown, so that the button can't approve different ones."""
+    return hashlib.sha256(json.dumps(sorted((p, "%.6g" % v) for p, v in changes.items())).encode()).hexdigest()[:16]
+
+
+class Link:
+    """One radio link and the adapter that runs on it."""
+
+    def __init__(self, address, a):
+        self.address, self.a = address, a
+        self.p, self.state, self.log, self.next_start = None, {}, [], 0.0
+
+    def tend(self):
+        """Starts the adapter, and starts it again if it stopped or if its drone has gone for good."""
+        now = time.time()
+        if self.p and self.p.poll() is None:
+            # It listens to one drone only. If that one was landed and has been silent a while, make room for another
+            if self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
+                self.stop()
+            return
+        self.state = {}
+        if now < self.next_start:
+            return
+        self.next_start = now + 5
+        self.p = subprocess.Popen([sys.executable, "-u", str(HERE / "mavlink_adapter.py"), "--fleet", "--connect", self.address,
+                                   "--server", self.a.server, "--data", str(self.a.data), *(["--key", self.a.key] if self.a.key else [])],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        threading.Thread(target=self.read, args=(self.p,), daemon=True).start()
+
+    def read(self, p):
+        for line in p.stdout:
+            line = line.rstrip()
+            if line.startswith("@{"):
+                if p is self.p:
+                    self.state = json.loads(line[1:])
+            elif line:
+                self.log = (self.log + [line])[-30:]
+
+    def type(self, line):
+        if self.p and self.p.poll() is None:
+            self.p.stdin.write(line + "\n")
+            self.p.stdin.flush()
+
+    def stop(self):
+        p, self.p, self.state = self.p, None, {}
+        if p and p.poll() is None:
+            try:
+                p.stdin.close()                 # the adapter leaves tidily when nobody is listening to it
+                p.wait(6)
+            except (OSError, subprocess.TimeoutExpired):
+                p.kill()
+
+    def view(self):
+        return dict(self.state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:])
+
+
+class Bench:
+    """Flight controllers on USB. Everything here runs on the main thread, one drone at a time."""
+
+    def __init__(self, a, profile):
+        self.a, self.profile, self.cards = a, profile, {}
+
+    def look(self):
+        boards, _ = ds.flight_controllers()
+        boards.update({b: b for b in self.a.bench})
+        for key in [k for k in self.cards if k not in boards]:
+            del self.cards[key]
+        for key, port in boards.items():
+            if key not in self.cards:
+                self.cards[key] = {"key": key, "port": port}
+                if port not in self.a.bench:
+                    time.sleep(2)               # let the port settle
+                self.inspect(key)
+
+    def card(self, key, **more):
+        if key in self.cards:
+            # Replaced, not changed, because the other thread may be sending it
+            self.cards[key] = dict({k: v for k, v in self.cards[key].items() if k in ("key", "port", "done")}, **more)
+
+    def on_board(self, key, work, busy):
+        """Opens the drone, reads it, and runs work(board, book, params). Problems end up on the card."""
+        port = self.cards[key]["port"]
+        self.card(key, stage="busy", message=busy)
+        board = None
+        try:
+            board = ds.Board(port, self.a.baud)
+            board.meet()
+            if board.armed:
+                raise ds.Problem("The drone is ARMED. Disarm it, take the props off, and plug it in again.")
+            work(board, ds.Book(self.a.data), board.read_all())
+        except (ds.Problem, OSError, ValueError) as e:
+            self.card(key, stage="problem", message=str(e))
+        finally:
+            if board:
+                board.close()
+
+    def show(self, key, board, book, params, done=None, saved=None):
+        """Puts the state of the drone on its card."""
+        known = book.drones.get(board.id)
+        settings = {p: s["value"] for p, s in self.profile.settings.items()}
+        if known:
+            settings[ds.SYSID] = known["number"]
+        wanted = ds.changes(params, settings, self.profile, board.firmware)
+        clash = book.owner(board.sysid, other_than=board.id)
+        self.cards[key]["done"] = done or self.cards[key].get("done")
+        self.card(key, stage="new" if not known else "differs" if wanted else "right", board=board.id, firmware=board.firmware,
+                  name=known["name"] if known else None, number=known["number"] if known else book.free_number(board.sysid),
+                  clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
+                  changes=self.rows(wanted, params), approve=digest(wanted),
+                  todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
+                  backups=self.backups(board.id), saved=saved)
+
+    def rows(self, wanted, params):
+        return [{"param": p, "what": self.profile.label(p), "from": self.profile.show(p, params[p]), "to": self.profile.show(p, v)}
+                for p, v in wanted.items()]
+
+    def inspect(self, key):
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            f = ds.backup(self.a.data, board, known["name"] if known else "New drone", params)
+            if known:
+                ds.remember(book, board, {k: v for k, v in known.items() if k != "calibration"}, params)
+            self.show(key, board, book, params, saved=f.name)
+        self.on_board(key, work, "Reading the drone and saving a backup...")
+
+    def set_up(self, key, x):
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            if known:
+                drone = known
+            else:
+                n, name = int(x.get("number", 0)), str(x.get("name", "")).strip()[:40]
+                if not 1 <= n <= ds.MAX_NUMBER or n in ds.RESERVED_NUMBERS:
+                    raise ds.Problem("Choose a number from 1 to %d (not 51)." % ds.MAX_NUMBER)
+                if book.owner(n):
+                    raise ds.Problem("%s already has number %d." % (book.owner(n)["name"], n))
+                drone = {"name": name or "Drone %d" % n, "number": n}
+            shown = {p: s["value"] for p, s in self.profile.settings.items()}
+            if known:
+                shown[ds.SYSID] = drone["number"]
+            if board.id != x.get("board") or digest(ds.changes(params, shown, self.profile, board.firmware)) != x.get("approve"):
+                raise ds.Problem("The drone isn't as it was when you looked. Nothing was changed. Check it again.")
+            wanted = ds.changes(params, ds.agreed_for(drone, self.profile), self.profile, board.firmware)
+            ds.remember(book, board, drone, params, undo={p: params[p] for p in wanted})
+            after = ds.write_all(board, wanted, params, self.profile) if wanted else params
+            ds.remember(book, board, drone, after, undo={p: params[p] for p in wanted})
+            self.show(key, board, book, after, done="%d settings were written and read back. Unplug it and plug it in again: some start only then."
+                      % len(wanted) if wanted else "It is on the list. No settings needed changing.")
+        self.on_board(key, work, "Writing the settings and reading them back. Don't unplug it...")
+
+    def backups(self, board_id):
+        """Backups of this board, newest last, and ones that don't say which board they are from."""
+        out = []
+        for f in sorted((Path(self.a.data) / "backups").glob("*.param*"), key=lambda f: f.stat().st_mtime):
+            with open(f, encoding="utf-8-sig", errors="replace") as h:
+                owner = re.search(r"board ((?:[0-9A-F]{4} ?)+)", h.readline())
+            if not owner or owner.group(1).strip() == board_id:
+                out.append({"file": f.name, "unsure": not owner})
+        return out
+
+    def restore(self, key, x, go):
+        def work(board, book, params):
+            name = x.get("file")
+            if name not in [b["file"] for b in self.backups(board.id)]:
+                raise ds.Problem("There is no such backup for this drone.")
+            owner, saved = ds.read_backup(Path(self.a.data) / "backups" / name)
+            wanted = ds.restore_changes(params, saved)
+            if not go or board.id != x.get("board") or digest(wanted) != x.get("approve"):
+                self.show(key, board, book, params)
+                self.cards[key] = dict(self.cards[key], stage="restore", file=name, unsure=not owner, changes=self.rows(wanted, params),
+                                       approve=digest(wanted))
+                return
+            ds.forget(book, board)
+            after, stuck = ds.restore_all(board, saved, params)
+            board.listen(1.5)
+            self.show(key, board, book, after, done="The backup is back on the drone" + (", except for: %s" % ", ".join(stuck) if stuck else "")
+                      + ". It is no longer on the list of drones. Unplug it to restart it.")
+        self.on_board(key, work, "Putting the backup back. Don't unplug it..." if go else "Comparing the drone with the backup...")
+
+
+class Fleet:
+    def __init__(self, a):
+        self.a, self.stop = a, threading.Event()
+        self.bench = Bench(a, ds.Profile(a.profile))
+        self.file = Path(a.data) / "links.json"
+        saved = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else []
+        self.links = [Link(x, a) for x in dict.fromkeys([*saved, *a.link])]
+        self.jobs, self.note = queue.Queue(), ""
+
+    def save_links(self):
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        self.file.write_text(json.dumps([x.address for x in self.links], indent=2), encoding="utf-8")
+
+    def view(self):
+        book = ds.Book(self.a.data)
+        links = [x.view() for x in self.links]
+        by_board = {x["board"]: x for x in links if x.get("board") and x.get("heard") is not None and x["heard"] < 10}
+        return {"bench": list(self.bench.cards.values()), "links": links, "profile": self.bench.profile.name, "note": self.note,
+                "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
+                            "undoable": bool(d.get("undo")), "link": by_board.get(i)}
+                           for i, d in sorted(book.drones.items(), key=lambda x: x[1]["number"])]}
+
+    def talk(self):
+        """The HARIS side, on its own thread so that the page keeps up while a drone is being read."""
+        told = False
+        while not self.stop.wait(0.5):
+            try:
+                req = urllib.request.Request(self.a.server + "/fleet/helper", json.dumps(self.view()).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "X-HARIS-Fleet": "1"})
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    for x in json.loads(r.read())["actions"]:
+                        self.act(x)
+                if told is not True:
+                    print("Connected to HARIS. Open %s/fleet.html" % self.a.server, flush=True)
+                told = True
+            except (OSError, ValueError, KeyError) as e:
+                if told is not None:
+                    print("No answer from HARIS at %s (%s). Is it running? I'll keep trying." % (self.a.server, e), flush=True)
+                told = None
+
+    def act(self, x):
+        """Quick things at once; anything that touches a USB drone or a port waits its turn on the main thread."""
+        if x.get("type") in ("handover", "hold"):
+            for link in self.links:
+                if link.address == x.get("address") and link.state.get("board") == x.get("board"):
+                    link.type("go" if x["type"] == "handover" else "hold")
+        else:
+            self.jobs.put(x)
+
+    def job(self, x):
+        kind, key = x.get("type"), x.get("key")
+        self.note = ""
+        if kind in ("check", "setup", "compare", "restore"):
+            if key not in self.bench.cards:
+                self.note = "That drone has been unplugged."
+            elif kind == "check":
+                self.bench.cards[key].pop("done", None)
+                self.bench.inspect(key)
+            elif kind == "compare":
+                self.bench.restore(key, x, False)
+            elif x.get("propsOff") is not True:
+                self.note = "Confirm that the props are off first."
+            elif kind == "setup":
+                self.bench.set_up(key, x)
+            else:
+                self.bench.restore(key, x, True)
+        elif kind == "addLink":
+            address = str(x.get("address", "")).strip()
+            address = address.upper() if address.lower().startswith("com") else address
+            if not LINK_ADDRESS.match(address):
+                self.note = "\"%s\" isn't a port or address I can use. Examples: COM5, udpin:0.0.0.0:14550" % address[:60]
+            elif address in [c["port"] for c in self.bench.cards.values()]:
+                self.note = "%s is the USB cable of a drone being set up, not a radio." % address
+            elif address not in [y.address for y in self.links]:
+                self.links = self.links + [Link(address, self.a)]
+                self.save_links()
+        elif kind == "removeLink":
+            for link in [y for y in self.links if y.address == x.get("address")]:
+                if link.state.get("armed"):
+                    self.note = "%s is armed. Land and disarm it first." % (link.state.get("name") or "The drone")
+                else:
+                    self.links = [y for y in self.links if y is not link]
+                    self.save_links()
+                    link.stop()
+
+    def run(self):
+        threading.Thread(target=self.talk, daemon=True).start()
+        try:
+            while True:
+                for link in self.links:
+                    link.tend()
+                try:
+                    self.bench.look()
+                    self.job(self.jobs.get(timeout=1))
+                except queue.Empty:
+                    pass
+                except Exception:               # drones may be flying over the links: never let the USB side stop those
+                    traceback.print_exc()
+                    self.note = "Something went wrong in the helper; its window has the details."
+                    time.sleep(1)
+        except KeyboardInterrupt:
+            print("Stopping. A drone that HARIS was flying holds its position until the pilot takes it back.")
+        finally:
+            self.stop.set()
+            for link in self.links:
+                link.stop()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--server", default="http://localhost:44101")
+    ap.add_argument("--key", help="registration key, if the server sets HARIS_VEHICLE_KEY")
+    ap.add_argument("--link", action="append", default=[], help="a radio link to listen on, as well as those added on the page")
+    ap.add_argument("--bench", action="append", default=[], help="treat this address as a drone plugged in by USB (for SITL, or a board that isn't recognised)")
+    ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--profile", default=HERE / "drone_profile.json", help="the agreed settings")
+    ap.add_argument("--data", default=ds.DATA, help="where backups and the lists of drones and links are kept")
+    a = ap.parse_args()
+    a.server = a.server.rstrip("/")
+    Fleet(a).run()
+
+
+if __name__ == "__main__":
+    main()

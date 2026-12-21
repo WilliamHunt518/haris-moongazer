@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Drones · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/fleet.css">
+</head>
+<body>
+<header class="fl-top">
+    <img src="theme/hare.svg" alt="">
+    <div>
+        <h1>Drones</h1>
+        <p>Set up real drones, and let the ones you've set up join HARIS</p>
+    </div>
+    <a href="index.html">Scenarios</a>
+</header>
+<main class="fl-main">
+    <div class="fl-banner" id="fl-banner" role="status" hidden></div>
+    <section>
+        <h2>Plugged in by USB</h2>
+        <div id="fl-bench"></div>
+    </section>
+    <section>
+        <h2>Your drones</h2>
+        <div id="fl-drones" class="fl-grid"></div>
+    </section>
+    <section>
+        <h2>Radio links</h2>
+        <p class="fl-muted">HARIS listens on each of these for one drone. When a drone you've set up is switched on, it joins the running mission by itself.</p>
+        <div id="fl-links"></div>
+        <form id="fl-add">
+            <label for="fl-address">Add a radio</label>
+            <input id="fl-address" placeholder="COM5 or udpin:0.0.0.0:14550" autocomplete="off" spellcheck="false">
+            <button type="submit">Add</button>
+        </form>
+    </section>
+</main>
+<script src="app/fleet/fleet.js"></script>
+</body>
+</html>

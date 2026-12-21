@@ -25,8 +25,6 @@ HERE = Path(__file__).resolve().parent
 SITL, DEFAULTS = (Path(p).expanduser().resolve() for p in sys.argv[1:3])
 tmp = Path(tempfile.mkdtemp(prefix="drone-setup-check-"))
 failed = []
-# What a drone rewrites by itself when it starts: gyro zero, sensor IDs, local magnetic declination, counters
-ITS_OWN = re.compile(r"INS_GYR|INS_ACC\d?_ID$|COMPASS_DEC$|STAT_|BARO|MIS_TOTAL$")
 
 
 def check(what, ok, output=""):
@@ -76,7 +74,7 @@ class Sim:
 
 
 def alike(a, b, params=None):
-    differ = {p: (a[p], b[p]) for p in params or a if not ITS_OWN.match(p) and not ds.same(a[p], b[p])}
+    differ = {p: (a[p], b[p]) for p in params or a if not ds.ITS_OWN.match(p) and not ds.same(a[p], b[p])}
     if differ:
         print("       differ:", differ)
     return not differ
@@ -170,6 +168,18 @@ def undo_and_armed(sim):
     was = sim.params()
     out = sim.setup("--undo", answers="yes\n")
     check("undo puts the old settings and number back", agreed(was, 7) and alike(sim.params(), factory), out)
+
+    sim.setup(answers="yes\n")
+    first = min((sim.book / "backups").iterdir(), key=lambda f: f.stat().st_mtime)
+    plain = tmp / "someone-elses.param"             # as Mission Planner writes it: no board ID
+    plain.write_text("".join(l + "\n" for l in first.read_text().splitlines() if not l.startswith("#")))
+    other = tmp / "other-drone.param"
+    other.write_text(re.sub("board [0-9A-F]{4}", "board FFFF", first.read_text()))
+    out = sim.setup("--restore", str(other), answers="yes\n")
+    check("another drone's backup is refused", "from another drone" in out and agreed(sim.params(), 7), out)
+    out = sim.setup("--restore", str(plain), answers="yes\n")
+    check("a whole backup goes back, and the drone leaves the list",
+          "doesn't say which drone" in out and alike(sim.params(), factory) and not ds.Book(sim.book).drones, out)
     m = mavutil.mavlink_connection(sim.address, source_system=255)
     m.wait_heartbeat()
     armed, end = False, time.time() + 60
@@ -178,7 +188,7 @@ def undo_and_armed(sim):
         x = m.recv_match(type="HEARTBEAT", blocking=True, timeout=2)
         armed = bool(x and x.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
     m.close()
-    out = sim.setup(answers="yes\n")
+    out = sim.setup(answers="\n\nyes\n")
     check("an armed drone is refused", armed and "ARMED" in out and "to change" not in out, (armed, out))
 
 

@@ -1,0 +1,223 @@
+/*
+ * Drones page (fleet.html): real drones that this computer knows. tools/vehicles/fleet.py does the work over USB and radio;
+ * the page shows what it last reported (GET /fleet) and passes on what is pressed (POST /fleet/action).
+ *
+ * Plain script, no framework. A part of the page is redrawn only when what it shows has changed, so typing isn't interrupted.
+ * See docs/real-vehicles.md.
+ */
+(function () {
+    "use strict";
+
+    var $ = function (id) { return document.getElementById(id); };
+    var drawn = {};
+
+    /** el("p", {class: "x"}, "text", child...): all text goes in as text, because names come from people and drones. */
+    function el(tag, attrs) {
+        var e = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (k) {
+            if (k === "onclick") e.addEventListener("click", attrs[k]);
+            else if (attrs[k] === true) e.setAttribute(k, "");
+            else if (attrs[k] !== false && attrs[k] != null) e.setAttribute(k, attrs[k]);
+        });
+        [].slice.call(arguments, 2).forEach(function add(c) {
+            if (Array.isArray(c)) c.forEach(add);
+            else if (c != null && c !== false) e.append(c);
+        });
+        return e;
+    }
+
+    function redraw(id, data, make) {
+        var key = JSON.stringify(data);
+        if (drawn[id] === key) return;
+        drawn[id] = key;
+        $(id).replaceChildren.apply($(id), [].concat(make(data)));
+    }
+
+    function banner(text, code) {
+        redraw("fl-banner", [text, code], function () { return [text || "", code ? el("code", {}, code) : ""]; });
+        $("fl-banner").hidden = !text;
+    }
+
+    function act(action, button) {
+        if (button) button.disabled = true;
+        return fetch("fleet/action", {
+            method: "POST", headers: {"Content-Type": "application/json", "X-HARIS-Fleet": "1"}, body: JSON.stringify(action)
+        }).then(function (r) {
+            return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); });
+        }).catch(function (e) {
+            banner("That didn't get through: " + e.message);
+        }).then(function () {
+            if (button) setTimeout(function () { button.disabled = false; }, 1500);
+        });
+    }
+
+    function list(title, items) {
+        return items && items.length ? [el("h4", {}, title), el("ul", {}, items.map(function (t) { return el("li", {}, t); }))] : [];
+    }
+
+    function changeTable(rows) {
+        return el("div", {class: "fl-scroll"}, el("table", {},
+            el("thead", {}, el("tr", {}, el("th", {}, "Setting"), el("th", {}, "Now"), el("th", {}, "Will be"))),
+            el("tbody", {}, rows.map(function (c) {
+                return el("tr", {}, el("td", {title: c.param}, c.what), el("td", {}, c.from), el("td", {}, c.to));
+            }))));
+    }
+
+    /** A button that works only once "props are off" is ticked. */
+    function approval(label, action) {
+        var tick = el("input", {type: "checkbox"});
+        var button = el("button", {type: "button", class: "main", disabled: true}, label);
+        tick.addEventListener("change", function () { button.disabled = !tick.checked; });
+        button.addEventListener("click", function () { act(Object.assign({propsOff: tick.checked}, action()), button); });
+        return el("div", {class: "fl-actions"}, el("label", {}, tick, " The props are off"), button);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Plugged in by USB
+
+    var STAGES = {
+        busy: ["Working", ""], "new": ["New drone", "warn"], differs: ["Needs changes", "warn"], right: ["Set up", "ok"],
+        restore: ["Load a backup", "warn"], problem: ["Stopped", "bad"]
+    };
+
+    function benchCard(c) {
+        var stage = STAGES[c.stage] || STAGES.busy, n = (c.changes || []).length, parts = [];
+        var ask = function (type, more) { return Object.assign({type: type, key: c.key, board: c.board, approve: c.approve}, more); };
+        parts.push(el("div", {class: "fl-head"},
+            c.number && c.name ? el("span", {class: "fl-num"}, String(c.number)) : null,
+            el("h3", {}, c.name || (c.stage === "new" ? "New drone" : "Drone on " + c.port)),
+            el("span", {class: "fl-pill " + stage[1]}, stage[0])));
+        if (c.board) parts.push(el("p", {class: "fl-small"}, c.firmware + " · board " + c.board + " · " + c.port));
+        if (c.message) parts.push(el("p", {role: "status"}, c.message));
+        if (c.done && c.stage !== "busy") parts.push(el("p", {class: "fl-done"}, c.done));
+
+        if (c.stage === "restore") {
+            parts.push(el("h4", {}, n ? n + " settings to put back from “" + c.file + "”" : "The drone already matches “" + c.file + "”"));
+            if (c.unsure) parts.push(el("p", {}, "This file doesn't say which drone it came from. Make sure it is this one."));
+            if (n) {
+                parts.push(changeTable(c.changes), el("p", {class: "fl-small"}, "Calibration stays as it is now. The old settings may have fewer safety checks and no geofence. The drone comes off your list and stops joining HARIS by itself."),
+                    approval("Put these back", function () { return ask("restore", {file: c.file}); }));
+            }
+            parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("check"), this); }}, "Cancel")));
+            return el("article", {class: "fl-card"}, parts);
+        }
+
+        if (c.stage === "new" || c.stage === "differs") {
+            var number, name;
+            if (c.stage === "new") {
+                number = el("input", {type: "number", min: 1, max: 250, value: c.number});
+                name = el("input", {type: "text", maxlength: 40, placeholder: "Drone " + c.number});
+                number.addEventListener("input", function () { name.placeholder = "Drone " + number.value; });
+                if (c.clash) parts.push(el("p", {}, c.clash));
+                parts.push(el("div", {class: "fl-fields"}, el("label", {}, "Number on its label", number), el("label", {}, "Name", name)));
+            }
+            parts.push(el("h4", {}, n ? n + (n === 1 ? " setting" : " settings") + " to change" : "The agreed settings are already right"));
+            if (n) parts.push(changeTable(c.changes));
+            parts.push(approval(c.stage === "new" ? "Set up this drone" : "Write " + (n === 1 ? "this setting" : "these settings"), function () {
+                return ask("setup", number ? {number: Number(number.value), name: name.value} : {});
+            }));
+        }
+        parts.push(list("Left for you to do", c.todo));
+        parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));
+        if (c.stage !== "busy") {
+            parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("check"), this); }}, "Check again")));
+        }
+        if (c.backups && c.backups.length) {
+            var pick = el("select", {}, c.backups.map(function (b) { return el("option", {value: b.file}, b.file.replace(/\.params?$/, "") + (b.unsure ? " (drone not named)" : "")); }));
+            parts.push(el("details", {}, el("summary", {}, "Load an earlier backup"),
+                el("p", {class: "fl-small"}, "For example, to give a drone back as it was. You'll see what would change first."),
+                el("div", {class: "fl-actions"}, el("label", {}, "Backup ", pick),
+                    el("button", {type: "button", onclick: function () { act(ask("compare", {file: pick.value}), this); }}, "Compare"))));
+        }
+        return el("article", {class: "fl-card"}, parts);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Known drones and radio links
+
+    function droneCard(d) {
+        var k = d.link, pill = ["Off", ""];
+        if (k) pill = k.problem ? ["Not in the mission", "warn"] : !k.id ? ["Waiting for GPS", "warn"] : k.control === "haris" ? ["HARIS is flying", "ok"] : ["In the mission", "ok"];
+        var facts = [];
+        function fact(name, value) { facts.push(el("dt", {}, name), el("dd", {}, value)); }
+        if (k) {
+            fact("Mode", (k.mode || "?") + (k.armed ? ", armed" : ", disarmed"));
+            fact("Height", k.alt == null ? "–" : k.alt + " m");
+            fact("Battery", k.battery == null ? "–" : k.battery + "%");
+            fact("Satellites", String(k.satellites));
+        }
+        var ask = function (type) { return function () { act({type: type, address: k.address, board: d.board}, this); }; };
+        return el("article", {class: "fl-card"},
+            el("div", {class: "fl-head"}, el("span", {class: "fl-num"}, String(d.number)), el("h3", {}, d.name), el("span", {class: "fl-pill " + pill[1]}, pill[0])),
+            el("p", {class: "fl-small"}, (d.firmware || "") + " · last on USB " + String(d.seen || "").slice(0, 16)),
+            k ? el("dl", {class: "fl-facts"}, facts) : null,
+            k && k.number !== d.number ? el("p", {}, "It calls itself number " + k.number + ". Plug it in by USB to put that right.") : null,
+            k && k.problem ? el("p", {}, k.problem) : null,
+            k && k.id ? el("div", {class: "fl-actions"},
+                k.control === "haris" ? el("button", {type: "button", onclick: ask("hold")}, "Hold still")
+                    : el("button", {type: "button", class: "main", disabled: !!k.notReady, onclick: ask("handover")}, "Hand over to HARIS"),
+                el("a", {href: "drone.html?id=" + encodeURIComponent(k.id), target: "haris-drone-" + k.id}, "Open drone screen")) : null,
+            k && k.id && k.notReady && k.control !== "haris" ? el("p", {class: "fl-small"}, "Can't hand over yet: " + k.notReady) : null,
+            k && k.control === "haris" ? el("p", {class: "fl-small"}, "Move the mode switch on the remote to take it back.") : null);
+    }
+
+    function linkState(k) {
+        if (!k.running) return ["Can't open it", "bad"];
+        if (k.heard == null) return ["Listening", ""];
+        if (k.heard > 10) return ["Silent", "warn"];
+        if (k.board && !k.known) return ["Not set up", "warn"];
+        return [k.name || "Drone found", "ok"];
+    }
+
+    function linkCard(k) {
+        var s = linkState(k);
+        return el("article", {class: "fl-card"},
+            el("div", {class: "fl-head"}, el("h3", {}, k.address), el("span", {class: "fl-pill " + s[1]}, s[0]),
+                el("button", {type: "button", onclick: function () { act({type: "removeLink", address: k.address}, this); }}, "Remove")),
+            s[0] === "Not set up" ? el("p", {class: "fl-small"}, "This drone hasn't been set up on this computer, so it can't join. Plug it in by USB first.") : null,
+            !k.running && k.log.length ? el("p", {class: "fl-small"}, k.log[k.log.length - 1]) : null);
+    }
+
+    function empty(text) { return el("div", {class: "fl-card fl-empty"}, text); }
+
+    function show(r) {
+        var s = r.state || {}, on = r.running;
+        if (!on) banner("The drone helper isn't running. Start it on this computer, in the HARIS folder:", "python tools/vehicles/fleet.py");
+        else banner(s.note);
+        redraw("fl-bench", [on, s.bench], function () {
+            return on && s.bench.length ? s.bench.map(benchCard) : empty("Take the props off, unplug the battery, then plug a drone's flight controller into this computer.");
+        });
+        // Only what is shown, rounded, so that a card isn't redrawn under the pointer several times a second
+        var drones = (s.drones || []).map(function (d) {
+            var k = d.link;
+            return Object.assign({}, d, {link: k && {address: k.address, id: k.id, mode: k.mode, armed: k.armed, control: k.control, problem: k.problem,
+                notReady: k.notReady, number: k.number, satellites: k.satellites,
+                alt: k.alt == null ? null : Math.round(k.alt), battery: k.battery == null ? null : Math.round(k.battery * 100)}});
+        });
+        redraw("fl-drones", [on, drones], function () {
+            return drones.length ? drones.map(droneCard) : empty(on ? "None yet. The first one you set up appears here." : "Shown when the helper is running.");
+        });
+        var links = (s.links || []).map(function (k) {
+            return {address: k.address, running: k.running, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
+                log: k.running ? [] : k.log};
+        });
+        redraw("fl-links", [on, links], function () {
+            return links.length ? links.map(linkCard) : empty(on ? "None yet. Add the port your radio appears as." : "Shown when the helper is running.");
+        });
+        $("fl-add").querySelector("button").disabled = !on;
+    }
+
+    $("fl-add").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var address = $("fl-address").value.trim();
+        if (address) act({type: "addLink", address: address}).then(function () { $("fl-address").value = ""; });
+    });
+
+    (function poll() {
+        fetch("fleet", {cache: "no-store"}).then(function (r) {
+            return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); show(j); });
+        }).catch(function (e) {
+            banner(e instanceof TypeError ? "HARIS isn't answering." : e.message);
+        }).then(function () { setTimeout(poll, 700); });
+    })();
+})();

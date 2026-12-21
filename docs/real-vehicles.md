@@ -164,15 +164,37 @@ python3 tools/vehicles/fake_drone.py --drop-link-at 30 --drop-link-for 20 # radi
 
 Auto-allocate in the browser; the fake drones fly their tasks at real speed, hold when done, and react to the popup buttons. Add `--video 'http://${host}:8889/live1/whep'` together with `tools/feeds/push_test_stream.sh` to give one a camera.
 
+## The Drones page
+
+`fleet.html` shows every real drone this computer knows. Start HARIS, then its helper, which looks after the USB ports and radios:
+
+```bash
+pip install pymavlink pyserial
+python tools/vehicles/fleet.py            # then open http://localhost:44101/fleet.html
+```
+
+- **Plugged in by USB.** Plug in a flight controller (props off, battery unplugged). The page recognises it, saves a backup and shows what differs from the agreed settings. Give a new drone its number and name, tick that the props are off, and press the button. **Load an earlier backup** puts old settings back, for example to return a borrowed drone.
+- **Your drones.** The ones that have been set up, and what each is doing now.
+- **Radio links.** Add the port or address of each radio (`COM5`, `udpin:0.0.0.0:14550`). The helper runs one `mavlink_adapter.py` per link. When a drone that has been set up is switched on, it joins the running mission by itself, under its own name. A drone that hasn't been set up doesn't join. The mission must allow [real vehicles](#scenario-keys).
+
+Joining is not flying. The pilot takes off, switches to Loiter, and **Hand over to HARIS** then does what typing `go` in the adapter does, with the same checks. The mode switch still takes the drone back at once.
+
+One link carries one drone. For several drones, use a radio pair each, or mesh radios that give each drone its own address on the computer; see ArduPilot's [Multi-Vehicle Flying](https://ardupilot.org/copter/docs/common-multi-vehicle-flying.html).
+
+The page can change a drone's settings, so it only works in a browser on the computer that runs HARIS, and never in the online demo.
+
+Backups from elsewhere (Mission Planner or QGroundControl `.param` files) can be loaded too: copy them into `local-data/drones/backups`. For SITL, use `--bench tcp:127.0.0.1:5760` in place of a USB cable.
+
 ## Setting up an ArduPilot drone by plugging it in
 
-`tools/vehicles/drone_setup.py` gets ArduCopter drones ready for HARIS over a USB cable. Props off, battery unplugged:
+The Drones page uses `tools/vehicles/drone_setup.py`, which also works on its own in a terminal. Props off, battery unplugged:
 
 ```bash
 pip install pymavlink pyserial
 python tools/vehicles/drone_setup.py            # waits; plug drones in one after another
 python tools/vehicles/drone_setup.py --check    # compare and back up only, never change a drone
 python tools/vehicles/drone_setup.py --undo     # put back what the last setup of the drone changed
+python tools/vehicles/drone_setup.py --restore FILE   # put a whole backup back (all but calibration)
 python tools/vehicles/drone_setup.py --list     # the drones it knows
 ```
 
@@ -192,7 +214,7 @@ The profile holds the safety checks, geofence, return-home height, speeds and mo
 
 The tool picks out flight controllers by their USB identity and leaves other serial devices, such as radio modules, alone. If it doesn't recognise yours, name the port with `--connect COM7`.
 
-Tested on ArduCopter 4.7 SITL, not yet on a real board. `tools/vehicles/check_drone_setup.py` repeats those tests: new drone, clashing numbers, copied calibration, refused values, a cable pulled half way, undo, and an armed drone.
+Tested on ArduCopter 4.7 SITL, not yet on a real board. `tools/vehicles/check_drone_setup.py` repeats those tests: new drone, clashing numbers, copied calibration, refused values, a cable pulled half way, undo, loading a backup, and an armed drone.
 
 ## Simulated MAVLink drones (SITL)
 
