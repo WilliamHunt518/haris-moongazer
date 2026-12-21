@@ -40,6 +40,8 @@ try:
 except ImportError:
     sys.exit("This needs pymavlink: pip install pymavlink")
 
+from drone_setup import Book, board_id
+
 M = mavutil.mavlink
 METRES_PER_DEGREE = 111320.0
 COPTER_MODES = {v: k for k, v in mavutil.mode_mapping_acm.items()}
@@ -156,6 +158,9 @@ class Drone:
         self.vel, self.vel_until = None, 0.0  # manual control: (north, east, up m/s, yaw degrees a second), and until when
         self.rtl_by_haris = False
         self.on_mode = lambda old, new: None
+        # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
+        self.name = a.name
+        self.name_by = self.name_ask = None
         self.last_text = ""
 
     # --- listening ---
@@ -190,6 +195,7 @@ class Drone:
                 raise SystemExit("This is not a copter (MAV_TYPE %d); this adapter only flies copters" % x.type)
             self.sysid, self.ap = x.get_srcSystem(), AUTOPILOTS[x.autopilot]
             self.log("found %s copter, system" % self.ap.name, self.sysid)
+            self.name_by, self.name_ask = time.time() + 8, 0.0
         if x.get_srcSystem() != self.sysid or self.ap is None:
             return
         now = time.time()
@@ -220,6 +226,12 @@ class Drone:
             self.fix, self.sats, self.hdop = x.fix_type, x.satellites_visible, x.eph / 100.0 if x.eph != 65535 else 99.0
         elif t in ("EKF_STATUS_REPORT", "ESTIMATOR_STATUS"):     # ArduPilot, PX4: the same flag bits
             self.ekf = x.flags
+        elif t == "AUTOPILOT_VERSION" and self.name is None:
+            known = Book().drones.get(board_id(x))
+            self.name = known["name"] if known else self.ap.name + " drone"
+            self.log("this is", self.name if known else "a drone that drone_setup.py hasn't set up on this computer")
+            if known and known["number"] != self.sysid:
+                self.log("WARNING: it should be number %d but calls itself %d. Run drone_setup.py on it." % (known["number"], self.sysid))
         elif t == "STATUSTEXT":
             self.last_text = x.text
             self.log("drone says:", x.text)
@@ -237,6 +249,12 @@ class Drone:
             self.m.mav.heartbeat_send(M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, 0, 0, 0)
         if self.ap is None:                 # nothing heard yet (with --sysid, the system is known before its autopilot)
             return
+        if self.name is None and now - self.name_ask > 1.5:
+            self.name_ask = now
+            if now > self.name_by:
+                self.name = self.ap.name + " drone"
+            else:
+                self.command(M.MAV_CMD_REQUEST_MESSAGE, M.MAVLINK_MSG_ID_AUTOPILOT_VERSION)
         # Modest rates, because the radio link is slow. Asked again when the drone has restarted or a request was lost.
         if now - self.last_ask > (30 if self.fresh() else 3):
             self.last_ask = now
@@ -426,7 +444,7 @@ class Haris(threading.Thread):
             try:
                 if self.id is None:
                     self.token = None
-                    r = self.http("POST", "/vehicles", dict(s, protocol=1, platform="mavlink", model=self.a.model, name=self.a.name,
+                    r = self.http("POST", "/vehicles", dict(s, protocol=1, platform="mavlink", model=self.a.model,
                                                             **({"key": self.a.key} if self.a.key else {}),
                                                             **({"video": {"kind": "whep", "src": self.a.video}} if self.a.video else {})))
                     self.id, self.token, self.limits = r["id"], r["token"], Limits(r["limits"])
@@ -604,9 +622,9 @@ class Adapter:
         if not h:
             return
         state = None
-        if d.pos and d.fresh() and d.fresh("HEARTBEAT", 5):
+        if d.name and d.pos and d.fresh() and d.fresh("HEARTBEAT", 5):
             returning = d.mode == d.ap.rtl and d.rtl_by_haris
-            state = {"position": {"lat": d.pos[0], "lng": d.pos[1], "alt": round(d.alt, 1)},
+            state = {"name": d.name, "position": {"lat": d.pos[0], "lng": d.pos[1], "alt": round(d.alt, 1)},
                      "control": "haris" if d.haris_control or (returning and d.armed) else "pilot",
                      "flightState": "landed" if not d.armed else "returning" if d.mode == d.ap.rtl else "flying" if d.airborne else "on the ground",
                      "message": self.message or ("Pilot is flying (%s)" % d.mode_name() if not d.haris_control else "HARIS is flying")}
@@ -659,7 +677,7 @@ def main():
     ap.add_argument("--sysid", type=int, help="the drone's MAV_SYSID, if several can be heard (default: the first one heard)")
     ap.add_argument("--server", default="http://localhost:44101")
     ap.add_argument("--key", help="registration key, if the server sets HARIS_VEHICLE_KEY")
-    ap.add_argument("--name", default="ArduPilot drone")
+    ap.add_argument("--name", help="its name in HARIS (default: the one given in drone_setup.py)")
     ap.add_argument("--model", default="ArduCopter")
     ap.add_argument("--video", help="camera feed URL to announce, e.g. http://${host}:8889/live1/whep")
     ap.add_argument("--watch", action="store_true", help="report to HARIS but never control the drone")

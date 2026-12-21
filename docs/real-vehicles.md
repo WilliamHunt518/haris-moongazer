@@ -164,6 +164,36 @@ python3 tools/vehicles/fake_drone.py --drop-link-at 30 --drop-link-for 20 # radi
 
 Auto-allocate in the browser; the fake drones fly their tasks at real speed, hold when done, and react to the popup buttons. Add `--video 'http://${host}:8889/live1/whep'` together with `tools/feeds/push_test_stream.sh` to give one a camera.
 
+## Setting up an ArduPilot drone by plugging it in
+
+`tools/vehicles/drone_setup.py` gets ArduCopter drones ready for HARIS over a USB cable. Props off, battery unplugged:
+
+```bash
+pip install pymavlink pyserial
+python tools/vehicles/drone_setup.py            # waits; plug drones in one after another
+python tools/vehicles/drone_setup.py --check    # compare and back up only, never change a drone
+python tools/vehicles/drone_setup.py --undo     # put back what the last setup of the drone changed
+python tools/vehicles/drone_setup.py --list     # the drones it knows
+```
+
+For each drone it:
+
+1. **Recognises the board** by its permanent ID. You give a new drone its name and the number on its label, which becomes its MAVLink system ID (`MAV_SYSID`). Two drones can't have the same number.
+2. **Backs up** every setting to a `.param` file, which Mission Planner can also load.
+3. **Compares** it with the agreed settings in `tools/vehicles/drone_profile.json` and lists what differs.
+4. **Writes** those settings only, after you type `yes`, and reads each one back. If the drone refuses one, the others are put back. Unplug the drone and plug it in again to confirm that they survived a restart.
+5. **Lists what is left for you**, such as calibration, together with what the drone's own pre-arm checks say.
+
+It never arms, never writes to an armed drone, and never writes calibration: that belongs to each board. It does warn when two drones have identical calibration, because one was then copied from the other.
+
+Backups and the list of known drones are kept in `local-data/drones` on that computer (not in git). `mavlink_adapter.py` uses the same list: without `--name`, a drone it knows appears in HARIS under the name you gave it.
+
+The profile holds the safety checks, geofence, return-home height, speeds and mode-switch positions for the garden test. **Check the return-home height against the site before flying**: it must clear everything there, and be at least 2 m below the geofence height. The profile uses ArduCopter 4.7 names; if a drone's firmware lacks one of them, nothing is written. The tool leaves the ground-station failsafe (`FS_GCS_ENABLE`) alone and reminds you if it is off.
+
+The tool picks out flight controllers by their USB identity and leaves other serial devices, such as radio modules, alone. If it doesn't recognise yours, name the port with `--connect COM7`.
+
+Tested on ArduCopter 4.7 SITL, not yet on a real board. `tools/vehicles/check_drone_setup.py` repeats those tests: new drone, clashing numbers, copied calibration, refused values, a cable pulled half way, undo, and an armed drone.
+
 ## Simulated MAVLink drones (SITL)
 
 ArduPilot and PX4 both run their real flight code in a simulator (SITL), so the MAVLink adapter can be tried with no hardware. `scenarios/Interop_Mixed.json` is a ten-task mission for that. With HARIS running and the scenario started, one adapter per drone:
