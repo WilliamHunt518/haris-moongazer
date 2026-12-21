@@ -128,6 +128,7 @@ public class HttpServer {
         addContentType("application/java-archive", "jar");
         addContentType("application/javascript", "js");
         addContentType("application/json", "json");
+        addContentType("application/manifest+json", "webmanifest");
         addContentType("application/msword", "doc");
         addContentType("application/octet-stream", "exe");
         addContentType("application/pdf", "pdf");

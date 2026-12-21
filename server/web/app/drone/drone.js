@@ -416,6 +416,8 @@
         b.addEventListener("pointerup", off);
         b.addEventListener("pointercancel", off);
         b.addEventListener("lostpointercapture", off);
+        // A long press on a touch screen would otherwise open the browser's own menu, which cancels the hold
+        b.addEventListener("contextmenu", function (e) { e.preventDefault(); });
     });
 
     function stopTeleopInput() {

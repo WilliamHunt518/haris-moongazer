@@ -1,0 +1,13 @@
+{
+  "name": "HARIS fleet monitor",
+  "short_name": "HARIS fleet",
+  "start_url": "monitor.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eef2f5",
+  "theme_color": "#0d2a40",
+  "icons": [
+    {"src": "theme/hare.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+  ]
+}

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0d2a40">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>Fleet monitor · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="manifest" href="monitor.webmanifest">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/monitor.css">
+</head>
+<body>
+<header class="fm-top">
+    <img src="theme/hare.svg" alt="" class="fm-logo">
+    <div class="fm-title">
+        <div class="fm-name">Fleet monitor</div>
+        <div class="fm-sub" id="fm-sub">Connecting to HARIS…</div>
+    </div>
+    <div class="fm-all" id="fm-all" hidden>
+        <button type="button" class="fm-btn" data-all="hold">Hold all</button>
+        <button type="button" class="fm-btn fm-btn-warn" data-all="rth">Return all home</button>
+    </div>
+</header>
+
+<div class="fm-banner" id="fm-banner" hidden></div>
+
+<div class="fm-alerts" id="fm-alerts" hidden>
+    <ol id="fm-alert-list"></ol>
+    <button type="button" class="fm-btn fm-btn-small" id="fm-alert-clear">Clear</button>
+</div>
+
+<main class="fm-main">
+    <section class="fm-mapcard">
+        <canvas id="fm-map" aria-label="Map of the fleet, north up"></canvas>
+        <div class="fm-legend">
+            <span><i class="fm-key real"></i>real drone</span>
+            <span><i class="fm-key sim"></i>simulated</span>
+            <span><i class="fm-key pilot"></i>pilot has it</span>
+            <span><i class="fm-key lost"></i>link lost</span>
+        </div>
+    </section>
+    <section class="fm-cards" id="fm-cards" aria-live="polite"></section>
+</main>
+
+<div class="fm-confirm" id="fm-confirm" hidden>
+    <div class="fm-confirm-box" role="dialog" aria-modal="true" aria-labelledby="fm-confirm-text">
+        <p id="fm-confirm-text"></p>
+        <div class="fm-confirm-buttons">
+            <button type="button" class="fm-btn" id="fm-confirm-no">Cancel</button>
+            <button type="button" class="fm-btn fm-btn-warn" id="fm-confirm-yes">Yes</button>
+        </div>
+    </div>
+</div>
+
+<script src="app/monitor/monitor.js"></script>
+</body>
+</html>

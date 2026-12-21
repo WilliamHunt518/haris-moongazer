@@ -2,7 +2,7 @@
 
 HARIS can put real drones into a mission next to (or instead of) simulated ones. A real drone appears on the map like any other agent, takes tasks from the same allocator, and is shown with a **Real vehicle** box in its popup (link, who is in control, altitude, battery, and Hold / Return home / Resume tasks buttons).
 
-Each real drone also has a **drone screen** (`drone.html?id=UAV-1`, opened from the popup's "Open drone screen" link): live telemetry, its camera, a north-up map of the geofence, its track and the tasks, the gateway's events for it, and buttons to follow tasks, hold, return home or fly it by hand (see [Manual control](#manual-control-teleop)).
+Each real drone also has a **drone screen** (`drone.html?id=UAV-1`, opened from the popup's "Open drone screen" link): live telemetry, its camera, a north-up map of the geofence, its track and the tasks, the gateway's events for it, and buttons to follow tasks, hold, return home or fly it by hand (see [Manual control](#manual-control-teleop)). The [fleet monitor](#fleet-monitor-and-tablets) (`monitor.html`) shows all of them at once on a tablet.
 
 HARIS doesn't talk to any drone directly. It runs a **vehicle gateway**: a small, platform-neutral protocol that each kind of drone speaks through an **adapter**.
 
@@ -184,6 +184,14 @@ One link carries one drone ([a sketch for several drones over mLRS](mlrs-fleet.m
 The page can change a drone's settings, so it only works in a browser on the computer that runs HARIS, and never in the online demo.
 
 Backups from elsewhere (Mission Planner or QGroundControl `.param` files) can be loaded too: copy them into `local-data/drones/backups`. For SITL, use `--bench tcp:127.0.0.1:5760` in place of a USB cable.
+
+## Fleet monitor and tablets
+
+`monitor.html` shows every drone in the mission on one screen, made for a tablet next to the pilot: a card per drone (real ones first, then simulated ones) with link, who is in control, battery, altitude, speed and task, a north-up map of the geofence, hub, tasks, tracks and drones, and alerts when a link goes stale or is lost, the pilot takes over, a battery drops below 25% or a simulated drone times out (the tablet vibrates where it can). Real drones get Hold, Resume and Home buttons, plus **Hold all** and **Return all home** at the top, each behind a confirm. Tap a drone on the map to find its card, or **Open** for its drone screen, which links back with **All drones**. It is linked from the real-vehicle popup too.
+
+**Opening HARIS on a tablet.** The server listens on every network interface, so a tablet on the same wifi opens `http://<laptop IPv4>:44101/monitor.html` (find the address with `ipconfig`; allow Java on private networks if Windows Firewall asks). University and guest wifi usually stop devices reaching each other: use the laptop's mobile hotspot, or a USB cable with `adb reverse tcp:44101 tcp:44101` and `http://localhost:44101` on the tablet, which also lets the page keep the screen awake and avoids any address limits on the Maps key. In the Android emulator the laptop is `http://10.0.2.2:44101`. The Drones page (`fleet.html`) only works on the laptop itself.
+
+**Touch on the main map** (`theme/touch.js`): a long press (about half a second, finger still) does what a right-click does, so the drone, task and allocation-line popups open by touch; a tap on a task opens its popup; dragging a drone onto a task for manual allocation snaps to the task under the finger, since a finger can't hover. The drone screen's manual-control pads are larger on touch screens and don't bring up the browser's long-press menu.
 
 ## Setting up an ArduPilot drone by plugging it in
 

@@ -23,6 +23,7 @@ var MapAgentController = {
         this.onAgentMarkerRightClick = _.bind(this.onAgentMarkerRightClick, context);
         this.onAgentMarkerDrag = _.bind(this.onAgentMarkerDrag, context);
         this.onAgentMarkerDragEnd = _.bind(this.onAgentMarkerDragEnd, context);
+        this.taskNear = _.bind(this.taskNear, context);
         this.updateAgentMarkerIcon = _.bind(this.updateAgentMarkerIcon, context);
         this.updateAgentMarkerVisibility = _.bind(this.updateAgentMarkerVisibility, context);
         this.updateAllAgentMarkerIcons = _.bind(this.updateAllAgentMarkerIcons, context);
@@ -300,7 +301,8 @@ var MapAgentController = {
                     "<button type='button' data-cmd='rth'>Return home</button>" +
                     "<button type='button' data-cmd='resume'>Resume tasks</button></div>" +
                     "<a class='mg-vehicle-open' target='haris-drone-" + _.escape(agent.getId()) + "' href='drone.html?id=" +
-                    encodeURIComponent(agent.getId()) + "'>Open drone screen (telemetry, camera, teleop)</a>";
+                    encodeURIComponent(agent.getId()) + "'>Open drone screen (telemetry, camera, teleop)</a>" +
+                    "<a class='mg-vehicle-open' target='haris-monitor' href='monitor.html'>Fleet monitor (all drones, for a tablet)</a>";
                 $(v).find("button").on("click", function () {
                     $.ajax({url: "/vehicles/" + encodeURIComponent(agent.getId()) + "/command", type: "POST",
                         contentType: "application/json", data: JSON.stringify({type: $(this).attr("data-cmd")})});
@@ -352,6 +354,10 @@ var MapAgentController = {
             var cursorPosition = marker.getPosition();
             marker.setPosition(agent.getPosition());
 
+            //A finger can't hover, so on touch take the task marker under (or right next to) the finger instead
+            if (!MapAgentController.taskIdToAllocateManually || (window.MG_TOUCH && window.MG_TOUCH.lastPointer !== "mouse"))
+                MapAgentController.taskIdToAllocateManually = MapAgentController.taskNear(cursorPosition);
+
             //Get path from agent position to cursor or task marker that is hovered over.
             var arrowEnd = MapAgentController.taskIdToAllocateManually ?
                 this.$el.gmap("get", "markers")[MapAgentController.taskIdToAllocateManually].getPosition() : cursorPosition;
@@ -389,6 +395,23 @@ var MapAgentController = {
             //Ensure allocation arrow is hidden.
             this.hidePolyline('manual_allocation')
         }
+    },
+    /**
+     * The task whose marker is within about 32 screen pixels of a point, or null. Lets a finger drop a drone on a
+     * task for manual allocation, where a mouse relies on hovering over the task marker.
+     */
+    taskNear: function (latLng) {
+        if (!latLng || !this.map || !google.maps.geometry) return null;
+        var metresPerPixel = 156543.03392 * Math.cos(latLng.lat() * Math.PI / 180) / Math.pow(2, this.map.getZoom());
+        var best = null, bestDistance = 32 * metresPerPixel;
+        var markers = this.$el.gmap("get", "markers");
+        this.state.tasks.each(function (task) {
+            var m = markers[task.getId()];
+            if (!m || !m.getPosition || (m.getVisible && m.getVisible() === false)) return;
+            var d = google.maps.geometry.spherical.computeDistanceBetween(latLng, m.getPosition());
+            if (d < bestDistance) { bestDistance = d; best = task.getId(); }
+        });
+        return best;
     },
     onAgentMarkerDragEnd: function (marker) {
         var agent = this.state.agents.get(marker.id);
