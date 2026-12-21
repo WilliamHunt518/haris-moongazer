@@ -1123,6 +1123,10 @@ public class HttpServer {
         protected InputStream body;
         protected Map<String, String> params; // cached value
         protected String content; // cached value
+        protected boolean local; // sent from this computer
+
+        /** Whether the request came from this computer (a loopback connection). */
+        public boolean isLocal() { return local; }
 
         /**
          * Constructs a Request from the data in the given input stream.
@@ -1758,6 +1762,7 @@ public class HttpServer {
             Request req;
             try {
                 req = new Request(in);
+                req.local = sock.getInetAddress() != null && sock.getInetAddress().isLoopbackAddress();
             } catch (InterruptedIOException ignore) { // timeout
                 break;
             } catch (IOException ioe) {

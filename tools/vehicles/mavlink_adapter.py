@@ -40,6 +40,8 @@ try:
 except ImportError:
     sys.exit("This needs pymavlink: pip install pymavlink")
 
+from drone_setup import DATA, Book, board_id
+
 M = mavutil.mavlink
 METRES_PER_DEGREE = 111320.0
 COPTER_MODES = {v: k for k, v in mavutil.mode_mapping_acm.items()}
@@ -72,6 +74,7 @@ AUTOPILOTS = {
                            px4_mode(5): "ACRO", px4_mode(6): "OFFBOARD", px4_mode(7): "STABILIZED"},
                    px4_mode(6), "OFFBOARD", (px4_mode(4, 3), px4_mode(3)), "HOLD or POSITION", px4_mode(4, 5), (6, 0), 0.2, True),
 }
+MLRS_MODULE = (51, 68)           # how an mLRS transmitter module identifies itself (system, component)
 COPTER_TYPES = (M.MAV_TYPE_QUADROTOR, M.MAV_TYPE_HEXAROTOR, M.MAV_TYPE_OCTOROTOR, M.MAV_TYPE_TRICOPTER, M.MAV_TYPE_COAXIAL)
 POSITION_ONLY = 0x0DF8           # SET_POSITION_TARGET type mask: use x, y, z; ignore velocity, acceleration, yaw
 POSITION_VELOCITY = 0x0DC0       # the same, also using velocity (PX4's paced targets)
@@ -149,6 +152,7 @@ class Drone:
         self.pos = self.alt = self.heading = self.battery = None
         self.fix, self.sats, self.hdop, self.ekf = 0, 0, 99.0, None
         self.seen = {"HEARTBEAT": 0.0, "GLOBAL_POSITION_INT": 0.0}
+        self.radio_seen = 0.0
         self.last_beat = self.last_ask = self.last_send = 0.0
         self.legs, self.speed = [], None
         self.reached = False                # PX4: the last leg has been reached (it is still streamed)
@@ -156,6 +160,11 @@ class Drone:
         self.vel, self.vel_until = None, 0.0  # manual control: (north, east, up m/s, yaw degrees a second), and until when
         self.rtl_by_haris = False
         self.on_mode = lambda old, new: None
+        # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
+        self.name = a.name
+        self.name_by = self.name_ask = None
+        self.data = a.data
+        self.fleet, self.board, self.known = a.fleet, None, False
         self.last_text = ""
 
     # --- listening ---
@@ -183,6 +192,8 @@ class Drone:
 
     def handle(self, x):
         t = x.get_type()
+        if t != "BAD_DATA" and (x.get_srcSystem(), x.get_srcComponent()) == MLRS_MODULE:
+            self.radio_seen = time.time()           # the mLRS module on our end is alive, whether or not a drone is on
         if t == "BAD_DATA" or x.get_srcComponent() != M.MAV_COMP_ID_AUTOPILOT1:
             return                                  # for example the radio's own heartbeat
         if t == "HEARTBEAT" and self.ap is None and x.autopilot in AUTOPILOTS and self.sysid in (None, x.get_srcSystem()):
@@ -190,6 +201,7 @@ class Drone:
                 raise SystemExit("This is not a copter (MAV_TYPE %d); this adapter only flies copters" % x.type)
             self.sysid, self.ap = x.get_srcSystem(), AUTOPILOTS[x.autopilot]
             self.log("found %s copter, system" % self.ap.name, self.sysid)
+            self.name_by, self.name_ask = time.time() + 8, 0.0
         if x.get_srcSystem() != self.sysid or self.ap is None:
             return
         now = time.time()
@@ -220,9 +232,24 @@ class Drone:
             self.fix, self.sats, self.hdop = x.fix_type, x.satellites_visible, x.eph / 100.0 if x.eph != 65535 else 99.0
         elif t in ("EKF_STATUS_REPORT", "ESTIMATOR_STATUS"):     # ArduPilot, PX4: the same flag bits
             self.ekf = x.flags
+        elif t == "AUTOPILOT_VERSION" and self.name is None:
+            self.board = board_id(x)
+            self.recognise()
+            if not self.known:
+                self.name = self.ap.name + " drone"
+                self.log("this is a drone that drone_setup.py hasn't set up on this computer")
         elif t == "STATUSTEXT":
             self.last_text = x.text
             self.log("drone says:", x.text)
+
+    def recognise(self):
+        """Takes the drone's name from the list of drones that have been set up, if it is there."""
+        known = Book(self.data).drones.get(self.board)
+        if known:
+            self.known, self.name = True, known["name"]
+            self.log("this is", self.name)
+            if known["number"] != self.sysid:
+                self.log("WARNING: it should be number %d but calls itself %d. Run drone_setup.py on it." % (known["number"], self.sysid))
 
     # --- talking ---
     def command(self, cmd, *params):
@@ -237,6 +264,12 @@ class Drone:
             self.m.mav.heartbeat_send(M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, 0, 0, 0)
         if self.ap is None:                 # nothing heard yet (with --sysid, the system is known before its autopilot)
             return
+        if self.name is None and now - self.name_ask > 1.5:
+            self.name_ask = now
+            if now > self.name_by and not self.fleet:
+                self.name = self.ap.name + " drone"
+            else:
+                self.command(M.MAV_CMD_REQUEST_MESSAGE, M.MAVLINK_MSG_ID_AUTOPILOT_VERSION)
         # Modest rates, because the radio link is slow. Asked again when the drone has restarted or a request was lost.
         if now - self.last_ask > (30 if self.fresh() else 3):
             self.last_ask = now
@@ -404,6 +437,7 @@ class Haris(threading.Thread):
         self.commands = queue.Queue()
         self.limits = None
         self.last_answer = time.time()
+        self.problem = ""                   # why HARIS isn't taking this drone, for the Drones page
         self.id = self.token = None
         self.stop = threading.Event()
 
@@ -426,13 +460,13 @@ class Haris(threading.Thread):
             try:
                 if self.id is None:
                     self.token = None
-                    r = self.http("POST", "/vehicles", dict(s, protocol=1, platform="mavlink", model=self.a.model, name=self.a.name,
+                    r = self.http("POST", "/vehicles", dict(s, protocol=1, platform="mavlink", model=self.a.model,
                                                             **({"key": self.a.key} if self.a.key else {}),
                                                             **({"video": {"kind": "whep", "src": self.a.video}} if self.a.video else {})))
                     self.id, self.token, self.limits = r["id"], r["token"], Limits(r["limits"])
                     self.log("HARIS registered it as", self.id, json.dumps(r["limits"]))
                 r = self.http("POST", "/vehicles/%s/telemetry" % self.id, s)
-                self.last_answer, waited = time.time(), False
+                self.last_answer, waited, self.problem = time.time(), False, ""
                 if r.get("command"):
                     # paired with the control state HARIS had just been told when it gave this answer
                     self.commands.put((self.id, s["control"], r["command"]))
@@ -440,9 +474,15 @@ class Haris(threading.Thread):
                 if e.code == 404:
                     self.id = None                  # a new mission was loaded
                 else:
-                    self.log("HARIS refused:", e.code, e.read().decode(errors="replace")[:200])
+                    text = e.read().decode(errors="replace")[:200]
+                    try:
+                        self.problem = json.loads(text)["error"]
+                    except (ValueError, KeyError, TypeError):
+                        self.problem = "HARIS refused (%d)" % e.code
+                    self.log("HARIS refused:", e.code, text)
                     self.stop.wait(3)
             except (OSError, ValueError, KeyError) as e:
+                self.problem = "No answer from HARIS"
                 if not waited:
                     self.log("no answer from HARIS:", e)
                     waited = True
@@ -465,6 +505,7 @@ class Adapter:
         self.status = None                  # its status, for HARIS
         self.message = ""
         self.lost_haris = False
+        self.last_report = 0.0
 
     def log(self, *m):
         print("[%6.1f]" % (time.time() - self.t0), *m, flush=True)
@@ -581,6 +622,23 @@ class Adapter:
         self.log("moving", w[0], n, "m")
         d.fly([(p, z)], self.limits.max_speed)
 
+    def report(self):
+        """--fleet: one line a second for fleet.py, which shows it on the Drones page."""
+        d, now = self.drone, time.time()
+        if now - self.last_report < 1:
+            return
+        self.last_report = now
+        if d.board and not d.known:
+            d.recognise()                           # it may have been set up since
+        why = d.not_ready(self.limits) if d.ap else "nothing heard"
+        if d.ap and not why and d.mode not in d.ap.still and not d.haris_control:
+            why = "switch to %s first" % d.ap.still_name
+        print("@" + json.dumps({
+            "heard": round(now - d.seen["HEARTBEAT"], 1) if d.ap else None, "board": d.board, "known": d.known, "name": d.name,
+            "radio": now - d.radio_seen < 10, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
+            "satellites": d.sats, "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
+            "problem": self.haris.problem}), flush=True)
+
     def step(self):
         d, h = self.drone, self.haris
         d.poll(time.time() + 0.05)
@@ -603,10 +661,12 @@ class Adapter:
                 self.log("that isn't a number")
         if not h:
             return
+        if self.a.fleet:
+            self.report()
         state = None
-        if d.pos and d.fresh() and d.fresh("HEARTBEAT", 5):
+        if d.name and (d.known or not self.a.fleet) and d.pos and d.fresh() and d.fresh("HEARTBEAT", 5):
             returning = d.mode == d.ap.rtl and d.rtl_by_haris
-            state = {"position": {"lat": d.pos[0], "lng": d.pos[1], "alt": round(d.alt, 1)},
+            state = {"name": d.name, "position": {"lat": d.pos[0], "lng": d.pos[1], "alt": round(d.alt, 1)},
                      "control": "haris" if d.haris_control or (returning and d.armed) else "pilot",
                      "flightState": "landed" if not d.armed else "returning" if d.mode == d.ap.rtl else "flying" if d.airborne else "on the ground",
                      "message": self.message or ("Pilot is flying (%s)" % d.mode_name() if not d.haris_control else "HARIS is flying")}
@@ -635,6 +695,8 @@ class Adapter:
         def read():
             for line in sys.stdin:
                 self.typed.put(line)
+            if self.a.fleet:
+                self.typed.put("quit")              # fleet.py has gone: don't linger with its serial port
         threading.Thread(target=read, daemon=True).start()
         self.log("listening on", self.a.connect, "(watch only)" if self.a.watch else "")
         if self.haris:
@@ -659,16 +721,20 @@ def main():
     ap.add_argument("--sysid", type=int, help="the drone's MAV_SYSID, if several can be heard (default: the first one heard)")
     ap.add_argument("--server", default="http://localhost:44101")
     ap.add_argument("--key", help="registration key, if the server sets HARIS_VEHICLE_KEY")
-    ap.add_argument("--name", default="ArduPilot drone")
+    ap.add_argument("--name", help="its name in HARIS (default: the one given in drone_setup.py)")
     ap.add_argument("--model", default="ArduCopter")
     ap.add_argument("--video", help="camera feed URL to announce, e.g. http://${host}:8889/live1/whep")
     ap.add_argument("--watch", action="store_true", help="report to HARIS but never control the drone")
     ap.add_argument("--steps", action="store_true", help="no HARIS: fly small typed moves, to test the link")
+    ap.add_argument("--fleet", action="store_true", help="run by fleet.py: join only as a drone that has been set up, and report to it")
+    ap.add_argument("--data", default=DATA, help="where drone_setup.py keeps its list of drones")
     ap.add_argument("--radius", type=float, default=15, help="--steps: fence radius in metres round the arming spot")
     ap.add_argument("--max-alt", type=float, default=8, help="--steps: height limit in metres")
     ap.add_argument("--max-speed", type=float, default=1, help="--steps: speed in m/s")
     a = ap.parse_args()
     a.server = a.server.rstrip("/")
+    if a.fleet and a.steps:
+        ap.error("--fleet and --steps don't go together")
     Adapter(a).run()
 
 

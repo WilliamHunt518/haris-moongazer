@@ -1,0 +1,21 @@
+{
+  "name": "HARIS garden test",
+  "firmware": "ArduCopter 4.7",
+  "settings": [
+    { "param": "ARMING_SKIPCHK", "value": 0, "what": "Pre-arm safety checks", "means": "all on" },
+    { "param": "FENCE_TYPE", "value": 3, "what": "Geofence shape", "means": "height limit and a circle round take-off" },
+    { "param": "FENCE_RADIUS", "value": 30, "what": "Geofence radius", "unit": "m" },
+    { "param": "FENCE_ALT_MAX", "value": 12, "what": "Geofence height", "unit": "m" },
+    { "param": "FENCE_ACTION", "value": 1, "what": "If it crosses the geofence", "means": "return home" },
+    { "param": "FENCE_ENABLE", "value": 1, "what": "Geofence", "means": "on" },
+    { "param": "RTL_ALT_M", "value": 8, "what": "Return-home height", "unit": "m" },
+    { "param": "WP_SPD", "value": 2, "what": "Automatic flight speed", "unit": "m/s" },
+    { "param": "WP_SPD_UP", "value": 1, "what": "Automatic climb speed", "unit": "m/s" },
+    { "param": "FLTMODE1", "value": 0, "what": "Mode switch, first position", "means": "Stabilize" },
+    { "param": "FLTMODE2", "value": 0, "what": "Mode switch, first position (upper half)", "means": "Stabilize" },
+    { "param": "FLTMODE3", "value": 2, "what": "Mode switch, middle (lower half)", "means": "AltHold" },
+    { "param": "FLTMODE4", "value": 2, "what": "Mode switch, middle", "means": "AltHold" },
+    { "param": "FLTMODE5", "value": 5, "what": "Mode switch, last position (lower half)", "means": "Loiter" },
+    { "param": "FLTMODE6", "value": 5, "what": "Mode switch, last position", "means": "Loiter" }
+  ]
+}

@@ -217,6 +217,8 @@ function menuInit() {
         $("#demoNote").prop("hidden", false);
         return;
     }
+    // The Drones page only works on the computer that HARIS runs on
+    $("#realDrones").prop("hidden", ["localhost", "127.0.0.1"].indexOf(location.hostname) < 0);
 
     $.get("/mode/scenario-list", {}, function (data) {
         var items = [];
