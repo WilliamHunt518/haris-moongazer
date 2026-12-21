@@ -75,6 +75,9 @@ AUTOPILOTS = {
 COPTER_TYPES = (M.MAV_TYPE_QUADROTOR, M.MAV_TYPE_HEXAROTOR, M.MAV_TYPE_OCTOROTOR, M.MAV_TYPE_TRICOPTER, M.MAV_TYPE_COAXIAL)
 POSITION_ONLY = 0x0DF8           # SET_POSITION_TARGET type mask: use x, y, z; ignore velocity, acceleration, yaw
 POSITION_VELOCITY = 0x0DC0       # the same, also using velocity (PX4's paced targets)
+VELOCITY_ONLY = 0x05C7           # velocity and yaw rate only: manual control from the drone screen
+MAX_CLIMB, MAX_YAW_RATE = 2.0, 45.0   # m/s and degrees a second, as the gateway clamps them
+LOOK_AHEAD = 2.0                 # seconds: manual control stops anything that would leave the limits within this
 USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
 AIRBORNE = 1.5                   # metres above take-off; below this HARIS never gets control
@@ -150,6 +153,7 @@ class Drone:
         self.legs, self.speed = [], None
         self.reached = False                # PX4: the last leg has been reached (it is still streamed)
         self.yaw = None                     # PX4: heading to hold, radians from north
+        self.vel, self.vel_until = None, 0.0  # manual control: (north, east, up m/s, yaw degrees a second), and until when
         self.rtl_by_haris = False
         self.on_mode = lambda old, new: None
         self.last_text = ""
@@ -244,7 +248,13 @@ class Drone:
         # position stops HARIS's commands, because a gap in the stream is itself a failsafe
         streaming = (self.haris_control or self.handover_at or now < self.handover_wait
                      or (self.ap.paced and self.mode == self.ap.haris and self.armed))
-        if self.legs and streaming and now - self.last_send >= self.ap.repeat_s:
+        if self.vel:
+            if now > self.vel_until or not self.haris_control:
+                self.vel = None                     # dead man: nothing new from HARIS for ttl seconds, or not ours
+                self.hold()
+            elif now - self.last_send >= 0.1:
+                self.send_velocity()
+        elif self.legs and streaming and now - self.last_send >= self.ap.repeat_s:
             self.send_leg()                         # targets have no acknowledgement, so repeat them
         if self.handover_at and now >= self.handover_at:
             # Go on streaming until the heartbeat shows OFFBOARD: PX4 switches before we hear that it has
@@ -277,9 +287,38 @@ class Drone:
         self.m.mav.set_position_target_global_int_send(0, self.sysid, 1, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mask,
                                                        int(lat * 1e7), int(lng * 1e7), alt, vn, ve, 0, 0, 0, 0, yaw, 0)
 
+    def steer(self, vn, ve, vu, yaw_rate, ttl, limits):
+        """Manual control: fly at this velocity for ttl seconds, unless told again. Returns a note if it was limited."""
+        note = ""
+        h = math.hypot(vn, ve)
+        if h > limits.max_speed:
+            vn, ve = vn * limits.max_speed / h, ve * limits.max_speed / h
+        vu, yaw_rate = max(-MAX_CLIMB, min(MAX_CLIMB, vu)), max(-MAX_YAW_RATE, min(MAX_YAW_RATE, yaw_rate))
+        if (vn or ve) and not limits.inside(offset(self.pos, vn * LOOK_AHEAD, ve * LOOK_AHEAD)):
+            vn = ve = 0.0
+            note = "Stopped at the geofence"
+        z = self.alt + vu * LOOK_AHEAD
+        if (vu > 0 and z > limits.max_alt) or (vu < 0 and z < limits.min_alt):
+            vu = 0.0
+            note = "Stopped at the height limit"
+        self.legs, self.reached = [], False
+        if not (vn or ve or vu or yaw_rate):
+            self.vel = None
+            self.hold()
+            return note
+        self.vel, self.vel_until = (vn, ve, vu, yaw_rate), time.time() + min(2.0, max(0.1, ttl))
+        self.send_velocity()
+        return note
+
+    def send_velocity(self):
+        vn, ve, vu, yaw_rate = self.vel
+        self.last_send = time.time()
+        self.m.mav.set_position_target_global_int_send(0, self.sysid, 1, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, VELOCITY_ONLY,
+                                                       0, 0, 0, vn, ve, -vu, 0, 0, 0, 0, math.radians(yaw_rate))
+
     def fly(self, points, speed):
         """Height first, then across, so it never cuts diagonally through something it should have climbed over."""
-        self.legs, at, alt, self.reached = [], self.pos, self.alt, False
+        self.legs, at, alt, self.reached, self.vel = [], self.pos, self.alt, False, None
         for p, z in points:
             if abs(z - alt) > 0.7:
                 self.legs.append((at, z))
@@ -310,14 +349,14 @@ class Drone:
         return False
 
     def hold(self):
-        self.legs, self.reached = [], False
+        self.legs, self.reached, self.vel, self.yaw = [], False, None, None
         if self.haris_control:
             self.legs = [(self.pos, self.alt)]
             self.send_leg()
 
     def return_home(self):
         self.rtl_by_haris = True
-        self.legs = []
+        self.legs, self.vel = [], None
         self.command(M.MAV_CMD_NAV_RETURN_TO_LAUNCH)
 
     def not_ready(self, limits):
@@ -450,9 +489,11 @@ class Adapter:
 
     def run_command(self, vehicle, control, c):
         key = (vehicle, c.get("id"))
-        if key == self.seen_id:
-            return
         d = self.drone
+        if key == self.seen_id:
+            if c.get("type") == "velocity" and d.vel and control == "haris" and d.haris_control:
+                d.vel_until = time.time() + min(2.0, max(0.1, float(c.get("ttl", 1.0))))   # still wanted: keep flying
+            return
         if control != "haris" or not d.haris_control:
             # Not ours to fly: skip it. HARIS sends a fresh command when control comes back.
             if control != "haris":
@@ -486,6 +527,19 @@ class Adapter:
             self.status["status"] = "done"
         elif kind == "rth":
             d.return_home()
+        elif kind == "velocity" and why is None:
+            try:
+                v = [float(c.get(k, 0)) for k in ("vn", "ve", "vu", "yawRate", "ttl")]
+            except (TypeError, ValueError):
+                v = None
+            if v is None or not all(map(math.isfinite, v)):
+                d.hold()
+                self.status.update(status="rejected", reason="not a number")
+            else:
+                self.message = d.steer(*v, self.limits)
+        elif kind == "velocity":
+            d.hold()
+            self.status.update(status="rejected", reason=why)
         else:
             d.hold()
             self.status.update(status="rejected", reason="unknown command")
