@@ -175,6 +175,8 @@ bash tools/crazyflie-simulation/simulator_files/mujoco/launch/sitl_multiagent_te
 python tools/vehicles/crazyflie_adapter.py --uri udp://127.0.0.1:19850 --origin 50.929378,-1.408015 --scale 25 --arena 12,12,2 --name Echo
 ```
 
+Add `--panel 8100` to an adapter for a live page of everything that Crazyflie reports (the Crazyflie takes one client at a time, so the page is served by the adapter on the same link): position in the room and on the map, attitude, a height and speed graph, motors and thrust, battery, link quality, the controller's target, the firmware console, and every log group and parameter (click a group to stream it).
+
 Two things we hit building it on Ubuntu 24.04 (GCC 13): the SITL firmware hung at "Wait for sensor calibration" until `lastWakeTime` in `src/modules/src/stabilizer.c` was declared `TickType_t` (it is 64-bit in the POSIX port, so the 32-bit variable was overwritten); and on a busy machine `src/hal/src/socketlink.c` asserted when its packet queue filled, so drop the packet there instead.
 
 ## Writing a new adapter

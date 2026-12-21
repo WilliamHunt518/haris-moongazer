@@ -286,6 +286,11 @@ class Adapter:
         self.status = None
         self.message = ""
         self.lost_haris = False
+        self.panel_status = {}
+        if a.panel:
+            from crazyflie_panel import Panel
+            Panel(self.drone.cf, a.panel, a.name, lambda: self.panel_status)
+            self.log("panel on http://localhost:%d" % a.panel)
 
     def log(self, *m):
         print("[%6.1f]" % (time.time() - self.t0), *m, flush=True)
@@ -423,6 +428,7 @@ class Adapter:
                 state["battery"] = d.battery
             if self.status:
                 state["command"] = self.status
+            self.panel_status = {"control": state["control"], "flightState": state["flightState"], "lat": lat, "lng": lng, "scale": self.a.scale}
         with h.lock:
             h.state = state
         while not h.commands.empty():
@@ -481,6 +487,7 @@ def main():
     ap.add_argument("--key", help="registration key, if the server sets HARIS_VEHICLE_KEY")
     ap.add_argument("--name", default="Crazyflie")
     ap.add_argument("--model", default="Crazyflie 2.1")
+    ap.add_argument("--panel", type=int, help="serve a live page of everything the Crazyflie reports on this port")
     ap.add_argument("--cache", default=None, help="folder for cflib's parameter cache (faster reconnects)")
     a = ap.parse_args()
     a.server = a.server.rstrip("/")
