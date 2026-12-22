@@ -148,6 +148,7 @@ A mission built on the spot, with no scenario file ([real vehicles](real-vehicle
 | POST | `/mission/hub` | JSON `{lat, lng}` | Place or move the hub |
 | POST | `/mission/limits` | JSON `{geofence, maxAltitude, cruiseAltitude, maxSpeed, keepOut}` | The fence, heights, speed and no-fly areas. All four of the first are required. Vehicles register again afterwards. **409** while a vehicle is in the air |
 | POST | `/mission/mapped` | JSON `{centre, reach}` | What OpenStreetMap has mapped in the grid squares round the point (`{elements, reach, tooMany}`), asked by the server from the public Overpass servers. `reach` is cut to 500 m. **502** with what each server answered |
+| POST | `/mission/simulated` | none | Adds a simulated drone beside the hub (`{ok, id}`). **409** before the hub and the fence are set, or with eight already |
 | POST | `/mission/guess` | JSON `{centre, reach, above}` | Trees at least `above` metres tall within `reach` metres, from the public canopy height map, as suggested no-fly areas `{areas: [{label, height, source, centre, radius} or {.., polygon}]}`. Nothing is put in force. **502** if the map can't be read |
 | POST | `/mission/restore` | | Load the mission saved on this computer. Returns `{tasksLeftOut}` |
 

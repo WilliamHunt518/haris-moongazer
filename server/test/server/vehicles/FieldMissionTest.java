@@ -147,4 +147,29 @@ class FieldMissionTest {
             assertEquals(6.0, a.getAltitude());
         }
     }
+
+    @Test
+    void aSimulatedDroneJoinsBesideTheHubOnlyOnceTheFenceIsSet(@TempDir File dir) throws Exception {
+        Simulator sim = new Simulator();
+        FieldMission mission = sim.getFieldMission();
+        mission.setFolder(dir);
+        mission.start();
+        assertEquals(409, assertThrows(VehicleGateway.Refused.class, mission::addSimulated).status);   // no hub
+        mission.setHub(HUB);
+        assertEquals(409, assertThrows(VehicleGateway.Refused.class, mission::addSimulated).status);   // no fence
+        mission.setLimits(limits());
+        for (int i = 0; i < FieldMission.MAX_SIMULATED; i++) mission.addSimulated();
+        assertEquals(409, assertThrows(VehicleGateway.Refused.class, mission::addSimulated).status);   // enough
+
+        List<?> drones = (List<?>) mission.view().get("drones");
+        assertEquals(FieldMission.MAX_SIMULATED, drones.size());                                        // the hub isn't one
+        server.model.Coordinate hub = sim.getState().getHubLocation();
+        for (server.model.agents.Agent a : sim.getState().getAgents()) {
+            if (a instanceof server.model.agents.Hub) continue;
+            assertTrue(a.isSimulated());
+            assertEquals(FieldMission.SIMULATED_START, a.getCoordinate().getDistance(hub), 0.5);
+            assertEquals(2.0, a.getSpeed());
+        }
+        for (Object d : drones) assertEquals(true, ((Map<?, ?>) d).get("simulated"));
+    }
 }

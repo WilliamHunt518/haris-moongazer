@@ -161,3 +161,12 @@ code { font-family: var(--mg-mono); font-size: .9em; background: var(--mg-blue-5
 }
 .mg-more p { margin: 0; }
 @media (max-width: 720px) { .mg-more { flex-direction: column; align-items: flex-start; } }
+
+/* Deployment mode: its own band above the scenarios */
+.mg-deploy { display: flex; gap: 24px; align-items: center; margin-top: 28px; padding: 18px 22px; background: var(--mg-surface, #fff); border: 2px solid var(--mg-navy); border-radius: var(--mg-radius, 10px); }
+.mg-deploy[hidden] { display: none; }
+.mg-deploy > div { flex: 1; }
+.mg-deploy h2 { margin: 2px 0 4px; font-size: 22px; color: var(--mg-navy); }
+.mg-deploy p { margin: 0; color: var(--mg-muted); }
+.mg-deploy .mg-btn { white-space: nowrap; }
+@media (max-width: 700px) { .mg-deploy { flex-direction: column; align-items: flex-start; } }
