@@ -173,6 +173,8 @@ pip install pymavlink pyserial
 python tools/vehicles/fleet.py            # then open http://localhost:44101/fleet.html
 ```
 
+Each card says whose move it is: **Your turn** names the one thing for you to do next, **HARIS is working** means wait, and **HARIS has done** says what it just finished.
+
 - **Plugged in by USB.** Plug in a flight controller (props off, battery unplugged). The page recognises it, saves a backup and shows what differs from the agreed settings. Give a new drone its number and name, tick that the props are off, and press the button. **Load an earlier backup** puts old settings back, for example to return a borrowed drone.
 - **Calibrate** (on a drone that has been set up, props off). *Compass:* outdoors, away from metal, turn the drone every way up while the page shows how much is covered. *Motion sensor:* put it in the six positions the page asks for and press Next in each. The drone does its own calibration; the page only guides you. Nothing is saved unless it worked. Afterwards, unplug the drone and plug it in again. Until both are done, a drone whose calibration is missing or copied is marked **Calibrate before flying**, and HARIS won't take it. (HARIS can't stop you from flying it with the remote.) Set a new drone up first, then calibrate it: the settings don't depend on the calibration.
 - **Your drones.** The ones that have been set up, and what each is doing now.

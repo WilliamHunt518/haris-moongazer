@@ -80,7 +80,7 @@ class Guide:
             moved, best = time.time(), 0
             while not self.mask or any(self.mask >> i & 1 and i not in self.reports for i in range(8)):
                 self.wait(0.5, lambda: False)
-                self.show(message="Turn the drone slowly, all the way round, in every direction: flat, on each side, nose up, nose down and upside "
+                self.show(yours=True, message="Turn the drone slowly, all the way round, in every direction: flat, on each side, nose up, nose down and upside "
                                   "down. If the bar stops, try a way up it hasn't had yet.",
                           percents={str(i): 100 if i in self.reports else p for i, p in sorted(self.progress.items())})
                 bad = [r.cal_status for r in self.reports.values() if r.cal_status != M.MAG_CAL_SUCCESS]
@@ -116,7 +116,7 @@ class Guide:
                                  "Try again, or unplug the drone and plug it in again to get its old calibration back.")
             position = self.asked
             view = {"position": position, "of": len(POSITIONS), "place": POSITIONS[position]}
-            self.show(message="Keep it still, then press Next. It doesn't have to be exact. Lean it on something solid if you can.", ready=True, **view)
+            self.show(message="Keep it still, then press Next. It doesn't have to be exact. Lean it on something solid if you can.", ready=True, yours=True, **view)
             if not self.wait(300, lambda: self.next == position or self.asked != position):
                 raise ds.Problem("Nothing happened for five minutes, so I stopped. " + STILL_THERE)
             if self.asked != position:
