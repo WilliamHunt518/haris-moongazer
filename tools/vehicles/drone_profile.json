@@ -20,5 +20,19 @@
     { "param": "FLTMODE4", "value": 2, "what": "Mode switch, middle", "means": "AltHold" },
     { "param": "FLTMODE5", "value": 0, "what": "Mode switch, slot 5 (a 3-position switch skips it)", "means": "Stabilize" },
     { "param": "FLTMODE6", "value": 5, "what": "Mode switch, last position", "means": "Loiter" }
+  ],
+  "extras": [
+    {
+      "id": "motors-reversed-betaflight",
+      "name": "Its motors turn the other way round (Betaflight numbering)",
+      "why": "For a quad whose motors turn opposite to ArduPilot's quad X on all four corners, wired in Betaflight's motor order: 1 rear right, 2 front right, 3 rear left, 4 front left. Check with the props off before choosing it.",
+      "settings": [
+        { "param": "FRAME_TYPE", "value": 18, "what": "Motor layout", "means": "X, Betaflight numbering, directions reversed" },
+        { "param": "SERVO1_FUNCTION", "value": 33, "what": "Output 1 drives", "means": "motor 1" },
+        { "param": "SERVO2_FUNCTION", "value": 34, "what": "Output 2 drives", "means": "motor 2" },
+        { "param": "SERVO3_FUNCTION", "value": 35, "what": "Output 3 drives", "means": "motor 3" },
+        { "param": "SERVO4_FUNCTION", "value": 36, "what": "Output 4 drives", "means": "motor 4" }
+      ]
+    }
   ]
 }

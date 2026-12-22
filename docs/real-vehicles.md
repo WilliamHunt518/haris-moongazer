@@ -187,6 +187,8 @@ One link carries one drone ([a sketch for several drones over mLRS](mlrs-fleet.m
 
 The page can change a drone's settings, so it only works in a browser on the computer that runs HARIS, and never in the online demo.
 
+**Settings for one drone only.** `drone_profile.json` can hold extra sets beside the settings every drone gets (`"extras"`). On a drone's card, under "Settings for this drone only", tick the set that fits it. Ticking writes nothing: the card shows what would change and waits for Write, as for any other setting. The choice is kept with the drone in `local-data/drones`, so no other drone gets it. The set included is for a quad whose motors turn the opposite way to ArduPilot's quad X and are wired in Betaflight's order (`FRAME_TYPE` 18, outputs 1 to 4 driving motors 1 to 4). Check motor directions with the props off before and after.
+
 **Restarts.** After writing settings or a calibration, the page restarts the flight controller itself (only when it is disarmed), waits for it to come back, on another port if Windows moves it, and reads it again. It asks you to unplug and replug only if the drone refuses the restart.
 
 **When a radio link has no drone,** the link's card lists what to check. With an mLRS module it can tell "the module is on but connected to no receiver" (is the battery in? is the remote holding the receiver?) from "connected, but no drone data".

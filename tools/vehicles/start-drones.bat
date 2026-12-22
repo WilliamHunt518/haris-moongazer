@@ -10,7 +10,7 @@ if not exist "server\gradlew.bat" (
     pause
     exit /b 1
 )
-start "HARIS" /d server cmd /k gradlew.bat run
+start "HARIS" /d server cmd /k .\gradlew.bat run
 echo Waiting for HARIS to start (the first time, it builds, which takes a minute or two)...
 set /a TRIES=0
 :wait

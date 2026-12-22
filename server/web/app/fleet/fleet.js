@@ -138,7 +138,7 @@
                     el("li", {}, "This is what the drone is set to expect, not a check of how it is wired."),
                     el("li", {}, el("span", {class: "fl-key ccw"}), spins(f.motors, false) + ", seen from above."),
                     el("li", {}, el("span", {class: "fl-key cw"}), spins(f.motors, true) + "."),
-                    el("li", {}, "Each prop must push air down when its motor turns that way. Check the motors and props against this before a flight."))
+                    el("li", {}, "Each prop must push air down when its motor turns that way: the higher edge of each blade leads. Go by the blade's shape, not by a letter printed on it. Check with the battery out."))
                     : el("p", {}, "This drone's frame isn't a quad X that I know, so I haven't drawn its motors. ArduPilot's motor order pages show it."),
                 pick ? el("label", {class: "fl-small"}, "Type of drone ", pick) : null)),
             guide ? el("div", {class: "fl-guide-model"},
@@ -223,6 +223,15 @@
             parts.push(approval(c.stage === "new" ? "Set up this drone" : "Write " + (n === 1 ? "this setting" : "these settings"), function () {
                 return ask("setup", number ? {number: Number(number.value), name: name.value} : {});
             }));
+        }
+        if (c.extras && c.extras.length && (c.stage === "right" || c.stage === "differs")) {
+            parts.push(el("details", {open: c.extras.some(function (x) { return x.on; })}, el("summary", {}, "Settings for this drone only"),
+                c.extras.map(function (x) {
+                    var box = el("input", {type: "checkbox", checked: x.on});
+                    box.addEventListener("change", function () { act(ask("extra", {extra: x.id, on: box.checked})); });
+                    return [el("label", {class: "fl-check"}, box, " " + x.name), x.why ? el("p", {class: "fl-small"}, x.why) : null];
+                }),
+                el("p", {class: "fl-small"}, "Ticking a box writes nothing. The card then shows what would change, and waits for you to press Write. Unticking doesn't put the old values back; load a backup for that.")));
         }
         parts.push(list("For you to do before it flies", c.todo));
         parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));
