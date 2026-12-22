@@ -7,6 +7,7 @@ Needs pymavlink and pyserial (pip install pymavlink pyserial). Start HARIS, then
 
   * USB: a flight controller that is plugged in is recognised, backed up and compared with the agreed settings. Nothing is
     written until you press the button on the page. All of that is drone_setup.py's code, with the same checks.
+    calibrate.py takes you through calibrating the compass and the motion sensor.
   * Radio links: one mavlink_adapter.py runs for each link listed on the page, one drone per link. When a drone that has
     been set up is switched on, it joins the HARIS mission under its own name. One that hasn't been set up doesn't join.
   * Joining is not flying: the pilot takes off, and HARIS gets control only when someone presses Hand over (the adapter's
@@ -28,6 +29,7 @@ import traceback
 import urllib.request
 from pathlib import Path
 
+import calibrate
 import drone_setup as ds
 
 HERE = Path(__file__).resolve().parent
@@ -96,6 +98,7 @@ class Bench:
 
     def __init__(self, a, profile):
         self.a, self.profile, self.cards = a, profile, {}
+        self.calibrating, self.signals = None, queue.Queue()        # what the page presses during a calibration
 
     def look(self):
         boards, _ = ds.flight_controllers()
@@ -131,7 +134,7 @@ class Bench:
             if board:
                 board.close()
 
-    def show(self, key, board, book, params, done=None, saved=None):
+    def show(self, key, board, book, params, done=None, saved=None, trouble=None):
         """Puts the state of the drone on its card."""
         known = book.drones.get(board.id)
         settings = {p: s["value"] for p, s in self.profile.settings.items()}
@@ -145,7 +148,7 @@ class Bench:
                   clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
                   changes=self.rows(wanted, params), approve=digest(wanted),
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
-                  backups=self.backups(board.id), saved=saved)
+                  backups=self.backups(board.id), saved=saved, trouble=trouble)
 
     def rows(self, wanted, params):
         return [{"param": p, "what": self.profile.label(p), "from": self.profile.show(p, params[p]), "to": self.profile.show(p, v)}
@@ -184,6 +187,38 @@ class Bench:
             self.show(key, board, book, after, done="%d settings were written and read back. Unplug it and plug it in again: some start only then."
                       % len(wanted) if wanted else "It is on the list. No settings needed changing.")
         self.on_board(key, work, "Writing the settings and reading them back. Don't unplug it...")
+
+    def calibrate(self, key, x, meanwhile=lambda: None):
+        what = x.get("what")
+
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            if what not in ds.SENSORS or not known or board.id != x.get("board"):
+                raise ds.Problem("This isn't the drone you were looking at, or it hasn't been set up yet. Check it again.")
+
+            def show(**more):
+                self.card(key, stage="calibrate", what=what, name=known["name"], number=known["number"], board=board.id,
+                          firmware=board.firmware, **more)
+            self.calibrating = key
+            try:
+                after, remarks = calibrate.calibrate(board, what, show, self.signals, meanwhile)
+            except ds.Problem as e:
+                # Back to the usual card, to try again from, if the drone is still there
+                try:
+                    return self.show(key, board, book, board.read_all(), trouble=str(e))
+                except (ds.Problem, OSError):
+                    raise e
+            finally:
+                self.calibrating = None
+            ds.remember(book, board, known, after)
+            self.show(key, board, book, after, done=" ".join(["The %s is calibrated and saved on the drone." % ds.SENSORS[what], *remarks,
+                                                              "Unplug it and plug it in again before you do anything else with it."]))
+        self.cards[key].pop("done", None)
+        self.on_board(key, work, "Reading the drone...")
+
+    def signal(self, x):
+        if self.calibrating and x.get("key") == self.calibrating:
+            self.signals.put(x)
 
     def backups(self, board_id):
         """Backups of this board, newest last, and ones that don't say which board they are from."""
@@ -261,13 +296,15 @@ class Fleet:
             for link in self.links:
                 if link.address == x.get("address") and link.state.get("board") == x.get("board"):
                     link.type("go" if x["type"] == "handover" else "hold")
+        elif x.get("type") in ("calibrateNext", "calibrateStop"):
+            self.bench.signal(x)
         else:
             self.jobs.put(x)
 
     def job(self, x):
         kind, key = x.get("type"), x.get("key")
         self.note = ""
-        if kind in ("check", "setup", "compare", "restore"):
+        if kind in ("check", "setup", "compare", "restore", "calibrate"):
             if key not in self.bench.cards:
                 self.note = "That drone has been unplugged."
             elif kind == "check":
@@ -279,6 +316,8 @@ class Fleet:
                 self.note = "Confirm that the props are off first."
             elif kind == "setup":
                 self.bench.set_up(key, x)
+            elif kind == "calibrate":
+                self.bench.calibrate(key, x, self.tend)
             else:
                 self.bench.restore(key, x, True)
         elif kind == "addLink":
@@ -300,12 +339,15 @@ class Fleet:
                     self.save_links()
                     link.stop()
 
+    def tend(self):
+        for link in self.links:
+            link.tend()
+
     def run(self):
         threading.Thread(target=self.talk, daemon=True).start()
         try:
             while True:
-                for link in self.links:
-                    link.tend()
+                self.tend()
                 try:
                     self.bench.look()
                     self.job(self.jobs.get(timeout=1))

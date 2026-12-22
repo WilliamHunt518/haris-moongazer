@@ -27,6 +27,7 @@ button, input, select { font: inherit; }
 .fl-card h4 { margin: 16px 0 6px; font-size: 14px; }
 .fl-card ul { margin: 0; padding-left: 20px; }
 .fl-done { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--mg-radius-sm); background: #e3f2dc; }
+.fl-trouble { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--mg-radius-sm); background: var(--mg-orange-50); }
 .fl-scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--mg-line); vertical-align: top; }
@@ -49,3 +50,8 @@ summary { cursor: pointer; color: var(--mg-blue); }
 .fl-facts dd { margin: 0; }
 #fl-add { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 #fl-add input { flex: 0 1 280px; }
+.fl-place { margin: 14px 0 0; font-size: 24px; font-weight: 650; color: var(--mg-navy); }
+.fl-place span { display: block; font-size: 13px; font-weight: 600; color: var(--mg-muted); }
+.fl-bar { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.fl-bar progress { flex: 1; min-width: 0; height: 14px; accent-color: var(--mg-blue); }
+.fl-bar span { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }

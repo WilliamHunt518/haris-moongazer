@@ -53,6 +53,7 @@ USB_VENDORS = {0x2DAE, 0x3162}   # CubePilot, Holybro
 ITS_OWN = re.compile(r"INS\d?_(GYR\d?(OFFS|_ID|_CALTEMP)|ACC\d?_(ID|CALTEMP))|COMPASS_(DEC$|DEV_ID|PRIO)|STAT_|BARO\d?_(GND_PRESS|DEVID)|MIS_TOTAL$|FORMAT_VERSION$")
 CALIBRATION = {"accelerometer": (re.compile(r"INS_?\d?_?ACC\d?(OFFS|SCAL)_[XYZ]$"), "OFFS"),
                "compass": (re.compile(r"COMPASS_(OFS|DIA|ODI)\d?_[XYZ]$"), "OFS")}
+SENSORS = {"accelerometer": "motion sensor", "compass": "compass"}          # what we call them to people
 
 
 class Problem(Exception):
@@ -146,6 +147,7 @@ class Board:
         self.sysid = self.armed = None
         self.beat = 0.0
         self.params, self.texts = {}, []
+        self.also = lambda kind, message: None      # hears every message too (calibrate.py)
 
     def close(self):
         self.m.close()
@@ -181,6 +183,7 @@ class Board:
                 self.version = x
             elif t == "STATUSTEXT":
                 self.texts.append(x.text)
+            self.also(t, x)
         return True
 
     def meet(self):
@@ -352,17 +355,29 @@ def remember(book, board, drone, params, **more):
     book.save()
 
 
+def others_calibration(board, book):
+    """[(name, calibration)] of every other drone, now and in backups: one that was recalibrated since still shows who had a copy."""
+    out = [(d["name"], d.get("calibration", {})) for i, d in book.drones.items() if i != board.id]
+    for f in sorted((book.folder / "backups").glob("*.param*")):
+        try:
+            owner, values = read_backup(f)
+        except (Problem, OSError):
+            continue
+        if owner and owner != board.id:
+            out.append((book.drones.get(owner, {}).get("name", "another drone"), calibration(values)))
+    return out
+
+
 def left_to_do(board, book, params, mode_switch_changed):
-    todo, cal = [], calibration(params)
+    todo, cal, others = [], calibration(params), others_calibration(board, book)
     for what in CALIBRATION:
-        twins = [d["name"] for i, d in book.drones.items()
-                 if i != board.id and what in cal and same_calibration(cal[what], d.get("calibration", {}).get(what, {}))]
+        twins = sorted({name for name, theirs in others if what in cal and same_calibration(cal[what], theirs.get(what, {}))})
         where = "outdoors, away from metal" if what == "compass" else "six still positions"
         if what not in cal:
-            todo.append("Calibrate the %s (%s). It has never been done on this drone." % (what, where))
+            todo.append("Calibrate the %s (%s). This drone doesn't have one." % (SENSORS[what], where))
         elif twins:
-            todo.append("Calibrate the %s (%s). Its calibration is identical to %s's, so one was copied from the other. "
-                        "Don't fly until that's sorted." % (what, where, " and ".join(twins)))
+            todo.append("Calibrate the %s (%s). Its calibration is the same as %s had, so one was copied from the other. "
+                        "Don't fly until that's sorted." % (SENSORS[what], where, " and ".join(twins)))
     if "RTL_ALT_M" in params:
         todo.append("Check that %s m clears every tree, roof and cable: it climbs that high to fly itself home." % number(params["RTL_ALT_M"]))
     if mode_switch_changed:

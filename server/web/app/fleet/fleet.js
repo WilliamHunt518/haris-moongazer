@@ -77,8 +77,39 @@
 
     var STAGES = {
         busy: ["Working", ""], "new": ["New drone", "warn"], differs: ["Needs changes", "warn"], right: ["Set up", "ok"],
-        restore: ["Load a backup", "warn"], problem: ["Stopped", "bad"]
+        restore: ["Load a backup", "warn"], calibrate: ["Calibrating", "warn"], problem: ["Stopped", "bad"]
     };
+
+    var SENSORS = {
+        compass: ["Compass", "Outdoors, well away from cars, metal and buildings, with the laptop at arm's length and nothing magnetic on you. " +
+            "Leave the drone plugged in for a few minutes first, so that its GPS finds where it is. You then turn it every way up by hand, for about two minutes."],
+        accelerometer: ["Motion sensor", "Indoors is fine. The page asks for six positions, one after another, and you press Next in each."]
+    };
+
+    /** Under way. The bars are filled in by show(), so that the Stop button isn't redrawn while someone presses it. */
+    function calibrating(c, ask) {
+        return [
+            c.place ? el("p", {class: "fl-place", role: "status"}, el("span", {}, c.position + " of " + c.of), c.place) : null,
+            el("p", {role: c.place ? null : "status"}, c.message),
+            (c.compasses || []).map(function (i) {
+                return el("label", {class: "fl-bar"}, "Compass " + (Number(i) + 1), el("progress", {max: 100, value: 0, "data-bar": c.key + "/" + i}), el("span", {}));
+            }),
+            el("div", {class: "fl-actions"},
+                c.ready ? el("button", {type: "button", class: "main", onclick: function () { act(ask("calibrateNext", {position: c.position}), this); }}, "Next") : null,
+                el("button", {type: "button", onclick: function () { act(ask("calibrateStop"), this); }}, "Stop"))];
+    }
+
+    function fillBars(bench) {
+        bench.forEach(function (c) {
+            Object.keys(c.percents || {}).forEach(function (i) {
+                document.querySelectorAll("[data-bar]").forEach(function (bar) {
+                    if (bar.dataset.bar !== c.key + "/" + i) return;
+                    bar.value = c.percents[i];
+                    bar.nextSibling.textContent = c.percents[i] + "%";
+                });
+            });
+        });
+    }
 
     function benchCard(c) {
         var stage = STAGES[c.stage] || STAGES.busy, n = (c.changes || []).length, parts = [];
@@ -88,7 +119,9 @@
             el("h3", {}, c.name || (c.stage === "new" ? "New drone" : "Drone on " + c.port)),
             el("span", {class: "fl-pill " + stage[1]}, stage[0])));
         if (c.board) parts.push(el("p", {class: "fl-small"}, c.firmware + " · board " + c.board + " · " + c.port));
+        if (c.stage === "calibrate") return el("article", {class: "fl-card"}, parts, calibrating(c, ask));
         if (c.message) parts.push(el("p", {role: "status"}, c.message));
+        if (c.trouble) parts.push(el("p", {class: "fl-trouble", role: "status"}, c.trouble));
         if (c.done && c.stage !== "busy") parts.push(el("p", {class: "fl-done"}, c.done));
 
         if (c.stage === "restore") {
@@ -121,6 +154,14 @@
         parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));
         if (c.stage !== "busy") {
             parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("check"), this); }}, "Check again")));
+        }
+        if (c.stage === "right" || c.stage === "differs") {
+            parts.push(el("details", {open: !!c.trouble}, el("summary", {}, "Calibrate"),
+                Object.keys(SENSORS).map(function (what) {
+                    return [el("h4", {}, SENSORS[what][0]), el("p", {class: "fl-small"}, SENSORS[what][1]),
+                        approval("Calibrate the " + SENSORS[what][0].toLowerCase(), function () { return ask("calibrate", {what: what}); })];
+                }),
+                el("p", {class: "fl-small"}, "The drone saves the new calibration only if it worked.")));
         }
         if (c.backups && c.backups.length) {
             var pick = el("select", {}, c.backups.map(function (b) { return el("option", {value: b.file}, b.file.replace(/\.params?$/, "") + (b.unsure ? " (drone not named)" : "")); }));
@@ -183,9 +224,13 @@
         var s = r.state || {}, on = r.running;
         if (!on) banner("The drone helper isn't running. Start it on this computer, in the HARIS folder:", "python tools/vehicles/fleet.py");
         else banner(s.note);
-        redraw("fl-bench", [on, s.bench], function () {
-            return on && s.bench.length ? s.bench.map(benchCard) : empty("Take the props off, unplug the battery, then plug a drone's flight controller into this computer.");
+        var bench = (s.bench || []).map(function (c) {
+            return Object.assign({}, c, {percents: undefined, compasses: c.percents && Object.keys(c.percents)});
         });
+        redraw("fl-bench", [on, bench], function () {
+            return on && bench.length ? bench.map(benchCard) : empty("Take the props off, unplug the battery, then plug a drone's flight controller into this computer.");
+        });
+        fillBars(s.bench || []);
         // Only what is shown, rounded, so that a card isn't redrawn under the pointer several times a second
         var drones = (s.drones || []).map(function (d) {
             var k = d.link;
