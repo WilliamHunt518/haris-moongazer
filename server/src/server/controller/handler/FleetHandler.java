@@ -24,7 +24,7 @@ import java.util.Map;
 public class FleetHandler extends RestHandler {
 
     /** Survives a change of mission, unlike the vehicle gateway. */
-    private static final Fleet FLEET = new Fleet();
+    static final Fleet FLEET = new Fleet();
 
     public FleetHandler(String handlerName, Simulator simulator) {
         super(handlerName, simulator);
@@ -77,7 +77,7 @@ public class FleetHandler extends RestHandler {
         return true;
     }
 
-    private static void sendJson(Response resp, int status, Object o) throws IOException {
+    static void sendJson(Response resp, int status, Object o) throws IOException {
         resp.getHeaders().add("Content-type", "application/json; charset=utf-8");
         resp.send(status, GsonUtils.toJson(o));
     }

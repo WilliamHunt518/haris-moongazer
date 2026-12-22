@@ -262,6 +262,12 @@
         redraw("fl-links", [on, links], function () {
             return links.length ? links.map(linkCard) : empty(on ? "None yet. Add the port your radio appears as." : "Shown when the helper is running.");
         });
+        redraw("fl-phone", [on, s.addresses], function () {
+            return ["See how strong each radio is, and record a range walk, on the ", el("a", {href: "range.html"}, "signal page"), "."].concat(
+                on && (s.addresses || []).length ? [" On your phone, on the same network as this laptop, open: ", el("span", {}, s.addresses.map(function (ip, i) {
+                    return [i ? " or " : "", el("strong", {}, "http://" + ip + ":" + (location.port || 80) + "/range.html")];
+                }))] : []);
+        });
         $("fl-add").querySelector("button").disabled = !on;
     }
 

@@ -196,6 +196,38 @@ Backups from elsewhere (Mission Planner or QGroundControl `.param` files) can be
 
 **Touch on the main map** (`theme/touch.js`): a long press (about half a second, finger still) does what a right-click does, so the drone, task and allocation-line popups open by touch; a tap on a task opens its popup; dragging a drone onto a task for manual allocation snaps to the task under the finger, since a finger can't hover. The drone screen's manual-control pads are larger on touch screens and don't bring up the browser's long-press menu.
 
+## Signal on your phone
+
+`range.html` shows how well the radio reaches a drone, on a phone, and records a **range walk**: how strong the signal was at each distance, and where the drone was lost. It needs HARIS and `fleet.py` running with the remote's radio added on the Drones page, which also shows the address to open on the phone. No mission is needed, and the drone doesn't have to be set up first.
+
+The page shows the chain phone, laptop, remote, drone, and which part of it is broken, because each can fail by itself:
+
+| It says | Meaning |
+|---|---|
+| In contact, Weak signal | Weak: either direction below -93 dBm, or fewer than 80% of the drone's messages arriving. |
+| Drone lost | Nothing from the drone for 3 seconds, while the remote's radio module still answers. This is the drone's range. |
+| Laptop lost the remote | The laptop hears neither. Check the Bluetooth or cable. It doesn't count as losing the drone. |
+| Phone lost the laptop | The phone is off the laptop's network. The laptop goes on recording, and the page catches up afterwards. |
+
+**Do the walk on the ground, props off, drone disarmed.** A drone in the air may land by itself when it loses the remote. A drone held low, with a body next to it, gets a weaker signal than one in the air, so expect a shorter distance than in flight.
+
+1. Put the drone next to the remote, wait for its GPS, and press **Start walk**.
+2. Choose what moves:
+   - *The drone.* Leave the remote and laptop where they are and carry the drone away. Distance comes from the drone's GPS. The phone loses the laptop once it leaves the wifi, so take the phone only to see the first part, or have a second person watch it.
+   - *The remote, laptop and phone.* Leave the drone and carry the rest, with the laptop set not to sleep when its lid is closed. The phone shows everything live. Distance comes from the phone's GPS (below).
+3. Walk until it says **Drone lost**, then back. **Mark this spot** notes a place in the recording.
+4. Stay well inside the distance where the signal turned weak, not the one where the drone was lost. Buildings, trees and which way the antennas point change it, so walk in more than one direction.
+
+Every walk is saved on the laptop as a CSV file in `local-data/drones/range-walks` (not in git; it holds positions).
+
+**Connecting the phone away from home.** Turn on the phone's own hotspot and join it with the laptop. The Drones page then shows the new address. If the page doesn't open, allow Java through Windows Firewall for that network.
+
+**The phone's position.** Browsers share it only with secure pages, and `http://192.168...` isn't one. On Android, either use a USB cable (`adb reverse tcp:44101 tcp:44101`, then `http://localhost:44101/range.html`), or in Chrome open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add the address with its port (`http://192.168.43.20:44101`) and restart Chrome. An iPhone has no such setting: carry the drone instead. The same goes for keeping the screen on, so otherwise lengthen the phone's screen timeout.
+
+**Where the numbers come from.** mLRS sends the laptop a `RADIO_STATUS` message once a second while it is connected to the drone's receiver: the signal at the remote (*drone to remote*, telemetry) and at the drone (*remote to drone*, the sticks). HARIS turns them back into dBm the way [mLRS packs them](https://github.com/olliw42/mLRS/blob/main/mLRS/Common/common_types.cpp), so anything above -50 reads as -50. Other radios, such as SiK, use a different scale. mLRS lists receiver limits of [-105 to -112 dBm](https://github.com/olliw42/mLRS#readme) for its long-range modes; "weak" is 12 dB above the first. If there is no signal strength, set *Tx Snd RadioStat* to *1 Hz* in the remote's mLRS settings; to tell a lost drone from a lost remote, leave *Tx Mav Component* on. Both are on by default.
+
+To try it with no hardware, add the link `udpin:127.0.0.1:14555` and run `python tools/vehicles/fake_walk.py`. `tools/vehicles/check_range.py` checks the recording. Tested only this way so far, not yet with a real radio.
+
 ## Setting up an ArduPilot drone by plugging it in
 
 The Drones page uses `tools/vehicles/drone_setup.py`, which also works on its own in a terminal. Props off, battery unplugged:

@@ -26,6 +26,7 @@ Who flies:
 Type while it runs:  go | hold | status | quit       and with --steps:  up N | down N | forward N | back N | left N | right N
 """
 import argparse
+import collections
 import json
 import math
 import queue
@@ -74,7 +75,8 @@ AUTOPILOTS = {
                            px4_mode(5): "ACRO", px4_mode(6): "OFFBOARD", px4_mode(7): "STABILIZED"},
                    px4_mode(6), "OFFBOARD", (px4_mode(4, 3), px4_mode(3)), "HOLD or POSITION", px4_mode(4, 5), (6, 0), 0.2, True),
 }
-MLRS_MODULE = (51, 68)           # how an mLRS transmitter module identifies itself (system, component)
+RADIO_MODULE = M.MAV_COMP_ID_TELEMETRY_RADIO   # how an mLRS transmitter module identifies itself (its system is 51 or more)
+RECEIVED_OVER = 5.0              # seconds over which to count the messages that got through
 COPTER_TYPES = (M.MAV_TYPE_QUADROTOR, M.MAV_TYPE_HEXAROTOR, M.MAV_TYPE_OCTOROTOR, M.MAV_TYPE_TRICOPTER, M.MAV_TYPE_COAXIAL)
 POSITION_ONLY = 0x0DF8           # SET_POSITION_TARGET type mask: use x, y, z; ignore velocity, acceleration, yaw
 POSITION_VELOCITY = 0x0DC0       # the same, also using velocity (PX4's paced targets)
@@ -85,6 +87,11 @@ USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
 AIRBORNE = 1.5                   # metres above take-off; below this HARIS never gets control
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
+
+
+def radio_dbm(v):
+    """mLRS squeezes -120..-50 dBm into 0..254 for RADIO_STATUS (rssi_i8_to_ap in its source); 255 is unknown."""
+    return None if v == 255 else round(-120 + v * 70 / 254)
 
 
 def offset(p, north, east):
@@ -153,6 +160,9 @@ class Drone:
         self.fix, self.sats, self.hdop, self.ekf = 0, 0, 99.0, None
         self.seen = {"HEARTBEAT": 0.0, "GLOBAL_POSITION_INT": 0.0}
         self.radio_seen = 0.0
+        self.any_seen = 0.0                 # anything at all from the drone
+        self.signal, self.signal_seen = {}, 0.0
+        self.seq, self.arrivals = None, collections.deque()     # (when, messages missed just before it)
         self.last_beat = self.last_ask = self.last_send = 0.0
         self.legs, self.speed = [], None
         self.reached = False                # PX4: the last leg has been reached (it is still streamed)
@@ -193,8 +203,11 @@ class Drone:
 
     def handle(self, x):
         t = x.get_type()
-        if t != "BAD_DATA" and (x.get_srcSystem(), x.get_srcComponent()) == MLRS_MODULE:
+        if t != "BAD_DATA" and x.get_srcComponent() == RADIO_MODULE:
             self.radio_seen = time.time()           # the mLRS module on our end is alive, whether or not a drone is on
+            if t == "RADIO_STATUS":                 # once a second, only while it is connected to the drone's receiver
+                self.signal_seen = self.radio_seen
+                self.signal = {"down": radio_dbm(x.rssi), "up": radio_dbm(x.remrssi), "snr": 10 - x.noise}
         if t == "BAD_DATA" or x.get_srcComponent() != M.MAV_COMP_ID_AUTOPILOT1:
             return                                  # for example the radio's own heartbeat
         if t == "HEARTBEAT" and self.ap is None and x.autopilot in AUTOPILOTS and self.sysid in (None, x.get_srcSystem()):
@@ -206,6 +219,7 @@ class Drone:
         if x.get_srcSystem() != self.sysid or self.ap is None:
             return
         now = time.time()
+        self.count(x.get_seq(), now)
         if t == "HEARTBEAT":
             self.seen[t] = now
             armed = bool(x.base_mode & M.MAV_MODE_FLAG_SAFETY_ARMED)
@@ -242,6 +256,26 @@ class Drone:
         elif t == "STATUSTEXT":
             self.last_text = x.text
             self.log("drone says:", x.text)
+
+    def count(self, seq, now):
+        """Messages are numbered 0 to 255, so a jump in the numbers shows how many were lost on the way."""
+        missed = 0 if self.seq is None or now - self.any_seen > RECEIVED_OVER else (seq - self.seq - 1) % 256
+        self.seq, self.any_seen = seq, now
+        self.arrivals.append((now, missed if missed < 128 else 0))      # more: it restarted, or one came out of order
+
+    def received(self, now):
+        """The share of the drone's messages that got through lately, in percent. None if there were none."""
+        while self.arrivals and now - self.arrivals[0][0] > RECEIVED_OVER:
+            self.arrivals.popleft()
+        n = len(self.arrivals)
+        return round(100 * n / (n + sum(missed for _, missed in self.arrivals))) if n else None
+
+    def link_report(self, now):
+        """How well the radio is doing, for the signal page (range.html)."""
+        return dict(self.signal if now - self.signal_seen < 3 else {}, received=self.received(now),
+                    silent=round(now - self.any_seen, 1) if self.any_seen else None,
+                    radioSilent=round(now - self.radio_seen, 1) if self.radio_seen else None,
+                    position=self.pos if self.fresh() and self.fix >= 3 else None)
 
     def recognise(self):
         """Takes the drone's name from the list of drones that have been set up, if it is there."""
@@ -640,7 +674,7 @@ class Adapter:
             "heard": round(now - d.seen["HEARTBEAT"], 1) if d.ap else None, "board": d.board, "known": d.known, "name": d.name, "calibrate": d.calibrate,
             "radio": now - d.radio_seen < 10, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
             "satellites": d.sats, "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
-            "problem": self.haris.problem}), flush=True)
+            "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)
 
     def step(self):
         d, h = self.drone, self.haris
