@@ -36,6 +36,9 @@ HERE = Path(__file__).resolve().parent
 LINK_ADDRESS = re.compile(r"(COM\d{1,3}|/dev/[\w./-]{1,60}|(tcp|udp|udpin|udpout):[\w.-]{1,60}:\d{1,5})$")
 
 
+RETRIES = 3             # for a USB port that isn't ready yet
+
+
 def digest(changes):
     """Names exactly the changes that were shown, so that the button can't approve different ones."""
     return hashlib.sha256(json.dumps(sorted((p, "%.6g" % v) for p, v in changes.items())).encode()).hexdigest()[:16]
@@ -98,6 +101,7 @@ class Bench:
 
     def __init__(self, a, profile):
         self.a, self.profile, self.cards = a, profile, {}
+        self.tries = {}                                             # how often each one's port was tried again by itself
         self.calibrating, self.signals = None, queue.Queue()        # what the page presses during a calibration
 
     def look(self):
@@ -106,11 +110,15 @@ class Bench:
         for key in [k for k in self.cards if k not in boards]:
             del self.cards[key]
         for key, port in boards.items():
-            if key not in self.cards:
-                self.cards[key] = {"key": key, "port": port}
-                if port not in self.a.bench:
-                    time.sleep(2)               # let the port settle
-                self.inspect(key)
+            card = self.cards.get(key)
+            if card and card["port"] == port and not (card.get("noPort") and self.tries.get(key, 0) < RETRIES):
+                continue
+            # New, back on another port after its bootloader, or its port wasn't there a moment ago
+            self.tries[key] = self.tries.get(key, 0) + 1 if card and card["port"] == port else 0
+            self.cards[key] = {"key": key, "port": port}
+            if port not in self.a.bench:
+                time.sleep(ds.SETTLE)
+            self.inspect(key)
 
     def card(self, key, **more):
         if key in self.cards:
@@ -129,7 +137,7 @@ class Bench:
                 raise ds.Problem("The drone is ARMED. Disarm it, take the props off, and plug it in again.")
             work(board, ds.Book(self.a.data), board.read_all())
         except (ds.Problem, OSError, ValueError) as e:
-            self.card(key, stage="problem", message=str(e))
+            self.card(key, stage="problem", message=str(e), noPort=isinstance(e, ds.NoPort))
         finally:
             if board:
                 board.close()
