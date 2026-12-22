@@ -20,6 +20,7 @@ from unittest import mock
 from pymavlink import mavutil
 
 import drone_setup as ds
+import fleet
 
 HERE = Path(__file__).resolve().parent
 SITL, DEFAULTS = (Path(p).expanduser().resolve() for p in sys.argv[1:3])
@@ -106,6 +107,43 @@ def usb_ports():
         boards, others = ds.flight_controllers()
     check("USB: one flight controller with two ports gives its MAVLink port; a radio is left alone",
           list(boards.values()) == ["COM9"] and others == {"COM5", "COM1"}, (boards, others))
+
+
+def replugged():
+    """A board's port comes and goes, or changes its name, as its bootloader hands over to ArduPilot."""
+    ports, opened = {"COM6"}, []
+
+    def board(port, baud):
+        opened.append(port)
+        if port not in ports:
+            raise ds.NoPort("Can't open " + port)
+        raise ds.Problem("reached " + port)         # far enough: this check is about ports
+    a = SimpleNamespace(data=tmp / "ports", baud=115200, bench=[])
+    bench = fleet.Bench(a, ds.Profile(HERE / "drone_profile.json"))
+    now = {"A1": "COM6"}
+    with mock.patch.object(ds, "flight_controllers", lambda: (dict(now), set())), mock.patch.object(ds, "Board", board), mock.patch.object(ds, "SETTLE", 0):
+        ports.clear()
+        bench.look()
+        gone = bench.cards["A1"]["message"]
+        ports.add("COM6")
+        bench.look()
+        check("USB: a port that isn't there yet is tried again by itself", "Can't open" in gone and bench.cards["A1"]["message"] == "reached COM6", (gone, bench.cards))
+        bench.look()
+        check("USB: one that was reached isn't opened again", opened == ["COM6", "COM6"], opened)
+        now["A1"] = "COM7"
+        ports.add("COM7")
+        bench.look()
+        check("USB: the drone is followed to another port", bench.cards["A1"]["message"] == "reached COM7", bench.cards)
+        ports.clear()
+        now["A1"] = "COM8"
+        for _ in range(10):
+            bench.look()
+        check("USB: it stops trying a port that stays shut", opened.count("COM8") == 1 + fleet.RETRIES, opened)
+    try:
+        ds.Board("/dev/no-such-port")
+        check("USB: a missing port is recognised as one", False)
+    except ds.NoPort:
+        check("USB: a missing port is recognised as one", True)
 
 
 def two_drones(one, two):
@@ -195,6 +233,7 @@ def undo_and_armed(sim):
 sims = []
 try:
     usb_ports()
+    replugged()
     sims = [Sim(1, tmp / "a"), Sim(2, tmp / "a"), Sim(3, tmp / "b"), Sim(4, tmp / "c")]
     with ThreadPoolExecutor() as pool:
         jobs = [pool.submit(two_drones, *sims[:2]), pool.submit(going_wrong, sims[2]), pool.submit(undo_and_armed, sims[3])]

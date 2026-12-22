@@ -44,6 +44,7 @@ DATA = HERE.parent.parent / "local-data" / "drones"
 COPTER_TYPES = (M.MAV_TYPE_QUADROTOR, M.MAV_TYPE_HEXAROTOR, M.MAV_TYPE_OCTOROTOR, M.MAV_TYPE_TRICOPTER, M.MAV_TYPE_COAXIAL)
 SYSID = "MAV_SYSID"
 RESERVED_NUMBERS = {51}          # mLRS radio modules call themselves system 51
+SETTLE = 2                       # seconds to leave a USB port alone after it appears
 MAX_NUMBER = 250                 # 255 is the ground station
 # USB ids of flight controllers running ArduPilot. Radio modules and other serial devices are left alone.
 USB_IDS = {(0x1209, 0x5740), (0x1209, 0x5741)}
@@ -136,6 +137,11 @@ class Profile:
         return number(value) + (" " + s["unit"] if "unit" in s else "")
 
 
+class NoPort(Problem):
+    """The port can't be opened, went away, or nothing answers on it. Common for some seconds after plugging in: the board's
+    bootloader has the port first, then ArduPilot starts and the port comes back, sometimes under another name."""
+
+
 class Board:
     """One drone on one cable."""
 
@@ -143,7 +149,7 @@ class Board:
         try:
             self.m = mavutil.mavlink_connection(address, baud=baud, source_system=255, source_component=190)
         except OSError as e:                        # pyserial's own error is an OSError
-            raise Problem("Can't open %s (%s). Is Mission Planner, QGroundControl or the HARIS adapter using it?" % (address, e))
+            raise NoPort("Can't open %s (%s). Is Mission Planner, QGroundControl or the HARIS adapter using it?" % (address, e))
         self.sysid = self.armed = None
         self.beat = 0.0
         self.params, self.texts = {}, []
@@ -162,7 +168,7 @@ class Board:
             try:
                 x = self.m.recv_match(blocking=True, timeout=min(left, 0.2))
             except OSError:
-                raise Problem("The drone was unplugged.")
+                raise NoPort("The drone was unplugged, or it restarted.")
             if x is None or x.get_srcComponent() != M.MAV_COMP_ID_AUTOPILOT1:
                 continue
             t = x.get_type()
@@ -189,7 +195,7 @@ class Board:
     def meet(self):
         self.count, self.got, self.fresh, self.version = None, set(), set(), None
         if not self.listen(12, lambda: self.sysid is not None):
-            raise Problem("No answer from the flight controller.")
+            raise NoPort("No answer from the flight controller.")
         for _ in range(5):
             self.command(M.MAV_CMD_REQUEST_MESSAGE, M.MAVLINK_MSG_ID_AUTOPILOT_VERSION)
             if self.listen(1.5, lambda: self.version is not None):
@@ -552,10 +558,10 @@ def watch(a, profile):
             del done[k]
             print("\nUnplugged. Ready for the next one.")
         for k, port in now.items():
-            if k not in done:
+            if done.get(k) != port:                 # new, or back on another port after its bootloader
                 done[k] = port
                 print("\n--- Flight controller on %s ---" % port)
-                time.sleep(2)                       # let the port settle
+                time.sleep(SETTLE)
                 attempt(port, a, profile)
         time.sleep(1)
 
