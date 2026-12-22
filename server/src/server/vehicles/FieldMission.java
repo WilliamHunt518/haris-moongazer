@@ -42,6 +42,7 @@ public class FieldMission {
     private volatile Map<String, Object> limits;      // as the person set them; null until they have
     private String savedSignature = "";
     private final CanopyHeights canopy = new CanopyHeights();
+    private final java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
 
     public FieldMission(Simulator simulator) {
         this.simulator = simulator;
@@ -109,7 +110,19 @@ public class FieldMission {
         Map<String, Object> clean = cleanLimits(body);
         simulator.getVehicleGateway().configureLive(clean);
         limits = clean;
+        for (Agent agent : new ArrayList<>(simulator.getState().getAgents())) pace(agent);
         save();
+    }
+
+    /**
+     * A simulated drone in this mission flies as a real one would: at the mission's speed and flying height, not at the
+     * simulator's 12 m/s. Then a rehearsal takes as long as the real thing.
+     */
+    public void pace(Agent agent) {
+        Map<String, Object> l = limits;
+        if (!active || l == null || !agent.isSimulated() || agent instanceof server.model.agents.Hub) return;
+        agent.setSpeed(SafetyPolicy.num(l, "maxSpeed", agent.getSpeed()));
+        agent.setAltitude(SafetyPolicy.num(l, "cruiseAltitude", agent.getAltitude()));
     }
 
     static Map<String, Object> cleanLimits(Map<?, ?> body) throws VehicleGateway.Refused {
@@ -203,25 +216,102 @@ public class FieldMission {
         return why == null ? null : "That task would be " + why + ".";
     }
 
+    static final double MAX_GUESS_REACH = 500;
+    private static final String[] OVERPASS = {"https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
+            "https://ovp.dresel.systems/api/interpreter"};   // the last has Europe only
+    private static final double GRID = 0.01;          // degrees: OpenStreetMap is asked for whole squares of about 1 km
+    static final int MOST_MAPPED = 20000;
+
+    /** The middle and reach of a guess: {centre, reach}. A reach beyond {@link #MAX_GUESS_REACH} is cut to it, not refused. */
+    private double[] guessArea(Map<?, ?> body) throws VehicleGateway.Refused {
+        requireActive();
+        Coordinate c = SafetyPolicy.coord(body.get("centre"));
+        double reach = SafetyPolicy.num(body, "reach", Double.NaN);
+        if (c == null || Math.abs(c.getLatitude()) > 85 || Math.abs(c.getLongitude()) > 180 || !(reach > 0))
+            throw new VehicleGateway.Refused(400, "Set the hub and the fence first");
+        return new double[]{c.getLatitude(), c.getLongitude(), Math.min(MAX_GUESS_REACH, reach)};
+    }
+
     /**
      * A first guess at the trees round a point, from the public canopy height map: everything at least {@code above}
      * metres tall, as no-fly areas for the page to show. Nothing is put in force. Not synchronized: it waits on the
      * network.
      */
     public Map<String, Object> guessTrees(Map<?, ?> body) throws VehicleGateway.Refused {
-        requireActive();
-        Coordinate c = SafetyPolicy.coord(body.get("centre"));
-        double reach = SafetyPolicy.num(body, "reach", Double.NaN), above = SafetyPolicy.num(body, "above", Double.NaN);
-        if (c == null || !(reach >= MIN_RADIUS && reach <= 500) || !(above >= 2 && above <= 120))
-            throw new VehicleGateway.Refused(400, "centre, reach (5 to 500 m) and above (2 to 120 m) are needed");
+        double[] a = guessArea(body);
+        double above = Math.max(2, Math.min(SafetyPolicy.HARD_MAX_ALTITUDE, SafetyPolicy.num(body, "above", 3)));
         try {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("areas", canopy.guess(c.getLatitude(), c.getLongitude(), reach, above));
+            List<Map<String, Object>> areas = canopy.guess(a[0], a[1], a[2], above);
+            m.put("areas", areas);
+            m.put("more", areas.size() >= CanopyHeights.MAX_AREAS);          // only the nearest were kept
             m.put("source", CanopyHeights.SOURCE);
+            m.put("reach", a[2]);
+            m.put("above", above);
             return m;
         } catch (IOException | RuntimeException e) {
             throw new VehicleGateway.Refused(502, "Couldn't read tree heights: " + e.getMessage());
         }
+    }
+
+    /** The OpenStreetMap question for the grid squares that cover the area: buildings, trees, woods, hedges, power lines. */
+    static String mappedQuery(double lat, double lng, double reach) {
+        double dLat = reach / 111320, dLng = dLat / Math.cos(Math.toRadians(lat));
+        String box = String.format(java.util.Locale.ROOT, "(%.2f,%.2f,%.2f,%.2f);", Math.floor((lat - dLat) / GRID) * GRID, Math.floor((lng - dLng) / GRID) * GRID,
+                Math.ceil((lat + dLat) / GRID) * GRID, Math.ceil((lng + dLng) / GRID) * GRID);
+        StringBuilder q = new StringBuilder("[out:json][timeout:25];(");
+        for (String what : List.of("way[\"building\"]", "relation[\"building\"]", "node[\"natural\"=\"tree\"]", "way[\"natural\"~\"^(wood|tree_row|scrub)$\"]",
+                "way[\"landuse\"~\"^(forest|orchard)$\"]", "way[\"barrier\"=\"hedge\"]", "way[\"power\"~\"^(line|minor_line)$\"]"))
+            q.append(what).append(box);
+        return q.append(");out geom ").append(MOST_MAPPED).append(";").toString();
+    }
+
+    /**
+     * What OpenStreetMap has mapped round a point, as its servers answer it ({elements}), for the page to turn into
+     * suggested no-fly areas. Asked from here and not from the browser, so that a failure can be told plainly, and for
+     * whole grid squares, so that the request doesn't give the exact spot. Not synchronized: it waits on the network.
+     */
+    public Map<String, Object> mapped(Map<?, ?> body) throws VehicleGateway.Refused {
+        double[] a = guessArea(body);
+        String form = "data=" + java.net.URLEncoder.encode(mappedQuery(a[0], a[1], a[2]), StandardCharsets.UTF_8);
+        List<String> failures = new ArrayList<>();
+        for (String server : OVERPASS) {
+            String host = java.net.URI.create(server).getHost();
+            try {
+                java.net.http.HttpResponse<String> r = http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(server))
+                        .timeout(java.time.Duration.ofSeconds(40)).header("Content-Type", "application/x-www-form-urlencoded")
+                        .header("User-Agent", "HARIS-Moongazer").POST(java.net.http.HttpRequest.BodyPublishers.ofString(form)).build(),
+                        java.net.http.HttpResponse.BodyHandlers.ofString());
+                if (r.statusCode() != 200) {
+                    failures.add(host + " answered " + r.statusCode() + (r.statusCode() == 429 ? " (too many requests)" : r.statusCode() == 504 ? " (too busy)" : ""));
+                } else if (!r.body().stripLeading().startsWith("{")) {
+                    // a server in trouble answers 200 with a page that says why
+                    java.util.regex.Matcher why = java.util.regex.Pattern.compile("Error</strong>:?\\s*([^<]+)|Error:\\s*([^<]+)").matcher(r.body());
+                    failures.add(host + " is out of order" + (why.find() ? " (" + clip(why.group(1) != null ? why.group(1) : why.group(2)) + ")" : ""));
+                } else if (GsonUtils.fromJson(r.body()) instanceof Map<?, ?> answer && answer.get("elements") instanceof List<?> elements) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("elements", elements);
+                    m.put("reach", a[2]);
+                    m.put("tooMany", elements.size() >= MOST_MAPPED);
+                    // an answer that ran out of time still comes back as 200, with a remark
+                    if (answer.get("remark") instanceof String remark && elements.isEmpty()) failures.add(host + " gave up: " + clip(remark));
+                    else return m;
+                } else failures.add(host + " sent something that isn't map data");
+            } catch (java.net.http.HttpTimeoutException e) {
+                failures.add(host + " didn't answer in 40 seconds");
+            } catch (IOException | RuntimeException e) {
+                failures.add(host + " couldn't be reached (" + clip(e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage())) + ")");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                failures.add("interrupted");
+            }
+        }
+        throw new VehicleGateway.Refused(502, "Couldn't ask OpenStreetMap: " + String.join("; ", failures));
+    }
+
+    private static String clip(String s) {
+        s = s.replaceAll("\\s+", " ").strip();
+        return s.length() > 120 ? s.substring(0, 120) : s;
     }
 
     public synchronized Map<String, Object> view() {

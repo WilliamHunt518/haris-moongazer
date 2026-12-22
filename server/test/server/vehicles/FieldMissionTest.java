@@ -122,4 +122,29 @@ class FieldMissionTest {
         assertFalse(mission.isActive());
         assertNull(mission.refuseTask(List.of(new Coordinate(51, 0))));   // other missions are left as they were
     }
+
+    @Test
+    void openStreetMapIsAskedForGridSquaresNotTheSpot() {
+        String q = FieldMission.mappedQuery(50.9294, -1.4080, 40);
+        assertTrue(q.contains("way[\"building\"](50.92,-1.41,50.93,-1.40);"), q);
+        assertFalse(q.contains("50.929"));
+        assertTrue(FieldMission.mappedQuery(50.9294, -1.4080, 500).contains("(50.92,-1.42,50.94,-1.40);"));
+    }
+
+    @Test
+    void simulatedDronesFlyAtTheMissionsSpeedAndHeight(@TempDir File dir) throws Exception {
+        Simulator sim = new Simulator();
+        FieldMission mission = sim.getFieldMission();
+        mission.setFolder(dir);
+        mission.start();
+        mission.setHub(HUB);
+        server.model.agents.Agent before = sim.getAgentController().addVirtualAgent(50.9294, -1.4081, 0);
+        assertEquals(12.0, before.getSpeed());                  // no limits yet
+        mission.setLimits(limits());
+        server.model.agents.Agent after = sim.getAgentController().addVirtualAgent(50.9294, -1.4082, 0);
+        for (server.model.agents.Agent a : List.of(before, after)) {
+            assertEquals(2.0, a.getSpeed());
+            assertEquals(6.0, a.getAltitude());
+        }
+    }
 }

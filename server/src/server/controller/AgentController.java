@@ -50,6 +50,7 @@ public class AgentController extends AbstractController {
     public synchronized Agent addVirtualAgent(double lat, double lng, double heading) {
         Agent agent = new AgentVirtual(generateUID(), new Coordinate(lat, lng), sensor);
         agent.setHeading(heading);
+        simulator.getFieldMission().pace(agent);
         simulator.getState().add(agent);
         return agent;
     }
@@ -79,6 +80,7 @@ public class AgentController extends AbstractController {
         // We assume just one HUB, so this is a unique ID
         AgentProgrammed agent = new AgentHubProgrammed("HUB", new Coordinate(lat, lng), sensor, random, taskController);
         agent.setCommunicationRange(simulator.getState().getCommunicationRange());
+        simulator.getFieldMission().pace(agent);
         simulator.getState().add(agent);
         simulator.getState().attachHub(agent);
         return agent;

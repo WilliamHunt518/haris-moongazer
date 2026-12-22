@@ -222,10 +222,10 @@ For flying somewhere new, with no scenario file: "I'm here, I want to connect my
 
 | Source | What it gives | How it is asked | Licence |
 |---|---|---|---|
-| OpenStreetMap (Overpass servers) | Buildings, mapped trees, woods, hedges, power lines. Outlines are widened by 2 to 3 m; a line becomes a strip 5 m either side (8 m for a power line). | From the browser, for whole squares of a grid of about 1 km, so the request doesn't give the exact spot. | ODbL |
+| OpenStreetMap (Overpass servers) | Buildings, mapped trees, woods, hedges, power lines. Outlines are widened by 2 to 3 m; a line becomes a strip 5 m either side (8 m for a power line). | By the HARIS server, for whole squares of a grid of about 1 km, so the request doesn't give the exact spot. If both public servers fail, the page says what each answered. | ODbL |
 | Canopy height map by Meta and the World Resources Institute | Tree heights at about 1 m, as a model's estimate from satellite photographs of about 2009 to 2020. Every patch 5 m below the flying height or taller (3 m or taller if none is chosen) becomes a circle or an outline, with its height in the name. A wood is cut into 15 m squares, so a ring of trees doesn't close off the field inside it. | By the HARIS server (`server.vehicles.CanopyHeights`), which reads whole rows of a 78 km file: the storage server sees a band of latitude a few hundred metres deep and nothing of the longitude. | CC BY 4.0 |
 
-Each guess is listed with its source and is not in force until **Use this fence** is pressed. A guess can be removed but not reshaped; draw your own area for what is missing. **It is only a guess.** The height map is years old, can be several metres out, and can miss a tree altogether; neither source knows about wires, masts, washing lines or a building put up last year. Look round you before you fly.
+Both look at most 500 m from the middle of the fence; with a larger fence the page says so. Each guess is listed with its source and is not in force until **Use this fence** is pressed. A guess can be removed but not reshaped; draw your own area for what is missing. **It is only a guess.** The height map is years old, can be several metres out, and can miss a tree altogether; neither source knows about wires, masts, washing lines or a building put up last year. Look round you before you fly.
 
 What stays the same: HARIS never arms or takes off, the pilot's remote always wins, and every limit above is checked by the server and again by the adapter. What is new:
 
