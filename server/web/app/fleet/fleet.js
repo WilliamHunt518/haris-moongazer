@@ -224,6 +224,15 @@
                 return ask("setup", number ? {number: Number(number.value), name: name.value} : {});
             }));
         }
+        if (c.extras && c.extras.length && (c.stage === "right" || c.stage === "differs")) {
+            parts.push(el("details", {open: c.extras.some(function (x) { return x.on; })}, el("summary", {}, "Settings for this drone only"),
+                c.extras.map(function (x) {
+                    var box = el("input", {type: "checkbox", checked: x.on});
+                    box.addEventListener("change", function () { act(ask("extra", {extra: x.id, on: box.checked})); });
+                    return [el("label", {class: "fl-check"}, box, " " + x.name), x.why ? el("p", {class: "fl-small"}, x.why) : null];
+                }),
+                el("p", {class: "fl-small"}, "Ticking a box writes nothing. The card then shows what would change, and waits for you to press Write. Unticking doesn't put the old values back; load a backup for that.")));
+        }
         parts.push(list("For you to do before it flies", c.todo));
         parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));
         if (c.stage !== "busy") {

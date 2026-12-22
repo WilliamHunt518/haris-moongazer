@@ -183,10 +183,7 @@ class Bench:
     def show(self, key, board, book, params, done=None, saved=None, trouble=None, replug=False):
         """Puts the state of the drone on its card."""
         known = book.drones.get(board.id)
-        settings = {p: s["value"] for p, s in self.profile.settings.items()}
-        if known:
-            settings[ds.SYSID] = known["number"]
-        wanted = ds.changes(params, settings, self.profile, board.firmware)
+        wanted = ds.changes(params, self.profile.values(known), self.profile, board.firmware)
         clash = book.owner(board.sysid, other_than=board.id)
         self.cards[key]["done"] = done or self.cards[key].get("done")
         if replug and board.restart():
@@ -211,6 +208,8 @@ class Bench:
                   clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
                   changes=self.rows(wanted, params), approve=digest(wanted),
                   calibrate=due, step=step, frame=ds.frame(params), guide=known.get("guide") if known else None,
+                  extras=[{"id": i, "name": e["name"], "why": e.get("why"), "on": i in (known.get("extras") or [])}
+                          for i, e in self.profile.extras.items()] if known else [],
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
                   backups=self.backups(board.id), saved=saved, trouble=trouble)
 
@@ -241,9 +240,7 @@ class Bench:
                 if book.owner(n):
                     raise ds.Problem("%s already has number %d." % (book.owner(n)["name"], n))
                 drone = {"name": name or "Drone %d" % n, "number": n}
-            shown = {p: s["value"] for p, s in self.profile.settings.items()}
-            if known:
-                shown[ds.SYSID] = drone["number"]
+            shown = self.profile.values(known)
             if board.id != x.get("board") or digest(ds.changes(params, shown, self.profile, board.firmware)) != x.get("approve"):
                 raise ds.Problem("The drone isn't as it was when you looked. Nothing was changed. Check it again.")
             wanted = ds.changes(params, ds.agreed_for(drone, self.profile), self.profile, board.firmware)
@@ -393,6 +390,14 @@ class Fleet:
                 self.bench.calibrate(key, x, self.tend)
             else:
                 self.bench.restore(key, x, True)
+        elif kind == "extra":
+            # Only notes the choice. The card then shows what it would change, and nothing is written without the usual press
+            book, name = ds.Book(self.a.data), str(x.get("extra") or "")
+            if key in self.bench.cards and x.get("board") in book.drones and name in self.bench.profile.extras:
+                chosen = set(book.drones[x["board"]].get("extras") or [])
+                book.drones[x["board"]]["extras"] = sorted(chosen | {name} if x.get("on") else chosen - {name})
+                book.save()
+                self.bench.inspect(key)
         elif kind == "guide":
             book, name = ds.Book(self.a.data), str(x.get("guide") or "")
             if x.get("board") in book.drones and re.fullmatch(r"[\w-]{0,40}", name):

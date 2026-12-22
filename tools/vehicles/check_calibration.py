@@ -228,6 +228,34 @@ def copied():
     check("and the newly calibrated drone is no longer told to", not any("compass" in t for t in todo), todo)
 
 
+def own_settings(sim):
+    """A set of settings for one drone only: here the one for motors that turn the other way round."""
+    name, profile = "motors-reversed-betaflight", sim.bench.profile
+    check("an extra set is not part of every drone's settings",
+          "FRAME_TYPE" not in profile.values({"number": 2}) and profile.values({"number": 1, "extras": [name]})["FRAME_TYPE"] == 18)
+    sim.set(SERVO1_FUNCTION=36, SERVO2_FUNCTION=33, SERVO3_FUNCTION=34, SERVO4_FUNCTION=35)       # as Drone 1 was found
+    sim.bench.inspect(sim.key)
+    check("without the extra set, the page leaves the motor layout alone", sim.card["stage"] == "right" and not sim.card["changes"], sim.card)
+
+    def choose(on):
+        book = ds.Book(sim.bench.a.data)
+        book.drones[sim.card["board"]]["extras"] = [name] if on else []
+        book.save()
+        sim.bench.inspect(sim.key)
+    choose(True)
+    offered = {c["param"] for c in sim.card["changes"]}
+    check("choosing it only shows the five changes, and waits", sim.card["stage"] == "differs" and "Write" in sim.card["step"] and offered ==
+          {"FRAME_TYPE", "SERVO1_FUNCTION", "SERVO2_FUNCTION", "SERVO3_FUNCTION", "SERVO4_FUNCTION"} and sim.params()["FRAME_TYPE"] != 18, sim.card)
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("after the press they are written, the drone restarted and read back",
+          [now[p] for p in sorted(offered)] == [18, 33, 34, 35, 36] and sim.card["stage"] == "right" and "restarted" in sim.card["done"], sim.card)
+    check("the drawing follows the drone's new layout", sim.card["frame"]["motors"] == ds.QUADS[18] and sim.card["extras"][0]["on"], sim.card["frame"])
+    choose(False)
+    check("unticking it does not offer the old values back", sim.card["stage"] == "right" and not sim.card["changes"] and sim.params()["FRAME_TYPE"] == 18, sim.card)
+
+
 sims = []
 try:
     copied()
@@ -237,6 +265,7 @@ try:
         for j in [pool.submit(compass, sims[0]), pool.submit(motion_sensor, sims[1]), pool.submit(compass_not_saved, sims[2]),
                   pool.submit(failed_then_restarted, sims[3])]:
             j.result()
+    own_settings(sims[2])
 finally:
     for s in sims:
         s.p.kill()

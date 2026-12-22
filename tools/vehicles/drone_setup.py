@@ -112,19 +112,36 @@ class Profile:
     def __init__(self, path):
         d = json.loads(Path(path).read_text(encoding="utf-8"))
         self.name, self.firmware, self.settings = d["name"], d["firmware"], {s["param"]: s for s in d["settings"]}
-        bad = [p for p in self.settings if p == SYSID or any(rule.match(p) for rule, _ in CALIBRATION.values())]
+        # Sets of settings for one drone only, chosen per drone (the list keeps the choice). Never part of every drone's settings
+        self.extras = {x["id"]: dict(x, settings={s["param"]: s for s in x["settings"]}) for x in d.get("extras", [])}
+        every = list(self.settings) + [p for x in self.extras.values() for p in x["settings"]]
+        bad = [p for p in every if p == SYSID or any(rule.match(p) for rule, _ in CALIBRATION.values())]
+        bad += [p for x in self.extras.values() for p in x["settings"] if p in self.settings]
         if bad:
-            sys.exit("%s must not contain %s: numbers and calibration belong to each drone" % (path, ", ".join(bad)))
+            sys.exit("%s must not contain %s: numbers and calibration belong to each drone, and a setting goes in the main "
+                     "list or in an extra set, not both" % (path, ", ".join(bad)))
         home, top = (self.settings.get(p, {}).get("value") for p in ("RTL_ALT_M", "FENCE_ALT_MAX"))
         if home is not None and top is not None and home > top - 2:
             sys.exit("%s: the return-home height (%g m) must be at least 2 m below the geofence height (%g m), or going home "
                      "would cross the geofence" % (path, home, top))
 
+    def about(self, param):
+        return next((x[param] for x in [self.settings] + [e["settings"] for e in self.extras.values()] if param in x), {})
+
+    def values(self, drone=None):
+        """The settings agreed for this drone: everyone's, plus the extra sets chosen for it. For a drone on the list, its number too."""
+        v = {p: s["value"] for p, s in self.settings.items()}
+        for name in (drone or {}).get("extras") or []:
+            v.update({p: s["value"] for p, s in self.extras.get(name, {"settings": {}})["settings"].items()})
+        if drone and "number" in drone:
+            v[SYSID] = drone["number"]
+        return v
+
     def label(self, param):
-        return self.settings[param]["what"] if param in self.settings else "Its number (system ID)" if param == SYSID else param
+        return self.about(param).get("what") or ("Its number (system ID)" if param == SYSID else param)
 
     def show(self, param, value):
-        s = self.settings.get(param, {})
+        s = self.about(param)
         if "means" in s and same(value, s["value"]):
             return "%s (%s)" % (s["means"], number(value))
         if param.startswith("FLTMODE") and value in mavutil.mode_mapping_acm:
@@ -484,7 +501,7 @@ def identify(board, book, a):
 
 
 def agreed_for(drone, profile):
-    return dict({p: s["value"] for p, s in profile.settings.items()}, **{SYSID: drone["number"]})
+    return profile.values(drone)
 
 
 def put_back(board, book, drone, params, path, profile):
