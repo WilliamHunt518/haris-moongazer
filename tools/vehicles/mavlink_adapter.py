@@ -188,6 +188,7 @@ class Drone:
         self.name_by = self.name_ask = None
         self.data = a.data
         self.fleet, self.board, self.known = a.fleet, None, False
+        self.open = []                      # what is still open on the Drones page's ready-to-fly list
         self.calibrate = []                 # sensors to calibrate before HARIS may fly it, from drone_setup.py's list
         self.last_text = ""
 
@@ -297,6 +298,8 @@ class Drone:
         known = Book(self.data).drones.get(self.board)
         if known:
             self.calibrate = needs(known)
+            # The Drones page's ready-to-fly list, as it stood when the drone was last plugged in. Calibration has its own line
+            self.open = [w for w in known.get("open", ["it hasn't been through the ready-to-fly list"]) if "calibrated" not in w]
         if known and not (self.known and self.name == known["name"]):
             self.known, self.name = True, known["name"]
             self.log("this is", self.name)
@@ -447,7 +450,8 @@ class Drone:
     def not_ready(self, limits):
         """Why HARIS must not take control now, or None."""
         good_ekf = self.ekf is not None and self.ekf & M.EKF_POS_HORIZ_ABS and not self.ekf & M.EKF_CONST_POS_MODE
-        for bad, why in ((self.watch, "this is --watch"), (self.calibrate, "calibrate its %s first" % " and ".join(self.calibrate)), (not self.fresh(), "no recent position from the drone"),
+        for bad, why in ((self.watch, "this is --watch"), (self.calibrate, "calibrate its %s first" % " and ".join(self.calibrate)),
+                         (self.open, "not ready to fly (%s): plug it in and open the Drones page" % "; ".join(self.open).lower()), (not self.fresh(), "no recent position from the drone"),
                          (not self.armed, "not armed: the pilot arms and takes off"),
                          (not self.airborne, "not in the air: the pilot takes off first (at least %g m)" % AIRBORNE),
                          (self.fix < 3 or self.sats < 8 or self.hdop > 1.5,
@@ -686,7 +690,7 @@ class Adapter:
         if d.ap and not why and d.mode not in d.ap.still and not d.haris_control:
             why = "switch to %s first" % d.ap.still_name
         print("@" + json.dumps({
-            "heard": round(now - d.seen["HEARTBEAT"], 1) if d.ap else None, "board": d.board, "known": d.known, "name": d.name, "calibrate": d.calibrate,
+            "heard": round(now - d.seen["HEARTBEAT"], 1) if d.ap else None, "board": d.board, "known": d.known, "name": d.name, "calibrate": d.calibrate, "open": d.open,
             "radio": now - d.radio_seen < 10, "radioLinked": None if now - d.signal_seen > 5 else not d.unlinked, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
             "satellites": d.sats, "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
             "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)

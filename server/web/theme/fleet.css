@@ -83,3 +83,9 @@ summary { cursor: pointer; color: var(--mg-blue); }
 .fl-guide-model figure { margin: 0; flex: 0 1 300px; }
 .fl-guide-model img { width: 100%; border-radius: var(--mg-radius-sm); border: 1px solid var(--mg-line); display: block; }
 .fl-why { margin: 10px 0 0; }
+.fl-ready { list-style: none; padding: 0; margin: 6px 0; }
+.fl-ready li { padding: 3px 0; }
+.fl-ready li > span:first-child { display: inline-block; width: 1.4em; font-weight: 700; }
+.fl-ready li.done > span:first-child { color: #1f5a08; }
+.fl-ready li.open { font-weight: 600; }
+.fl-byhand { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--mg-line); }

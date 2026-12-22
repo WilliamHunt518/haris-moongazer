@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import drone_setup as ds
 import fleet
+import mavlink_adapter
 
 HERE = Path(__file__).resolve().parent
 SITL, DEFAULTS = (Path(p).expanduser().resolve() for p in sys.argv[1:3])
@@ -303,7 +304,7 @@ def motors(sim):
     sim.bench.motor.pop(sim.key, None)
     outputs = motor_check(sim, REVERSED)
     check("motors: each press turns one motor only, in the drone's test order", outputs == [[2], [1], [3], [4]], outputs)
-    check("motors: a drone built as its settings say passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and not sim.card["step"], sim.card)
+    check("motors: a drone built as its settings say passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and "Remote check" in sim.card["step"], sim.card)
     check("motors: the drone is left disarmed", not sim.hands.armed)
 
     sim.set(FRAME_TYPE=1, SERVO1_FUNCTION=36, SERVO2_FUNCTION=33, SERVO3_FUNCTION=34, SERVO4_FUNCTION=35)       # as Drone 1 was found
@@ -324,6 +325,85 @@ def motors(sim):
     check("motors: once they are written, the same drone passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and sim.card["stage"] == "right", sim.card)
 
 
+def remote_person(sim, wrong=False):
+    """Someone with the remote, doing what the page asks. With wrong, a remote that doesn't suit the drone."""
+    ov, did, began = [1500, 1500, 1000, 1500, 1000, 1000, 0, 0], set(), {}
+    t = threading.Thread(target=sim.bench.remote, args=(sim.key, sim.pressed()))
+    t.start()
+    while t.is_alive():
+        say = sim.card.get("message") or ""
+        first = say not in did
+        did.add(say)
+        began.setdefault(say, time.time())
+        if "throttle stick all the way up" in say:
+            ov[2] = 1900
+        elif "throttle stick all the way down" in say:
+            ov[2] = 1000
+        elif "roll stick" in say:
+            ov[0] = 1900
+        elif "pitch stick" in say:
+            ov[1] = 1900 if wrong else 1100
+        elif "yaw stick" in say:
+            ov[3] = 1100
+        elif "Let go" in say:
+            ov[0] = ov[1] = ov[3] = 1500
+        elif "flight mode switch" in say:
+            mode_began = min(v for k, v in began.items() if "flight mode switch" in k)
+            ov[5 if wrong else 4] = (1000, 1500, 1900)[min(2, int(time.time() - mode_began))]
+            if time.time() - mode_began > 3.5 and "next" not in did:
+                did.add("next")
+                sim.bench.signal(sim.pressed(type="calibrateNext"))
+        elif "switch the remote off" in say and first:
+            ov[:] = [0] * 8                                     # gives the channels back to the simulated receiver...
+            if not wrong:
+                sim.set(SIM_RC_FAIL=1)                          # ...which then goes silent
+        elif "remote on again" in say and first:
+            sim.set(SIM_RC_FAIL=0)
+        if any(ov) or first:                                    # once released, silence: any override counts as a remote that is on
+            sim.hands.m.mav.rc_channels_override_send(sim.hands.sysid, 1, *ov)
+        sim.hands.listen(0.1)
+    return sim.card
+
+
+def remote_right(sim):
+    card = remote_person(sim)
+    r = card.get("remote") or {}
+    check("remote: a remote that suits the drone passes", r.get("ok") and r.get("current") and not r.get("findings"), card)
+    check("remote: it notes the switch positions and how soon the drone noticed the remote going off",
+          any("Stabilize, Alt Hold, Loiter" in n for n in r.get("notes", [])) and any("noticed after" in n for n in r.get("notes", [])), r)
+    check("remote: nothing was changed on the drone, and it is disarmed", not sim.hands.armed)
+    done = {x["what"]: x["done"] for x in card["ready"]}
+    book = ds.Book(sim.bench.a.data).drones[card["board"]]
+    check("ready to fly: the list shows the remote done and the motors open, and the drone's entry says so too",
+          done["Remote check"] and not done["Motor check"] and "Motor check" in book["open"] and "Remote check" not in book["open"], (done, book["open"]))
+    def why_not():
+        """What the adapter on a radio link would say about this drone, as far as the list goes."""
+        d = object.__new__(mavlink_adapter.Drone)
+        d.data, d.board, d.known, d.name, d.sysid, d.log, d.watch = sim.bench.a.data, card["board"], False, None, 8, lambda *a: None, False
+        d.calibrate, d.open = [], []
+        d.fresh = lambda: False
+        d.ekf, d.armed, d.alt, d.fix, d.sats, d.hdop = None, False, None, 0, 0, 99.0
+        d.recognise()
+        return d.not_ready(None)
+    check("ready to fly: HARIS won't take a drone with a check open, and says which", "not ready to fly (motor check)" in why_not(), why_not())
+    sim.bench.by_hand(sim.key, sim.pressed(what="motors"))
+    check("ready to fly: and takes it once the list is done (the next reason is an ordinary one)", "no recent position" in why_not(), why_not())
+    done = {x["what"]: x["done"] for x in sim.card["ready"]}
+    check("ready to fly: a check taken on by hand counts, and is shown as such", done.get("Motor check (checked by hand)") is True, sim.card["ready"])
+    sim.set(FLTMODE6=3)
+    sim.bench.inspect(sim.key)
+    check("remote: out of date once a flight mode setting changes", not sim.card["remote"]["current"] and "Remote check" in ds.Book(sim.bench.a.data).drones[card["board"]]["open"], sim.card)
+
+
+def remote_wrong(sim):
+    card = remote_person(sim, wrong=True)
+    found = " ".join((card.get("remote") or {}).get("findings", []))
+    check("remote: a pitch stick the wrong way round is found", "pitch stick is the wrong way round" in found, card)
+    check("remote: a mode switch on another channel is found, and named", "didn't move channel 5" in found and "channel 6 did move" in found, found)
+    check("remote: a drone that doesn't notice the remote going off is found", "didn't notice that the remote was switched off" in found, found)
+    check("remote: so it fails, and stays open on the list", not card["remote"]["ok"] and not {x["what"]: x["done"] for x in card["ready"]}["Remote check"], card)
+
+
 sims = []
 try:
     copied()
@@ -333,8 +413,9 @@ try:
         for j in [pool.submit(compass, sims[0]), pool.submit(motion_sensor, sims[1]), pool.submit(compass_not_saved, sims[2]),
                   pool.submit(failed_then_restarted, sims[3])]:
             j.result()
-    own_settings(sims[2])
-    motors(sims[2])
+    with ThreadPoolExecutor() as pool:
+        for j in [pool.submit(lambda: (own_settings(sims[2]), motors(sims[2]))), pool.submit(remote_right, sims[3]), pool.submit(remote_wrong, sims[0])]:
+            j.result()
 finally:
     for s in sims:
         s.p.kill()

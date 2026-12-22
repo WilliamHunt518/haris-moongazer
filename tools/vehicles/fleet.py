@@ -34,6 +34,7 @@ from pathlib import Path
 import calibrate
 import drone_setup as ds
 import range_walk
+import remote_check
 
 HERE = Path(__file__).resolve().parent
 LINK_ADDRESS = re.compile(r"(COM\d{1,3}|/dev/[\w./-]{1,60}|(tcp|udp|udpin|udpout):[\w.-]{1,60}:\d{1,5})$")
@@ -206,14 +207,24 @@ class Bench:
             step = "Calibrate the %s: open Calibrate below.%s" % (due[0], " Then the %s." % due[1] if len(due) > 1 else "")
         elif not self.motors_ok(known, params):
             step = "Check the motors, with the props off: open Motor check below."
+        elif not self.remote_ok(known, params):
+            step = "Check the remote against this drone: open Remote check below."
         else:
             step = None
+        if known:
+            # Kept with the drone, for the adapter: HARIS doesn't take a drone whose list has something open
+            still = [r["what"] for r in self.ready(known, params, wanted, due) if not r["done"]]
+            if known.get("open") != still:
+                known["open"] = still
+                book.save()
         self.card(key, stage="new" if not known else "differs" if wanted else "right", board=board.id, firmware=board.firmware,
                   name=known["name"] if known else None, number=known["number"] if known else book.free_number(board.sysid),
                   clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
                   changes=self.rows(wanted, params), approve=digest(wanted),
                   calibrate=due, step=step, frame=ds.frame(params), guide=known.get("guide") if known else None,
                   motors=dict(known.get("motors") or {}, current=self.motors_ok(known, params)) if known else None,
+                  remote=dict(known.get("remote") or {}, current=self.remote_ok(known, params)) if known else None,
+                  ready=self.ready(known, params, wanted, due) if known else None,
                   motorCheck=self.motor_state(key, params) if known else None,
                   extras=[{"id": i, "name": e["name"], "why": e.get("why"), "on": i in (known.get("extras") or [])}
                           for i, e in self.profile.extras.items()] if known else [],
@@ -291,6 +302,63 @@ class Bench:
         """Passed, and for the motor settings the drone has now."""
         m = known.get("motors") or {}
         return bool(m.get("ok")) and m.get("settings") == [params.get(p) for p in ds.MOTOR_SETTINGS]
+
+    @staticmethod
+    def remote_ok(known, params):
+        r = known.get("remote") or {}
+        return bool(r.get("ok")) and r.get("settings") == [params.get(p) for p in remote_check.SETTINGS]
+
+    def ready(self, known, params, wanted, due):
+        """The ready-to-fly list for a drone on the list: what must be done before HARIS may fly it."""
+        by_hand = lambda what: " (checked by hand)" if (known.get(what) or {}).get("byHand") else ""
+        return [{"what": "Settings match the agreed set", "done": not wanted},
+                {"what": "Motor check" + by_hand("motors"), "done": self.motors_ok(known, params)},
+                {"what": "Remote check" + by_hand("remote"), "done": self.remote_ok(known, params)},
+                {"what": "Compass and motion sensor calibrated on this drone", "done": not due}]
+
+    def remote(self, key, x, meanwhile=lambda: None):
+        """The person moves sticks and switches; we only listen. Nothing is written to the drone."""
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            if not known or board.id != x.get("board"):
+                raise ds.Problem("This isn't the drone you were looking at, or it hasn't been set up yet. Check it again.")
+
+            def show(**more):
+                self.card(key, stage="calibrate", what="remote", name=known["name"], number=known["number"], board=board.id,
+                          firmware=board.firmware, **more)
+            self.calibrating = key
+            try:
+                findings, notes = remote_check.check(board, params, show, self.signals, meanwhile)
+            except ds.Problem as e:
+                try:
+                    return self.show(key, board, book, params, trouble=str(e))
+                except (ds.Problem, OSError):
+                    raise e
+            finally:
+                self.calibrating = None
+            known["remote"] = {"ok": not findings, "text": "The remote and the drone agree." if not findings else "", "findings": findings, "notes": notes, "when": time.strftime("%Y-%m-%d %H:%M"),
+                               "settings": [params.get(p) for p in remote_check.SETTINGS]}
+            book.save()
+            self.show(key, board, book, params, done="The remote and the drone agree." if not findings else None,
+                      trouble="The remote check found %d thing%s to put right. Open Remote check below." % (len(findings), "" if len(findings) == 1 else "s")
+                      if findings else None)
+        self.cards[key].pop("done", None)
+        self.on_board(key, work, "Reading the drone...")
+
+    def by_hand(self, key, x):
+        """The person takes a check on themselves. Kept with the drone, and shown as such."""
+        what = x.get("what")
+
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            if not known or board.id != x.get("board") or what not in ("motors", "remote"):
+                raise ds.Problem("This isn't the drone you were looking at. Check it again.")
+            names = ds.MOTOR_SETTINGS if what == "motors" else remote_check.SETTINGS
+            known[what] = {"ok": True, "byHand": True, "text": "Checked by hand, not by this page.", "when": time.strftime("%Y-%m-%d %H:%M"),
+                           "settings": [params.get(p) for p in names]}
+            book.save()
+            self.show(key, board, book, params)
+        self.on_board(key, work, "Reading the drone...")
 
     def motor_state(self, key, params):
         """Where the motor check has got to, for the page. None if this drone's layout isn't one the check knows."""
@@ -410,7 +478,8 @@ class Fleet:
         return {"bench": list(self.bench.cards.values()), "links": links, "profile": self.bench.profile.name, "note": self.note,
                 "addresses": self.addresses, "range": self.range.view(self.links),
                 "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
-                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "link": by_board.get(i)}
+                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d),
+                            "open": d.get("open", ["It hasn't been through the ready-to-fly list"]), "link": by_board.get(i)}
                            for i, d in sorted(book.drones.items(), key=lambda x: x[1]["number"])]}
 
     def talk(self):
@@ -451,7 +520,7 @@ class Fleet:
     def job(self, x):
         kind, key = x.get("type"), x.get("key")
         self.note = ""
-        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin"):
+        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin", "remoteCheck"):
             if key not in self.bench.cards:
                 self.note = "That drone has been unplugged."
             elif kind == "check":
@@ -467,10 +536,14 @@ class Fleet:
                 self.bench.calibrate(key, x, self.tend)
             elif kind == "motorSpin":
                 self.bench.motor_spin(key, x)
+            elif kind == "remoteCheck":
+                self.bench.remote(key, x, self.tend)
             else:
                 self.bench.restore(key, x, True)
         elif kind == "motorAnswer" and key in self.bench.cards:
             self.bench.motor_answer(key, x)
+        elif kind == "byHand" and key in self.bench.cards:
+            self.bench.by_hand(key, x)
         elif kind == "motorReset" and key in self.bench.cards:
             self.bench.motor.pop(key, None)
             self.bench.inspect(key)
