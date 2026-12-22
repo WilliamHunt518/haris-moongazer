@@ -352,34 +352,58 @@ def restore_all(board, saved, params):
 def remember(book, board, drone, params, **more):
     book.drones[board.id] = dict(drone, firmware=board.firmware, calibration=calibration(params),
                                  seen=datetime.now().isoformat(" ", "seconds"), **more)
+    mark_uncalibrated(book)
+
+
+def mark_uncalibrated(book):
+    """Notes on every drone which sensors need calibrating: a new drone or backup can show that another's was copied."""
+    everyone = calibrations(book)
+    for i, d in book.drones.items():
+        d["calibrate"] = sorted(to_calibrate(i, d.get("calibration", {}), everyone))
     book.save()
 
 
-def others_calibration(board, book):
-    """[(name, calibration)] of every other drone, now and in backups: one that was recalibrated since still shows who had a copy."""
-    out = [(d["name"], d.get("calibration", {})) for i, d in book.drones.items() if i != board.id]
+def needs(drone):
+    """What people call the sensors to calibrate before HARIS may fly this drone. All of them if that was never worked out."""
+    return [SENSORS[x] for x in drone.get("calibrate", sorted(SENSORS))]
+
+
+def calibrations(book):
+    """[(board ID, name, calibration)] of every drone, now and in backups: one that was recalibrated since still shows who had a copy."""
+    out = [(i, d["name"], d.get("calibration", {})) for i, d in book.drones.items()]
     for f in sorted((book.folder / "backups").glob("*.param*")):
         try:
             owner, values = read_backup(f)
         except (Problem, OSError):
             continue
-        if owner and owner != board.id:
-            out.append((book.drones.get(owner, {}).get("name", "another drone"), calibration(values)))
+        if owner:
+            out.append((owner, book.drones.get(owner, {}).get("name", "another drone"), calibration(values)))
+    return out
+
+
+def to_calibrate(board_id, cal, everyone):
+    """{sensor: names of the drones that had the same calibration, or [] if it has none}. Empty if its calibration is its own."""
+    out = {}
+    for what in CALIBRATION:
+        twins = sorted({name for i, name, theirs in everyone if i != board_id and what in cal and same_calibration(cal[what], theirs.get(what, {}))})
+        if twins or what not in cal:
+            out[what] = twins
     return out
 
 
 def left_to_do(board, book, params, mode_switch_changed):
-    todo, cal, others = [], calibration(params), others_calibration(board, book)
-    for what in CALIBRATION:
-        twins = sorted({name for name, theirs in others if what in cal and same_calibration(cal[what], theirs.get(what, {}))})
+    todo = []
+    for what, twins in to_calibrate(board.id, calibration(params), calibrations(book)).items():
         where = "outdoors, away from metal" if what == "compass" else "six still positions"
-        if what not in cal:
+        if not twins:
             todo.append("Calibrate the %s (%s). This drone doesn't have one." % (SENSORS[what], where))
-        elif twins:
+        else:
             todo.append("Calibrate the %s (%s). Its calibration is the same as %s had, so one was copied from the other. "
                         "Don't fly until that's sorted." % (SENSORS[what], where, " and ".join(twins)))
     if "RTL_ALT_M" in params:
         todo.append("Check that %s m clears every tree, roof and cable: it climbs that high to fly itself home." % number(params["RTL_ALT_M"]))
+    if params.get("BATT_FS_LOW_ACT") and not params.get("BATT_LOW_VOLT") and not params.get("BATT_LOW_MAH"):
+        todo.append("Set the voltage that counts as a low battery (BATT_LOW_VOLT). Without it, the drone never acts on one.")
     if mode_switch_changed:
         todo.append("With the props off, move the mode switch and check each position gives the mode you expect.")
     if params.get("FS_GCS_ENABLE") == 0:

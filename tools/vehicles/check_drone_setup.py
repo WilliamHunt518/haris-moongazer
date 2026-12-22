@@ -143,7 +143,7 @@ def going_wrong(sim):
     check("firmware without one of the settings: nothing written", "has no NOT_A_SETTING" in out and alike(sim.params(), factory), out)
     out = sim.setup("--profile", profile("refused", FLTMODE1=300), answers="\n\nyes\n")
     check("a refused value: the others are put back", "put the other settings back" in out and alike(sim.params(), factory), out)
-    out = sim.setup("--profile", profile("high", RTL_ALT_M=11))
+    out = sim.setup("--profile", profile("high", RTL_ALT_M=24))
     check("a return height too close to the fence is refused", "2 m below the geofence" in out, out)
     p = sim.setup(answers="yes\n", wait=False)
     lines = []
