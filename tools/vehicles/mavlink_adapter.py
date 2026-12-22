@@ -161,7 +161,7 @@ class Drone:
         self.seen = {"HEARTBEAT": 0.0, "GLOBAL_POSITION_INT": 0.0}
         self.radio_seen = 0.0
         self.any_seen = 0.0                 # anything at all from the drone
-        self.signal, self.signal_seen = {}, 0.0
+        self.signal, self.signal_seen, self.unlinked = {}, 0.0, None
         self.seq, self.arrivals = None, collections.deque()     # (when, messages missed just before it)
         self.last_beat = self.last_ask = self.last_send = 0.0
         self.legs, self.speed = [], None
@@ -207,7 +207,9 @@ class Drone:
             self.radio_seen = time.time()           # the mLRS module on our end is alive, whether or not a drone is on
             if t == "RADIO_STATUS":                 # once a second, only while it is connected to the drone's receiver
                 self.signal_seen = self.radio_seen
-                self.signal = {"down": radio_dbm(x.rssi), "up": radio_dbm(x.remrssi), "snr": 10 - x.noise}
+                # An mLRS module with no receiver on the other end reports both strengths as 254 (seen on a Matek mR900-30)
+                self.unlinked = x.rssi == 254 and x.remrssi == 254
+                self.signal = {} if self.unlinked else {"down": radio_dbm(x.rssi), "up": radio_dbm(x.remrssi), "snr": 10 - x.noise}
         if t == "BAD_DATA" or x.get_srcComponent() != M.MAV_COMP_ID_AUTOPILOT1:
             return                                  # for example the radio's own heartbeat
         if t == "HEARTBEAT" and self.ap is None and x.autopilot in AUTOPILOTS and self.sysid in (None, x.get_srcSystem()):
@@ -672,7 +674,7 @@ class Adapter:
             why = "switch to %s first" % d.ap.still_name
         print("@" + json.dumps({
             "heard": round(now - d.seen["HEARTBEAT"], 1) if d.ap else None, "board": d.board, "known": d.known, "name": d.name, "calibrate": d.calibrate,
-            "radio": now - d.radio_seen < 10, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
+            "radio": now - d.radio_seen < 10, "radioLinked": None if now - d.signal_seen > 5 else not d.unlinked, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
             "satellites": d.sats, "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
             "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)
 

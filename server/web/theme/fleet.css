@@ -63,3 +63,21 @@ summary { cursor: pointer; color: var(--mg-blue); }
 .fl-turn.haris strong { color: var(--mg-navy); }
 .fl-turn span { display: block; font-size: 13px; color: var(--mg-muted); }
 .fl-done strong { color: #1f5a08; }
+.fl-guide-row { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: flex-start; }
+.fl-guide-row > div { flex: 1 1 260px; }
+.fl-guide-row p { margin: 0 0 6px; }
+.fl-quad { width: 190px; flex: none; }
+.fl-quad .arm { stroke: var(--mg-line-strong); stroke-width: 7; stroke-linecap: round; }
+.fl-quad .body { fill: var(--mg-navy); }
+.fl-quad .front { fill: none; stroke: var(--mg-navy); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.fl-quad text { text-anchor: middle; font: 600 12px var(--mg-font); fill: var(--mg-navy); }
+.fl-quad text.num { fill: #fff; font-size: 14px; }
+.fl-quad circle.ccw, .fl-key.ccw { fill: #b45309; background: #b45309; }
+.fl-quad circle.cw, .fl-key.cw { fill: #1d6fa5; background: #1d6fa5; }
+.fl-quad .spin { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.fl-quad .spin.ccw { stroke: #b45309; }
+.fl-quad .spin.cw { stroke: #1d6fa5; stroke-dasharray: 5 4; }
+.fl-key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+.fl-guide-model { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; }
+.fl-guide-model img { max-width: min(100%, 420px); border-radius: var(--mg-radius-sm); border: 1px solid var(--mg-line); }
+.fl-why { margin: 10px 0 0; }

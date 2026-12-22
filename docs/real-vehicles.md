@@ -176,7 +176,7 @@ python tools/vehicles/fleet.py            # then open http://localhost:44101/fle
 Each card says whose move it is: **Your turn** names the one thing for you to do next, **HARIS is working** means wait, and **HARIS has done** says what it just finished.
 
 - **Plugged in by USB.** Plug in a flight controller (props off, battery unplugged). The page recognises it, saves a backup and shows what differs from the agreed settings. Give a new drone its number and name, tick that the props are off, and press the button. **Load an earlier backup** puts old settings back, for example to return a borrowed drone.
-- **Calibrate** (on a drone that has been set up, props off). *Compass:* outdoors, away from metal, turn the drone every way up while the page shows how much is covered. *Motion sensor:* put it in the six positions the page asks for and press Next in each. The drone does its own calibration; the page only guides you. Nothing is saved unless it worked. Afterwards, unplug the drone and plug it in again. Until both are done, a drone whose calibration is missing or copied is marked **Calibrate before flying**, and HARIS won't take it. (HARIS can't stop you from flying it with the remote.) Set a new drone up first, then calibrate it: the settings don't depend on the calibration.
+- **Calibrate** (on a drone that has been set up, props off). *Compass:* outdoors, away from metal, turn the drone every way up while the page shows how much is covered. *Motion sensor:* put it in the six positions the page asks for and press Next in each. The drone does its own calibration; the page only guides you. Nothing is saved unless it worked. If the first, flat position was more than 2 degrees off level, the page says so: redo it on a level table, unless the flight controller really is mounted at that angle. Before you start, the Calibrate section shows which way is the front and, for a quad X, which way each motor turns. Until both are done, a drone whose calibration is missing or copied is marked **Calibrate before flying**, and HARIS won't take it. (HARIS can't stop you from flying it with the remote.) Set a new drone up first, then calibrate it: the settings don't depend on the calibration.
 - **Your drones.** The ones that have been set up, and what each is doing now.
 - **Radio links.** Add the port or address of each radio (`COM5`, `udpin:0.0.0.0:14550`). The helper runs one `mavlink_adapter.py` per link. When a drone that has been set up is switched on, it joins the running mission by itself, under its own name. A drone that hasn't been set up doesn't join. The mission must allow [real vehicles](#scenario-keys).
 
@@ -185,6 +185,23 @@ Joining is not flying. The pilot takes off, switches to Loiter, and **Hand over 
 One link carries one drone ([a sketch for several drones over mLRS](mlrs-fleet.md)). For several drones, use a radio pair each, or mesh radios that give each drone its own address on the computer; see ArduPilot's [Multi-Vehicle Flying](https://ardupilot.org/copter/docs/common-multi-vehicle-flying.html).
 
 The page can change a drone's settings, so it only works in a browser on the computer that runs HARIS, and never in the online demo.
+
+**Restarts.** After writing settings or a calibration, the page restarts the flight controller itself (only when it is disarmed), waits for it to come back, on another port if Windows moves it, and reads it again. It asks you to unplug and replug only if the drone refuses the restart.
+
+**When a radio link has no drone,** the link's card lists what to check. With an mLRS module it can tell "the module is on but connected to no receiver" (is the battery in? is the remote holding the receiver?) from "connected, but no drone data".
+
+**Starting it on Windows.** Double-click `tools\vehicles\start-drones.bat`: HARIS and the helper each get a window of their own and keep running until you close it.
+
+**Session files.** While the helper runs, each drone on a radio link gets one line a second in `local-data/drones/sessions/<start time>/<drone>.csv`: time, position, height, mode, armed, who is in control, battery, satellites and radio strength. They are written as they happen, so a closed window loses nothing. They hold where you flew, so they stay out of the repository like the rest of `local-data`.
+
+### A guide for your type of drone
+
+`server/web/guides/guides.json` lists photo guides. Add an entry and put its photo beside it, and a "Type of drone" list appears in the Calibrate section; the choice is remembered per drone.
+
+```json
+{"guides": [{"id": "my-quad", "name": "My 5-inch quad", "photo": "my-quad.jpg", "alt": "The drone from above, front at the top",
+             "notes": ["The battery lead plugs in at the back.", "USB is on the left side."]}]}
+```
 
 Backups from elsewhere (Mission Planner or QGroundControl `.param` files) can be loaded too: copy them into `local-data/drones/backups`. For SITL, use `--bench tcp:127.0.0.1:5760` in place of a USB cable.
 

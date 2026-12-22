@@ -86,6 +86,56 @@
         accelerometer: ["Motion sensor", "Indoors is fine. The page asks for six positions, one after another, and you press Next in each."]
     };
 
+    var guides = [];
+    fetch("guides/guides.json").then(function (r) { return r.json(); }).then(function (j) { guides = j.guides || []; drawn = {}; }).catch(function () {});
+
+    function svg(tag, attrs) {
+        var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+        [].slice.call(arguments, 2).forEach(function (c) { e.append(c); });
+        return e;
+    }
+
+    /** A quad X from above, as ArduCopter numbers and turns its motors (AP_MotorsMatrix, MOTOR_FRAME_TYPE_X). */
+    function quadX() {
+        var g = svg("svg", {viewBox: "0 0 220 220", class: "fl-quad", role: "img", "aria-label":
+            "The drone from above, front at the top. Front right is motor 1 and front left is motor 3. Rear left is motor 2 and rear right is motor 4. Motors 1 and 2 turn anticlockwise, 3 and 4 clockwise."});
+        g.append(svg("path", {d: "M50 60 L170 170 M170 60 L50 170", class: "arm"}), svg("rect", {x: 92, y: 92, width: 36, height: 46, rx: 5, class: "body"}),
+            svg("path", {d: "M110 86 V22 M98 36 L110 20 L122 36", class: "front"}), svg("text", {x: 110, y: 14, class: "label"}, "FRONT"));
+        [[170, 60, "1", 0], [50, 170, "2", 0], [50, 60, "3", 1], [170, 170, "4", 1]].forEach(function (m) {
+            // An arc with an arrowhead: clockwise as seen from above when m[3] is set
+            var r = 24, a = m[3] ? "M" + (m[0] - r) + " " + m[1] + " A" + r + " " + r + " 0 1 1 " + m[0] + " " + (m[1] + r)
+                : "M" + (m[0] + r) + " " + m[1] + " A" + r + " " + r + " 0 1 0 " + m[0] + " " + (m[1] + r);
+            var tip = m[3] ? [m[0] + 9, m[1] + r - 6, m[0], m[1] + r, m[0] + 9, m[1] + r + 6] : [m[0] - 9, m[1] + r - 6, m[0], m[1] + r, m[0] - 9, m[1] + r + 6];
+            g.append(svg("circle", {cx: m[0], cy: m[1], r: 13, class: m[3] ? "cw" : "ccw"}), svg("path", {d: a, class: "spin " + (m[3] ? "cw" : "ccw")}),
+                svg("path", {d: "M" + tip[0] + " " + tip[1] + " L" + tip[2] + " " + tip[3] + " L" + tip[4] + " " + tip[5], class: "spin " + (m[3] ? "cw" : "ccw")}),
+                svg("text", {x: m[0], y: m[1] + 5, class: "num"}, m[2]));
+        });
+        return g;
+    }
+
+    /** Which way is the front, and how the props turn: worth knowing before turning the drone about. */
+    function orientation(c, ask) {
+        var f = c.frame || {}, guide = guides.filter(function (x) { return x.id === c.guide; })[0];
+        var pick = guides.length ? el("select", {}, el("option", {value: ""}, "No photo guide"),
+            guides.map(function (x) { return el("option", {value: x.id, selected: x.id === c.guide}, x.name); })) : null;
+        if (pick) pick.addEventListener("change", function () { act(ask("guide", {guide: pick.value})); });
+        return el("div", {class: "fl-guide"},
+            el("h4", {}, "Which way is the front?"),
+            el("div", {class: "fl-guide-row"}, f.quadX ? quadX() : null, el("div", {},
+                el("p", {}, f.turned ? "This flight controller is set as mounted turned round (AHRS_ORIENTATION), so the arrow printed on it is not the front. Check which way is the front before you go on."
+                    : "The front is where the arrow printed on the flight controller points."),
+                f.quadX ? el("ul", {},
+                    el("li", {}, el("span", {class: "fl-key ccw"}), "Motors 1 (front right) and 2 (rear left) turn anticlockwise, seen from above."),
+                    el("li", {}, el("span", {class: "fl-key cw"}), "Motors 3 (front left) and 4 (rear right) turn clockwise."),
+                    el("li", {}, "Each prop must push air down when its motor turns that way. Check them against this before a flight."))
+                    : el("p", {}, "This drone's frame isn't a plain quad X, so I haven't drawn its motors. ArduPilot's motor order pages show it."),
+                pick ? el("label", {class: "fl-small"}, "Type of drone ", pick) : null)),
+            guide ? el("div", {class: "fl-guide-model"},
+                guide.photo ? el("img", {src: "guides/" + guide.photo, alt: guide.alt || "Photo of " + guide.name}) : null,
+                el("ul", {}, (guide.notes || []).map(function (t) { return el("li", {}, t); }))) : null);
+    }
+
     /** Whose move it is: the person's, or HARIS's while the person waits. */
     function turn(yours, text) {
         return el("p", {class: "fl-turn " + (yours ? "you" : "haris"), role: "status"},
@@ -168,6 +218,7 @@
         }
         if (c.stage === "right" || c.stage === "differs") {
             parts.push(el("details", {open: !!c.trouble}, el("summary", {}, "Calibrate"),
+                orientation(c, ask),
                 Object.keys(SENSORS).map(function (what) {
                     return [el("h4", {}, SENSORS[what][0]), el("p", {class: "fl-small"}, SENSORS[what][1]),
                         approval("Calibrate the " + SENSORS[what][0].toLowerCase(), function () { return ask("calibrate", {what: what}); })];
@@ -216,6 +267,19 @@
             k && k.control === "haris" ? el("p", {class: "fl-small"}, "Move the mode switch on the remote to take it back.") : null);
     }
 
+    /** Why no drone is on this link, as plainly as the evidence allows. A list of things to check, most likely first. */
+    function whyNoDrone(k) {
+        if (!k.running) return ["HARIS can't open this port. Is the radio plugged in, and is another program (Mission Planner, QGroundControl) using it?"];
+        if (k.heard != null) return ["The drone was here and has gone quiet. It may be switched off or out of range, or the remote has been switched on and taken over its receiver."];
+        if (k.radio && k.radioLinked) return ["The radio is connected to a receiver, but no drone data is coming through it.",
+            "Check that the receiver is wired to a serial port on the flight controller that is set to MAVLink."];
+        if (k.radio) return ["The radio is on, but it isn't connected to a drone's receiver.",
+            "Is the drone's battery in? The receiver doesn't run from the USB cable.",
+            "Is the remote switched on? A receiver listens to the remote or to this radio, never both. Switch the remote off, or fly with this radio's data coming through the remote.",
+            "Is the receiver bound to this radio (same bind phrase)?"];
+        return [/^(udp|tcp)/.test(k.address) ? "Nothing has arrived at this address yet." : "Nothing is arriving on this port. Is it the right one, and is the radio switched on?"];
+    }
+
     function linkState(k) {
         if (!k.running) return ["Can't open it", "bad"];
         if (k.heard == null || k.heard > 10) return [k.radio ? "Radio on, no drone yet" : k.heard == null ? "Listening" : "Silent", ""];
@@ -229,6 +293,7 @@
             el("div", {class: "fl-head"}, el("h3", {}, k.address), el("span", {class: "fl-pill " + s[1]}, s[0]),
                 el("button", {type: "button", onclick: function () { act({type: "removeLink", address: k.address}, this); }}, "Remove")),
             s[0] === "Not set up" ? el("p", {class: "fl-small"}, "This drone hasn't been set up on this computer, so it can't join. Plug it in by USB first.") : null,
+            s[1] === "ok" || s[0] === "Not set up" ? null : el("ul", {class: "fl-why"}, whyNoDrone(k).map(function (t) { return el("li", {}, t); })),
             !k.running && k.log.length ? el("p", {class: "fl-small"}, k.log[k.log.length - 1]) : null);
     }
 
@@ -236,7 +301,7 @@
 
     function show(r) {
         var s = r.state || {}, on = r.running;
-        if (!on) banner("The drone helper isn't running. Start it on this computer, in the HARIS folder:", "python tools/vehicles/fleet.py");
+        if (!on) banner("The drone helper isn't running. Start it on this computer, in the HARIS folder (on Windows, double-click tools\\vehicles\\start-drones.bat):", "python tools/vehicles/fleet.py");
         else banner(s.note);
         var bench = (s.bench || []).map(function (c) {
             return Object.assign({}, c, {percents: undefined, compasses: c.percents && Object.keys(c.percents)});
@@ -256,7 +321,7 @@
             return drones.length ? drones.map(droneCard) : empty(on ? "None yet. The first one you set up appears here." : "Shown when the helper is running.");
         });
         var links = (s.links || []).map(function (k) {
-            return {address: k.address, running: k.running, radio: k.radio, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
+            return {address: k.address, running: k.running, radio: k.radio, radioLinked: k.radioLinked, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
                 log: k.running ? [] : k.log};
         });
         redraw("fl-links", [on, links], function () {
