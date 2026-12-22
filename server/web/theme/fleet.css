@@ -55,3 +55,11 @@ summary { cursor: pointer; color: var(--mg-blue); }
 .fl-bar { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .fl-bar progress { flex: 1; min-width: 0; height: 14px; accent-color: var(--mg-blue); }
 .fl-bar span { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+.fl-turn { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--mg-radius-sm); border-left: 5px solid var(--mg-line-strong); background: var(--mg-surface-2); }
+.fl-turn strong, .fl-done strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.fl-turn.you { border-color: var(--mg-orange-300); background: var(--mg-orange-50); }
+.fl-turn.you strong { color: #7a4500; }
+.fl-turn.haris { border-color: var(--mg-blue); background: var(--mg-blue-50); }
+.fl-turn.haris strong { color: var(--mg-navy); }
+.fl-turn span { display: block; font-size: 13px; color: var(--mg-muted); }
+.fl-done strong { color: #1f5a08; }

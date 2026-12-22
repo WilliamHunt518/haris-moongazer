@@ -142,7 +142,7 @@ class Bench:
             if board:
                 board.close()
 
-    def show(self, key, board, book, params, done=None, saved=None, trouble=None):
+    def show(self, key, board, book, params, done=None, saved=None, trouble=None, replug=False):
         """Puts the state of the drone on its card."""
         known = book.drones.get(board.id)
         settings = {p: s["value"] for p, s in self.profile.settings.items()}
@@ -151,11 +151,23 @@ class Bench:
         wanted = ds.changes(params, settings, self.profile, board.firmware)
         clash = book.owner(board.sysid, other_than=board.id)
         self.cards[key]["done"] = done or self.cards[key].get("done")
+        due = [ds.SENSORS[x] for x in ds.to_calibrate(board.id, ds.calibration(params), ds.calibrations(book))]
+        # The one thing the person does next. Everything else on the card is HARIS's doing, or for later
+        if not known:
+            step = "Check the number and name below, tick the box and press Set up this drone."
+        elif wanted:
+            step = "Look at the %s below, tick the box and press Write." % ("setting" if len(wanted) == 1 else "%d settings" % len(wanted))
+        elif replug:
+            step = "Unplug the drone and plug it in again."
+        elif due:
+            step = "Calibrate the %s: open Calibrate below.%s" % (due[0], " Then the %s." % due[1] if len(due) > 1 else "")
+        else:
+            step = None
         self.card(key, stage="new" if not known else "differs" if wanted else "right", board=board.id, firmware=board.firmware,
                   name=known["name"] if known else None, number=known["number"] if known else book.free_number(board.sysid),
                   clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
                   changes=self.rows(wanted, params), approve=digest(wanted),
-                  calibrate=[ds.SENSORS[x] for x in ds.to_calibrate(board.id, ds.calibration(params), ds.calibrations(book))],
+                  calibrate=due, step=step,
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
                   backups=self.backups(board.id), saved=saved, trouble=trouble)
 
@@ -195,7 +207,7 @@ class Bench:
             ds.remember(book, board, drone, params, undo={p: params[p] for p in wanted})
             after = ds.write_all(board, wanted, params, self.profile) if wanted else params
             ds.remember(book, board, drone, after, undo={p: params[p] for p in wanted})
-            self.show(key, board, book, after, done="%d settings were written and read back. Unplug it and plug it in again: some start only then."
+            self.show(key, board, book, after, replug=bool(wanted), done="%d settings were written and read back. Some start only when the drone restarts."
                       % len(wanted) if wanted else "It is on the list. No settings needed changing.")
         self.on_board(key, work, "Writing the settings and reading them back. Don't unplug it...")
 
@@ -222,8 +234,8 @@ class Bench:
             finally:
                 self.calibrating = None
             ds.remember(book, board, known, after)
-            self.show(key, board, book, after, done=" ".join(["The %s is calibrated and saved on the drone." % ds.SENSORS[what], *remarks,
-                                                              "Unplug it and plug it in again before you do anything else with it."]))
+            self.show(key, board, book, after, replug=True,
+                      done=" ".join(["The %s is calibrated and saved on the drone. It takes effect when the drone restarts." % ds.SENSORS[what], *remarks]))
         self.cards[key].pop("done", None)
         self.on_board(key, work, "Reading the drone...")
 

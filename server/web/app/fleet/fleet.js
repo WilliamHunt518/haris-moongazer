@@ -86,11 +86,17 @@
         accelerometer: ["Motion sensor", "Indoors is fine. The page asks for six positions, one after another, and you press Next in each."]
     };
 
+    /** Whose move it is: the person's, or HARIS's while the person waits. */
+    function turn(yours, text) {
+        return el("p", {class: "fl-turn " + (yours ? "you" : "haris"), role: "status"},
+            el("strong", {}, yours ? "Your turn" : "HARIS is working"), text, yours ? null : el("span", {}, "Nothing for you to do yet."));
+    }
+
     /** Under way. The bars are filled in by show(), so that the Stop button isn't redrawn while someone presses it. */
     function calibrating(c, ask) {
         return [
             c.place ? el("p", {class: "fl-place", role: "status"}, el("span", {}, c.position + " of " + c.of), c.place) : null,
-            el("p", {role: c.place ? null : "status"}, c.message),
+            turn(c.yours, c.message),
             (c.compasses || []).map(function (i) {
                 return el("label", {class: "fl-bar"}, "Compass " + (Number(i) + 1), el("progress", {max: 100, value: 0, "data-bar": c.key + "/" + i}), el("span", {}));
             }),
@@ -121,9 +127,13 @@
             el("span", {class: "fl-pill " + stage[1]}, stage[0])));
         if (c.board) parts.push(el("p", {class: "fl-small"}, c.firmware + " · board " + c.board + " · " + c.port));
         if (c.stage === "calibrate") return el("article", {class: "fl-card"}, parts, calibrating(c, ask));
-        if (c.message) parts.push(el("p", {role: "status"}, c.message));
         if (c.trouble) parts.push(el("p", {class: "fl-trouble", role: "status"}, c.trouble));
-        if (c.done && c.stage !== "busy") parts.push(el("p", {class: "fl-done"}, c.done));
+        if (c.done && c.stage !== "busy") parts.push(el("p", {class: "fl-done"}, el("strong", {}, "HARIS has done"), c.done));
+        if (c.stage === "busy") parts.push(turn(false, c.message));
+        else if (c.stage === "problem") parts.push(turn(true, c.message + " Then unplug the drone and plug it in again, or press Check again."));
+        else if (c.stage === "restore") parts.push(turn(true, n ? "Look at what would change, then put it back or cancel." : "Press Cancel to go back."));
+        else if (c.step) parts.push(turn(true, c.step));
+        else parts.push(el("p", {class: "fl-turn none", role: "status"}, el("strong", {}, "Nothing waiting"), "This drone is set up and calibrated. Unplug it when you like."));
 
         if (c.stage === "restore") {
             parts.push(el("h4", {}, n ? n + " settings to put back from “" + c.file + "”" : "The drone already matches “" + c.file + "”"));
@@ -151,7 +161,7 @@
                 return ask("setup", number ? {number: Number(number.value), name: name.value} : {});
             }));
         }
-        parts.push(list("Left for you to do", c.todo));
+        parts.push(list("For you to do before it flies", c.todo));
         parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));
         if (c.stage !== "busy") {
             parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("check"), this); }}, "Check again")));
@@ -196,7 +206,7 @@
             el("p", {class: "fl-small"}, (d.firmware || "") + " · last on USB " + String(d.seen || "").slice(0, 16)),
             k ? el("dl", {class: "fl-facts"}, facts) : null,
             k && k.number !== d.number ? el("p", {}, "It calls itself number " + k.number + ". Plug it in by USB to put that right.") : null,
-            due ? el("p", {}, "Its " + d.calibrate.join(" and ") + (d.calibrate.length > 1 ? " need" : " needs") + " calibrating. Plug it in by USB to do it. HARIS won't fly it until then.") : null,
+            due ? el("p", {class: "fl-turn you"}, el("strong", {}, "Your turn"), "Its " + d.calibrate.join(" and ") + (d.calibrate.length > 1 ? " need" : " needs") + " calibrating. Plug it in by USB to do it. HARIS won't fly it until then.") : null,
             k && k.problem ? el("p", {}, k.problem) : null,
             k && k.id ? el("div", {class: "fl-actions"},
                 k.control === "haris" ? el("button", {type: "button", onclick: ask("hold")}, "Hold still")
