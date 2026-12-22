@@ -256,6 +256,74 @@ def own_settings(sim):
     check("unticking it does not offer the old values back", sim.card["stage"] == "right" and not sim.card["changes"] and sim.params()["FRAME_TYPE"] == 18, sim.card)
 
 
+# A drone wired as Drone 1 was found: Betaflight's motor order, every motor turning the other way. Output: [corner, clockwise?]
+REVERSED = {1: ["rear right", False], 2: ["front right", True], 3: ["rear left", True], 4: ["front left", False]}
+
+
+def motor_check(sim, real, see=None):
+    """Does the four steps as the page does. real is how the drone is really built; see(k) can answer differently."""
+    outputs = []
+    for k in range(4):
+        raw = {}
+        sim.hands.also = lambda t, x: [raw.__setitem__(o, max(raw.get(o, 0), getattr(x, "servo%d_raw" % o))) for o in (1, 2, 3, 4)] if t == "SERVO_OUTPUT_RAW" else None
+        sim.hands.command(ds.M.MAV_CMD_SET_MESSAGE_INTERVAL, ds.M.MAVLINK_MSG_ID_SERVO_OUTPUT_RAW, 50000)
+        t = threading.Thread(target=sim.bench.motor_spin, args=(sim.key, sim.pressed()))
+        t.start()
+        while t.is_alive():
+            sim.hands.listen(0.1)
+        sim.hands.also = lambda t, x: None
+        turned = [o for o in raw if raw[o] > min(raw.values()) + 20]
+        outputs.append(turned)
+        corner, cw = see(k) if see else real[turned[0]] if len(turned) == 1 else (None, None)
+        sim.bench.motor_answer(sim.key, dict(sim.pressed(), corner=corner, cw=cw))
+    return outputs
+
+
+def motors(sim):
+    """The motor check, on a drone that has the reversed layout written (own_settings), then on one that still needs it."""
+    v = ds.motor_verdict
+    quad_x = {"FRAME_CLASS": 1, "FRAME_TYPE": 1, "SERVO1_FUNCTION": 33, "SERVO2_FUNCTION": 34, "SERVO3_FUNCTION": 35, "SERVO4_FUNCTION": 36}
+    right = [{"corner": c, "cw": cw} for c, cw in (("front right", False), ("rear right", True), ("rear left", False), ("front left", True))]
+    check("verdict: a standard quad X passes", v(quad_x, right)[0])
+    one = [dict(a, cw=not a["cw"]) if k == 2 else a for k, a in enumerate(right)]
+    check("verdict: one motor the wrong way is named, and no settings are offered", not v(quad_x, one)[0] and "rear left motor turns the wrong way" in v(quad_x, one)[1] and not v(quad_x, one)[2], v(quad_x, one))
+    check("verdict: a motor that never turned", "Motor C never turned" in v(quad_x, [right[0], right[1], None, right[3]])[1])
+    check("verdict: the same corner twice is not guessed at", "same corner" in v(quad_x, [right[0], right[0], right[2], right[3]])[1])
+
+    sim.bench.inspect(sim.key)
+    check("motors: a drone that hasn't been checked is told to", "Motor check" in str(sim.card["step"]) and sim.card["motorCheck"]["letter"] == "A", sim.card)
+    t = threading.Thread(target=sim.bench.motor_spin, args=(sim.key, sim.pressed()))
+    began = time.time()
+    t.start()
+    while t.is_alive():
+        if sim.card.get("spinning"):
+            sim.bench.stop_motor.set()
+        time.sleep(0.05)
+    check("motors: Stop ends a spin early, and that step is asked for again", not sim.card["motorCheck"]["spun"] and sim.card["motorCheck"]["step"] == 1, sim.card)
+    sim.bench.motor.pop(sim.key, None)
+    outputs = motor_check(sim, REVERSED)
+    check("motors: each press turns one motor only, in the drone's test order", outputs == [[2], [1], [3], [4]], outputs)
+    check("motors: a drone built as its settings say passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and not sim.card["step"], sim.card)
+    check("motors: the drone is left disarmed", not sim.hands.armed)
+
+    sim.set(FRAME_TYPE=1, SERVO1_FUNCTION=36, SERVO2_FUNCTION=33, SERVO3_FUNCTION=34, SERVO4_FUNCTION=35)       # as Drone 1 was found
+    sim.hands.listen(2.5)                   # the drone takes a new layout within a second when disarmed
+    sim.bench.inspect(sim.key)
+    check("motors: after the motor settings change, the check is out of date", not sim.card["motors"]["current"] and "Motor check" in str(sim.card["step"]), sim.card)
+    sim.bench.motor_spin(sim.key, sim.pressed())
+    sim.bench.motor_answer(sim.key, dict(sim.pressed(), none=True))
+    check("motors: after 'nothing turned', the next press is a little stronger", sim.card["motorCheck"]["power"] == 9 and sim.card["motorCheck"]["step"] == 1, sim.card)
+    sim.bench.motor.pop(sim.key, None)
+    outputs = motor_check(sim, REVERSED)
+    offered = {c["param"] for c in sim.card["changes"]}
+    check("motors: a reversed drone fails, and the settings that fix it are shown, not written", not sim.card["motors"]["ok"] and sim.card["stage"] == "differs"
+          and offered == {"FRAME_TYPE", "SERVO1_FUNCTION", "SERVO2_FUNCTION", "SERVO3_FUNCTION", "SERVO4_FUNCTION"} and sim.params()["FRAME_TYPE"] == 1, (outputs, sim.card))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    motor_check(sim, REVERSED)
+    check("motors: once they are written, the same drone passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and sim.card["stage"] == "right", sim.card)
+
+
 sims = []
 try:
     copied()
@@ -266,6 +334,7 @@ try:
                   pool.submit(failed_then_restarted, sims[3])]:
             j.result()
     own_settings(sims[2])
+    motors(sims[2])
 finally:
     for s in sims:
         s.p.kill()

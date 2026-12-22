@@ -149,6 +149,34 @@
                 })) : null);
     }
 
+    /** One motor at a time, props off: the person presses, watches, and says which motor turned and which way. */
+    function motorCheck(c, ask) {
+        var m = c.motorCheck, last = c.motors || {}, under = m.step > 1 || m.spun || m.more, body = [];
+        if (last.when) {
+            body.push(el("p", {class: last.ok && last.current ? "fl-done" : "fl-trouble"}, el("strong", {}, last.ok && last.current ? "Passed " : last.ok ? "Out of date " : "Not passed "),
+                last.when + ". " + (last.ok && !last.current ? "The motor settings have changed since, so do it again." : last.text)));
+        }
+        body.push(el("p", {class: "fl-small"}, "Take the props off and put the battery in: the motors don't run from the USB cable. Each press turns one motor gently for 2 seconds, and it stops by itself. Motors are tested in the order A to D. Keep hands and cables clear."));
+        if (!m.spun) {
+            body.push(el("h4", {}, "Motor " + m.letter + " (" + m.step + " of 4)"));
+            if (m.more) body.push(el("p", {}, "Nothing turned, so this press uses a little more power (" + m.power + "%)."));
+            body.push(approval("Turn motor " + m.letter, function () { return ask("motorSpin"); }));
+        } else {
+            var where = el("select", {}, el("option", {value: ""}, "Choose"), m.corners.map(function (x) { return el("option", {value: x}, "The " + x + " one"); }));
+            var way = el("select", {}, el("option", {value: ""}, "Choose"), el("option", {value: "cw"}, "Clockwise"), el("option", {value: "ccw"}, "Anticlockwise"));
+            var saw = el("button", {type: "button", class: "main", disabled: true, onclick: function () { act(ask("motorAnswer", {corner: where.value, cw: way.value === "cw"}), this); }}, "That's what I saw");
+            var ready = function () { saw.disabled = !(where.value && way.value); };
+            where.addEventListener("change", ready);
+            way.addEventListener("change", ready);
+            body.push(el("h4", {}, "Motor " + m.letter + " (" + m.step + " of 4): what did you see?"),
+                el("div", {class: "fl-fields"}, el("label", {}, "Which motor turned? (front is where the arrow points)", where), el("label", {}, "Which way, seen from above?", way)),
+                el("div", {class: "fl-actions"}, saw, el("button", {type: "button", onclick: function () { act(ask("motorAnswer", {none: true}), this); }}, "Nothing turned")),
+                el("p", {class: "fl-small"}, "Not sure? Turn it again:"), approval("Turn motor " + m.letter + " again", function () { return ask("motorSpin"); }));
+        }
+        if (under) body.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("motorReset"), this); }}, "Start the check again")));
+        return el("details", {open: under || (!!c.trouble && /motor/i.test(c.trouble))}, el("summary", {}, "Motor check"), body);
+    }
+
     /** Whose move it is: the person's, or HARIS's while the person waits. */
     function turn(yours, text) {
         return el("p", {class: "fl-turn " + (yours ? "you" : "haris"), role: "status"},
@@ -192,7 +220,10 @@
         if (c.stage === "calibrate") return el("article", {class: "fl-card"}, parts, calibrating(c, ask));
         if (c.trouble) parts.push(el("p", {class: "fl-trouble", role: "status"}, c.trouble));
         if (c.done && c.stage !== "busy") parts.push(el("p", {class: "fl-done"}, el("strong", {}, "HARIS has done"), c.done));
-        if (c.stage === "busy") parts.push(turn(false, c.message));
+        if (c.stage === "busy") {
+            parts.push(turn(false, c.message));
+            if (c.spinning) parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", class: "main", onclick: function () { act({type: "motorStop", key: c.key}, this); }}, "Stop")));
+        }
         else if (c.stage === "problem") parts.push(turn(true, c.message + " Then unplug the drone and plug it in again, or press Check again."));
         else if (c.stage === "restore") parts.push(turn(true, n ? "Look at what would change, then put it back or cancel." : "Press Cancel to go back."));
         else if (c.step) parts.push(turn(true, c.step));
@@ -238,8 +269,9 @@
         if (c.stage !== "busy") {
             parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("check"), this); }}, "Check again")));
         }
+        if (c.motorCheck && (c.stage === "right" || c.stage === "differs")) parts.push(motorCheck(c, ask));
         if (c.stage === "right" || c.stage === "differs") {
-            parts.push(el("details", {open: !!c.trouble}, el("summary", {}, "Calibrate"),
+            parts.push(el("details", {open: !!c.trouble && !(c.motorCheck && c.motorCheck.step > 1)}, el("summary", {}, "Calibrate"),
                 orientation(c, ask),
                 Object.keys(SENSORS).map(function (what) {
                     return [el("h4", {}, SENSORS[what][0]), el("p", {class: "fl-small"}, SENSORS[what][1]),

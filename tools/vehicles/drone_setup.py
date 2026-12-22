@@ -279,6 +279,32 @@ class Board:
             self.also = before
         return answers[:1] == [M.MAV_RESULT_ACCEPTED]
 
+    def spin(self, seq, percent, seconds=2.0, stop=lambda: False):
+        """ArduPilot's motor test: one motor (seq 1 to 4, in its test order), at this percent, for this long. It then stops by itself.
+        Only ever with the props off, and never on an armed drone. A Problem if the drone refuses."""
+        if self.armed:
+            raise Problem("The drone is ARMED. I don't test motors on an armed drone.")
+        answers, before, self.texts = [], self.also, []
+        self.also = lambda t, x: answers.append(x.result) if t == "COMMAND_ACK" and x.command == M.MAV_CMD_DO_MOTOR_TEST else None
+        try:
+            self.command(M.MAV_CMD_DO_MOTOR_TEST, seq, M.MOTOR_TEST_THROTTLE_PERCENT, percent, seconds, 1, M.MOTOR_TEST_ORDER_DEFAULT)
+            self.listen(2, lambda: answers)
+            if answers[:1] != [M.MAV_RESULT_ACCEPTED]:
+                why = [t for t in self.texts if "Motor Test" in t]
+                raise Problem("The drone refused the motor test%s. Nothing turned." % (" (%s)" % why[-1] if why else ""))
+            end, stopped = time.time() + seconds, False
+            while time.time() < end and not stopped:
+                self.listen(0.1)
+                if stop():
+                    # Zero power and no time left: the test ends at the drone's next step
+                    self.command(M.MAV_CMD_DO_MOTOR_TEST, seq, M.MOTOR_TEST_THROTTLE_PERCENT, 0, 0, 1, M.MOTOR_TEST_ORDER_DEFAULT)
+                    stopped = True
+            if not self.listen(4, lambda: not self.armed):
+                raise Problem("The motor test didn't end when it should have. Unplug the battery.")
+            return not stopped
+        finally:
+            self.also = before
+
     def own_checks(self):
         """What the drone's own pre-arm checks complain about now. This runs the checks; it doesn't arm."""
         self.texts = []
@@ -292,6 +318,59 @@ class Board:
 QUADS = {1: [["front right", False], ["rear left", False], ["front left", True], ["rear right", True]],
          12: [["rear right", True], ["front right", False], ["rear left", False], ["front left", True]],
          18: [["rear right", False], ["front right", True], ["rear left", True], ["front left", False]]}
+
+
+# The corners in ArduPilot's motor test order for these frames, A to D: clockwise from the front right
+TEST_ORDER = ["front right", "rear right", "rear left", "front left"]
+MOTOR_SETTINGS = ["FRAME_CLASS", "FRAME_TYPE", "SERVO1_FUNCTION", "SERVO2_FUNCTION", "SERVO3_FUNCTION", "SERVO4_FUNCTION"]
+
+
+def turning(cw):
+    return "clockwise" if cw else "anticlockwise"
+
+
+def motor_layout(params):
+    """What the drone's settings say: {corner: (output that drives it, clockwise?)}. None if it isn't a quad that I know."""
+    quad = QUADS.get(params.get("FRAME_TYPE")) if params.get("FRAME_CLASS") == 1 else None
+    outputs = {int(params.get("SERVO%d_FUNCTION" % o, 0)) - 32: o for o in (1, 2, 3, 4)}         # motor number: output
+    if not quad or sorted(outputs) != [1, 2, 3, 4]:
+        return None
+    return {corner: (outputs[m + 1], cw) for m, (corner, cw) in enumerate(quad)}
+
+
+def motor_verdict(params, answers):
+    """After the four test steps. answers[k] is what the person saw when step k ran: {"corner": ..., "cw": ...}, or None for nothing.
+    Returns (all as the settings expect, what to tell the person, the extra set of settings that would fit or None)."""
+    layout = motor_layout(params)
+    still = [LETTERS[k] for k, a in enumerate(answers) if not a]
+    if still:
+        return False, "Motor%s %s never turned. Is the battery in, and is that motor's plug in? Then do the check again." % (
+            "" if len(still) == 1 else "s", " and ".join(still)), None
+    if len({a["corner"] for a in answers}) < 4:
+        return False, "Two of your answers name the same corner, so I can't tell what is where. Do the check again.", None
+    wrong_place = [k for k, a in enumerate(answers) if a["corner"] != TEST_ORDER[k]]
+    wrong_way = [a["corner"] for k, a in enumerate(answers) if bool(a["cw"]) != layout[TEST_ORDER[k]][1]]
+    if not wrong_place and not wrong_way:
+        return True, "All four motors are where the drone expects them and turn the way it expects.", None
+    # What is really there: which output drives which corner, and which way that motor turns
+    real = {layout[TEST_ORDER[k]][0]: [a["corner"], bool(a["cw"])] for k, a in enumerate(answers)}
+    fits = [f for f, quad in QUADS.items() if all(quad[o - 1] == real[o] for o in (1, 2, 3, 4))]
+    if fits == [18]:
+        return False, ("The motors turn the other way round to what the drone expects, in Betaflight's order. Settings alone fix that: "
+                       "I've ticked that set under \"Settings for this drone only\". Look at the changes, write them, then do this "
+                       "check again."), "motors-reversed-betaflight"
+    if fits:
+        return False, ("The motors match ArduPilot's motor layout %d (FRAME_TYPE), with outputs 1 to 4 driving motors 1 to 4, not the "
+                       "one this drone is set to. Don't fly it. That layout isn't one of this page's sets yet." % fits[0]), None
+    if not wrong_place:
+        return False, ("The motors are at the right corners, but the %s motor%s the wrong way. Reverse %s in the speed controller's "
+                       "settings, or swap two of that motor's three wires. Don't fly it until this check passes."
+                       % (" and ".join(wrong_way), " turns" if len(wrong_way) == 1 else "s turn", "it" if len(wrong_way) == 1 else "them")), None
+    return False, ("The motors aren't where the drone expects them, and no layout I know fits what you saw. Do the check again; if it "
+                   "comes out the same, the outputs need remapping. Don't fly it."), None
+
+
+LETTERS = "ABCD"
 
 
 def frame(params):

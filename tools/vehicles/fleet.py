@@ -39,7 +39,9 @@ HERE = Path(__file__).resolve().parent
 LINK_ADDRESS = re.compile(r"(COM\d{1,3}|/dev/[\w./-]{1,60}|(tcp|udp|udpin|udpout):[\w.-]{1,60}:\d{1,5})$")
 
 
-RESTART = 8             # seconds a flight controller is given to restart before we look for it again
+RESTART = 8                     # seconds a flight controller is given to restart before we look for it again
+MOTOR_POWER = [6, 9, 12]        # percent of the motor range; the next one only after the person says nothing turned
+MOTOR_SECONDS = 2.0
 RETRIES = 3             # for a USB port that isn't ready yet
 
 
@@ -135,6 +137,7 @@ class Bench:
         self.tries = {}                                             # how often each one's port was tried again by itself
         self.restarting = {}                                        # key: (when we restarted it, what to say once it is back)
         self.calibrating, self.signals = None, queue.Queue()        # what the page presses during a calibration
+        self.motor, self.stop_motor = {}, threading.Event()         # key: a motor check under way; set to end a spin early
 
     def look(self):
         boards, _ = ds.flight_controllers()
@@ -201,6 +204,8 @@ class Bench:
             step = "Unplug the drone and plug it in again."
         elif due:
             step = "Calibrate the %s: open Calibrate below.%s" % (due[0], " Then the %s." % due[1] if len(due) > 1 else "")
+        elif not self.motors_ok(known, params):
+            step = "Check the motors, with the props off: open Motor check below."
         else:
             step = None
         self.card(key, stage="new" if not known else "differs" if wanted else "right", board=board.id, firmware=board.firmware,
@@ -208,6 +213,8 @@ class Bench:
                   clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
                   changes=self.rows(wanted, params), approve=digest(wanted),
                   calibrate=due, step=step, frame=ds.frame(params), guide=known.get("guide") if known else None,
+                  motors=dict(known.get("motors") or {}, current=self.motors_ok(known, params)) if known else None,
+                  motorCheck=self.motor_state(key, params) if known else None,
                   extras=[{"id": i, "name": e["name"], "why": e.get("why"), "on": i in (known.get("extras") or [])}
                           for i, e in self.profile.extras.items()] if known else [],
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
@@ -278,6 +285,74 @@ class Bench:
                       done=" ".join(["The %s is calibrated and saved on the drone." % ds.SENSORS[what], *remarks]))
         self.cards[key].pop("done", None)
         self.on_board(key, work, "Reading the drone...")
+
+    @staticmethod
+    def motors_ok(known, params):
+        """Passed, and for the motor settings the drone has now."""
+        m = known.get("motors") or {}
+        return bool(m.get("ok")) and m.get("settings") == [params.get(p) for p in ds.MOTOR_SETTINGS]
+
+    def motor_state(self, key, params):
+        """Where the motor check has got to, for the page. None if this drone's layout isn't one the check knows."""
+        layout, st = ds.motor_layout(params), self.motor.get(key) or {"answers": [], "spun": False, "power": MOTOR_POWER[0]}
+        if not layout:
+            return None
+        k = len(st["answers"])
+        return {"letter": ds.LETTERS[k], "step": k + 1, "spun": st["spun"], "power": st["power"], "corners": ds.TEST_ORDER}
+
+    def motor_spin(self, key, x):
+        """One press, one motor, a couple of seconds. The person has just confirmed that the props are off."""
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            if not known or board.id != x.get("board") or not ds.motor_layout(params):
+                raise ds.Problem("This isn't the drone you were looking at, or its motor layout isn't one I can check. Check it again.")
+            st = self.motor.setdefault(key, {"answers": [], "spun": False, "power": MOTOR_POWER[0]})
+            st["settings"] = {p: params.get(p) for p in ds.MOTOR_SETTINGS}
+            k = len(st["answers"])
+            self.stop_motor.clear()
+            self.card(key, stage="busy", spinning=True, name=known["name"], number=known["number"],
+                      message="Motor %s is turning gently for %g seconds. It stops by itself." % (ds.LETTERS[k], MOTOR_SECONDS))
+            try:
+                st["spun"] = board.spin(k + 1, st["power"], MOTOR_SECONDS, self.stop_motor.is_set)
+            except ds.Problem as e:
+                return self.show(key, board, book, params, trouble=str(e))
+            self.show(key, board, book, params)
+        self.cards[key].pop("done", None)
+        self.on_board(key, work, "Reading the drone...")
+
+    def motor_answer(self, key, x):
+        """What the person saw. Nothing is sent to the drone here."""
+        st = self.motor.get(key)
+        if not st or not st["spun"]:
+            return
+        if x.get("none"):
+            stronger = [p for p in MOTOR_POWER if p > st["power"]]
+            if stronger:                                    # some speed controllers need a little more before a motor starts
+                st.update(power=stronger[0], spun=False)
+                self.cards[key] = dict(self.cards[key], motorCheck=dict(self.cards[key]["motorCheck"], spun=False, power=stronger[0], more=True))
+                return
+            st["answers"].append(None)
+        elif x.get("corner") in ds.TEST_ORDER and isinstance(x.get("cw"), bool):
+            st["answers"].append({"corner": x["corner"], "cw": x["cw"]})
+        else:
+            return
+        st.update(spun=False, power=MOTOR_POWER[0])
+        if len(st["answers"]) < 4:
+            k = len(st["answers"])
+            self.cards[key] = dict(self.cards[key], motorCheck=dict(self.cards[key]["motorCheck"], letter=ds.LETTERS[k], step=k + 1,
+                                                                    spun=False, power=MOTOR_POWER[0], more=False))
+            return
+        del self.motor[key]
+        ok, text, extra = ds.motor_verdict(st["settings"], st["answers"])
+        book = ds.Book(self.a.data)
+        drone = book.drones.get(x.get("board"))
+        if drone:
+            drone["motors"] = {"ok": ok, "text": text, "when": time.strftime("%Y-%m-%d %H:%M"), "answers": st["answers"],
+                               "settings": [st["settings"][p] for p in ds.MOTOR_SETTINGS]}
+            if extra in self.profile.extras:
+                drone["extras"] = sorted(set(drone.get("extras") or []) | {extra})
+            book.save()
+        self.inspect(key)
 
     def signal(self, x):
         if self.calibrating and x.get("key") == self.calibrating:
@@ -366,6 +441,8 @@ class Fleet:
                     link.type("go" if x["type"] == "handover" else "hold")
         elif x.get("type") in ("calibrateNext", "calibrateStop"):
             self.bench.signal(x)
+        elif x.get("type") == "motorStop":
+            self.bench.stop_motor.set()
         elif str(x.get("type")) in range_walk.ACTIONS:
             self.range.act(x, self.links)
         else:
@@ -374,7 +451,7 @@ class Fleet:
     def job(self, x):
         kind, key = x.get("type"), x.get("key")
         self.note = ""
-        if kind in ("check", "setup", "compare", "restore", "calibrate"):
+        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin"):
             if key not in self.bench.cards:
                 self.note = "That drone has been unplugged."
             elif kind == "check":
@@ -388,8 +465,15 @@ class Fleet:
                 self.bench.set_up(key, x)
             elif kind == "calibrate":
                 self.bench.calibrate(key, x, self.tend)
+            elif kind == "motorSpin":
+                self.bench.motor_spin(key, x)
             else:
                 self.bench.restore(key, x, True)
+        elif kind == "motorAnswer" and key in self.bench.cards:
+            self.bench.motor_answer(key, x)
+        elif kind == "motorReset" and key in self.bench.cards:
+            self.bench.motor.pop(key, None)
+            self.bench.inspect(key)
         elif kind == "extra":
             # Only notes the choice. The card then shows what it would change, and nothing is written without the usual press
             book, name = ds.Book(self.a.data), str(x.get("extra") or "")
