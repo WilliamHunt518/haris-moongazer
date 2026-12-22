@@ -87,6 +87,7 @@ public class ConnectionController extends AbstractController {
             RestHandlerFactory.registerRestHandler(new FeedHandler("/feeds", this.simulator));
             RestHandlerFactory.registerRestHandler(new VehicleHandler("/vehicles", this.simulator));
             RestHandlerFactory.registerRestHandler(new FleetHandler("/fleet", this.simulator));
+            RestHandlerFactory.registerRestHandler(new MissionHandler("/mission", this.simulator));
             RestHandlerFactory.registerRestHandler(new RangeHandler("/range", this.simulator));
         } catch (IOException e) {
             e.printStackTrace();
@@ -153,6 +154,7 @@ public class ConnectionController extends AbstractController {
             RestHandlerFactory.registerRestHandler(new FeedHandler("/feeds", this.simulator));
             RestHandlerFactory.registerRestHandler(new VehicleHandler("/vehicles", this.simulator));
             RestHandlerFactory.registerRestHandler(new FleetHandler("/fleet", this.simulator));
+            RestHandlerFactory.registerRestHandler(new MissionHandler("/mission", this.simulator));
             RestHandlerFactory.registerRestHandler(new RangeHandler("/range", this.simulator));
         } catch (IOException e) {
             e.printStackTrace();

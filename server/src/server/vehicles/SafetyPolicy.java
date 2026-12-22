@@ -31,6 +31,39 @@ public class SafetyPolicy {
     final Coordinate fenceCentre;   // circle fence, or null when a polygon is used
     final double fenceRadius;
     final List<Coordinate> fencePolygon;
+    final List<KeepOut> keepOut;    // no-fly areas inside the fence (trees, buildings), at every height
+
+    /** A no-fly area: a circle, or a polygon. HARIS sends no drone into or across one, whatever the height. */
+    static final class KeepOut {
+        final String label;
+        final Coordinate centre;
+        final double radius;
+        final List<Coordinate> polygon;
+
+        KeepOut(String label, Coordinate centre, double radius, List<Coordinate> polygon) {
+            this.label = label;
+            this.centre = centre;
+            this.radius = radius;
+            this.polygon = polygon;
+        }
+
+        boolean contains(Coordinate c) {
+            return polygon != null ? insidePolygon(c, polygon) : centre.getDistance(c) <= radius;
+        }
+
+        Map<String, Object> describe() {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("label", label);
+            if (polygon != null) m.put("polygon", points(polygon));
+            else {
+                m.put("centre", Map.of("lat", centre.getLatitude(), "lng", centre.getLongitude()));
+                m.put("radius", radius);
+            }
+            return m;
+        }
+    }
+
+    static final int MAX_KEEP_OUT = 200;
 
     private SafetyPolicy(Map<?, ?> json, Coordinate defaultCentre) {
         maxAltitude = Math.min(HARD_MAX_ALTITUDE, num(json, "maxAltitude", 40));
@@ -61,6 +94,27 @@ public class SafetyPolicy {
         fencePolygon = poly.size() >= 3 ? poly : null;
         fenceCentre = fencePolygon == null ? centre : null;
         fenceRadius = radius;
+
+        List<KeepOut> areas = new ArrayList<>();
+        if (json.get("keepOut") instanceof List<?> list) {
+            for (Object o : list) {
+                if (!(o instanceof Map<?, ?> a) || areas.size() >= MAX_KEEP_OUT) continue;
+                String label = a.get("label") instanceof String l && !l.isBlank() ? l.strip() : "no-fly area";
+                label = label.replaceAll("[;\\r\\n]", " ");
+                if (label.length() > 40) label = label.substring(0, 40);
+                List<Coordinate> shape = new ArrayList<>();
+                if (a.get("polygon") instanceof List<?> pts)
+                    for (Object p : pts) {
+                        Coordinate q = coord(p);
+                        if (q != null) shape.add(q);
+                    }
+                Coordinate at = coord(a.get("centre"));
+                double r = num(a, "radius", 0);
+                if (shape.size() >= 3) areas.add(new KeepOut(label, null, 0, shape));
+                else if (at != null && r > 0) areas.add(new KeepOut(label, at, r, null));
+            }
+        }
+        keepOut = List.copyOf(areas);
     }
 
     /** @return the policy, or null when the scenario has no "realVehicles" block (real vehicles are then refused). */
@@ -75,17 +129,55 @@ public class SafetyPolicy {
         return fencePolygon != null || fenceCentre != null;
     }
 
+    /** Inside the fence and in no no-fly area. */
     boolean insideFence(Coordinate c) {
+        return insideOuterFence(c) && keepOutAt(c) == null;
+    }
+
+    boolean insideOuterFence(Coordinate c) {
         if (fencePolygon != null) return insidePolygon(c, fencePolygon);
         return fenceCentre != null && fenceCentre.getDistance(c) <= fenceRadius;
     }
 
+    /** The label of the no-fly area this point is in, or null. */
+    String keepOutAt(Coordinate c) {
+        for (KeepOut k : keepOut) if (k.contains(c)) return k.label;
+        return null;
+    }
+
     /** @return null if the waypoint is allowed, otherwise the reason it is not. */
     String check(Coordinate c, double altitude) {
-        if (!insideFence(c)) return "outside the geofence";
+        if (!insideOuterFence(c)) return "outside the geofence";
+        String area = keepOutAt(c);
+        if (area != null) return "in a no-fly area (" + area + ")";
         if (altitude > maxAltitude + 1e-6) return "above the altitude limit";
         if (altitude < minAltitude - 1e-6) return "below the minimum altitude";
         return null;
+    }
+
+    /**
+     * As {@link #check}, for the whole straight line from one point to the next (about every metre), because a line
+     * between two allowed points can still cross a no-fly area or cut the corner of a fence.
+     */
+    String checkLeg(Coordinate from, Coordinate to, double altitude) {
+        String end = check(to, altitude);
+        if (end != null || from == null) return end;
+        int n = (int) Math.max(1, Math.min(5000, from.getDistance(to)));
+        // Not the start itself: a drone that is already outside may still be sent back in
+        for (int i = 1; i < n; i++) {
+            Coordinate c = new Coordinate(from.getLatitude() + (to.getLatitude() - from.getLatitude()) * i / n,
+                    from.getLongitude() + (to.getLongitude() - from.getLongitude()) * i / n);
+            if (!insideOuterFence(c)) return "across the geofence";
+            String area = keepOutAt(c);
+            if (area != null) return "across a no-fly area (" + area + ")";
+        }
+        return null;
+    }
+
+    private static List<Map<String, Double>> points(List<Coordinate> list) {
+        List<Map<String, Double>> pts = new ArrayList<>();
+        for (Coordinate p : list) pts.add(Map.of("lat", p.getLatitude(), "lng", p.getLongitude()));
+        return pts;
     }
 
     Map<String, Object> describe() {
@@ -107,6 +199,11 @@ public class SafetyPolicy {
             fence.put("radius", fenceRadius);
         }
         m.put("geofence", fence);
+        if (!keepOut.isEmpty()) {
+            List<Map<String, Object>> areas = new ArrayList<>();
+            for (KeepOut k : keepOut) areas.add(k.describe());
+            m.put("keepOut", areas);
+        }
         return m;
     }
 

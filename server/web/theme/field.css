@@ -1,0 +1,39 @@
+/* The "Mission from here" panel in the sandbox (app/field.js, sandbox.html?field=1). */
+#fm-panel { margin: 8px; padding: 10px 12px 12px; background: var(--mg-surface, #fff); border: 1px solid var(--mg-line, #d4dee1); border-radius: var(--mg-radius-sm, 6px); font: 14px/1.4 var(--mg-font, Arial, Helvetica, sans-serif); color: var(--mg-ink, #10202b); text-align: left; }
+#fm-panel h2 { margin: 0 0 8px; font-size: 17px; }
+#fm-panel h4 { margin: 10px 0 4px; font-size: 13px; }
+#fm-panel [hidden] { display: none !important; }
+.fm-turn { margin: 0 0 8px; padding: 9px 11px; border-radius: var(--mg-radius-sm, 6px); border-left: 5px solid var(--mg-line-strong, #a9c0c8); background: var(--mg-surface-2, #f6f8fa); font-size: 15px; }
+.fm-turn strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.fm-turn.you { border-color: var(--mg-orange-300, #ffaf46); background: var(--mg-orange-50, #fff4e5); }
+.fm-turn.you strong { color: #7a4500; }
+.fm-turn.haris { border-color: var(--mg-blue, #2a6f97); background: var(--mg-blue-50, #e8f1f7); }
+.fm-turn.haris strong { color: var(--mg-navy, #0d2a40); }
+.fm-turn span, .fm-small { display: block; font-size: 13px; color: var(--mg-muted, #4d6370); }
+.fm-small { margin: 6px 0 0; }
+.fm-foot .fm-small { display: inline; margin-left: 8px; }
+.fm-note { margin: 0 0 8px; padding: 8px 11px; border-radius: var(--mg-radius-sm, 6px); background: #fdecea; border-left: 5px solid #c62828; color: #6b1010; }
+.fm-card { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--mg-line, #d4dee1); border-radius: var(--mg-radius-sm, 6px); }
+.fm-card > summary { cursor: pointer; font-weight: 700; margin: -2px 0 6px; }
+.fm-card:not([open]) > summary { margin-bottom: -2px; }
+.fm-buttons, .fm-row, .fm-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.fm-row input[type=text] { flex: 1 1 120px; min-width: 0; }
+#fm-panel button { font: inherit; font-size: 13px !important; padding: 6px 10px; min-height: 34px; border: 1px solid var(--mg-line-strong, #a9c0c8); border-radius: var(--mg-radius-sm, 6px); background: #fff; color: inherit; cursor: pointer; }
+#fm-panel button.main { background: var(--mg-navy, #0d2a40); border-color: var(--mg-navy, #0d2a40); color: #fff; font-weight: 700; }
+#fm-panel button:disabled { opacity: .5; cursor: default; }
+#fm-panel input { font: inherit; padding: 5px 7px; border: 1px solid var(--mg-line-strong, #a9c0c8); border-radius: 4px; box-sizing: border-box; }
+.fm-field { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.fm-field span { flex: 0 0 110px; }
+.fm-field input { width: 84px; }
+.fm-field em { font-style: normal; color: var(--mg-muted, #4d6370); }
+#fm-fence-go { margin-top: 10px; }
+.fm-drone { padding: 6px 0; border-top: 1px solid var(--mg-line, #d4dee1); }
+.fm-drone:first-child { border-top: 0; padding-top: 0; }
+.fm-head a { margin-left: auto; font-size: 13px; }
+.fm-pill { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--mg-surface-2, #f6f8fa); border: 1px solid var(--mg-line, #d4dee1); }
+.fm-pill.ok { background: #e3f4ea; border-color: #9fd2b4; }
+.fm-pill.warn { background: var(--mg-orange-50, #fff4e5); border-color: var(--mg-orange-300, #ffaf46); }
+.fm-pill.bad { background: #fdecea; border-color: #e5a3a3; }
+.fm-saved { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--mg-line, #d4dee1); }
+/* A real mission has no score, and nobody is being measured */
+.field-mode #accordion_score, .field-mode #accordion_slider { display: none !important; }

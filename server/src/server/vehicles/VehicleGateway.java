@@ -116,6 +116,50 @@ public class VehicleGateway {
             LOGGER.info(String.format("%s; VCONF; Real vehicles allowed (limits); %s;", time(), tool.GsonUtils.toJson(policy.describe())));
     }
 
+    /**
+     * A mission built on the spot (server.vehicles.FieldMission): its fence and limits are set, or changed, while it
+     * runs. Refused while a vehicle is in the air. The vehicles are dropped, so that each adapter registers again and
+     * gets the new limits; an adapter keeps the limits it registered with.
+     */
+    public synchronized void configureLive(Map<?, ?> realVehiclesJson) throws Refused {
+        String up = airborne();
+        if (up != null)
+            throw new Refused(409, up + " is in the air. The fence and limits can only change while every drone is on the ground.");
+        SafetyPolicy p = realVehiclesJson == null ? null : SafetyPolicy.fromScenario(realVehiclesJson, null);
+        if (p != null && !p.hasFence()) throw new Refused(400, "A fence is needed");
+        for (Link link : new ArrayList<>(links.values())) {
+            if (link.feedId != null) simulator.getFeedController().remove(link.feedId);
+            simulator.getAgentController().deleteAgent(link.id, true);
+        }
+        links.clear();
+        policy = p;
+        LOGGER.info(String.format("%s; VCONF; Real vehicles %s; %s;", time(), p == null ? "off" : "allowed (limits)",
+                p == null ? "" : tool.GsonUtils.toJson(p.describe())));
+    }
+
+    /** The name of a vehicle that is flying, or null when all are on the ground (or silent for good). */
+    public synchronized String airborne() {
+        for (Link l : links.values()) {
+            if ("lost".equals(l.agent.getLink())) continue;
+            String fs = l.agent.getFlightState();
+            if (l.agent.getAltitude() > 1.0 || "flying".equals(fs) || "rth".equals(fs) || "landing".equals(fs)) return l.name;
+        }
+        return null;
+    }
+
+    /** Why a task with these points can't be flown under the current limits, or null. */
+    public String refuseRoute(List<Coordinate> points) {
+        SafetyPolicy p = policy;
+        if (p == null) return null;
+        Coordinate before = null;
+        for (Coordinate c : points) {
+            String why = p.checkLeg(before, c, p.cruiseAltitude);
+            if (why != null) return why;
+            before = c;
+        }
+        return null;
+    }
+
     public boolean hasVehicles() {
         return !links.isEmpty();
     }
@@ -129,7 +173,9 @@ public class VehicleGateway {
     public synchronized Map<String, Object> register(Map<?, ?> body) throws Refused {
         SafetyPolicy p = policy;
         if (p == null)
-            throw new Refused(403, "This mission does not allow real vehicles (scenario key \"realVehicles\")");
+            throw new Refused(403, simulator.getFieldMission().isActive()
+                    ? "The mission has no fence yet: set it on the mission page"
+                    : "This mission does not allow real vehicles (scenario key \"realVehicles\")");
         if (!p.hasFence())
             throw new Refused(403, "The mission has no geofence: set realVehicles.geofence, gameCentre or hub");
         if (simulator.getState().isPfmMission())
@@ -479,10 +525,12 @@ public class VehicleGateway {
                 route = new ArrayList<>(link.agent.getRoute());
             }
             if (link.agent.getTask() != null && !link.agent.isTimedOut()) {
+                Coordinate before = link.agent.getCoordinate();
                 for (Coordinate c : route) {
                     if (wps.size() >= MAX_WAYPOINTS) break;
-                    reason = p.check(c, p.cruiseAltitude);
+                    reason = p.checkLeg(before, c, p.cruiseAltitude);
                     if (reason != null) break;   // stop the mission before the first unsafe point
+                    before = c;
                     Map<String, Object> w = new LinkedHashMap<>();
                     w.put("lat", round(c.getLatitude()));
                     w.put("lng", round(c.getLongitude()));

@@ -58,6 +58,7 @@ Safety is part of the protocol, not an add-on:
 | `arrivalRadius` | 4 | Metres; a waypoint is reached inside this distance. |
 | `staleSeconds`, `lostSeconds` | 3, 15 | Server side link states, see above. |
 | `linkLossSeconds`, `linkLossAction` | 5, `hold` | Drone side: what the adapter does when HARIS goes quiet (`hold` or `rth`). |
+| `keepOut` | none | No-fly areas inside the fence: a list of `{label, centre, radius}` or `{label, polygon}`, at most 200. HARIS treats each as outside the fence at every height, and also refuses a straight line that crosses one. |
 
 `"realVehicles": true` uses all the defaults; `false` or `{"enabled": false}` turns real vehicles off. `scenarios/RealVehicles_Test.json` is a mission with no simulated drones, three waypoint tasks and six targets, ready for the fake drone or a real one.
 
@@ -204,6 +205,29 @@ The page can change a drone's settings, so it only works in a browser on the com
 ```
 
 Backups from elsewhere (Mission Planner or QGroundControl `.param` files) can be loaded too: copy them into `local-data/drones/backups`. For SITL, use `--bench tcp:127.0.0.1:5760` in place of a USB cable.
+
+## A mission from where you are
+
+For flying somewhere new, with no scenario file: "I'm here, I want to connect my drones and build a mission now". On the launch page, under the tiles, choose **build a mission from where you are** (only shown on the computer that runs HARIS). It opens the sandbox with one more panel on the right, **Mission from here**. The panel always shows one next step under **Your turn**, apart from what HARIS is doing or waiting for.
+
+1. **Where I am, and the hub.** Use the position of a drone that is switched on (its GPS is read from the radio link before it joins), click the map, type `latitude, longitude`, or use the computer's own location, which can be a long way off. That places the hub. The hub can be moved at any time. It only marks your base: a drone that returns home goes back to where it took off.
+2. **Fence, heights and no-fly areas.** An orange circle appears round the hub. Drag it, resize it, or draw the fence as a shape. Choose the flying height. Add a red no-fly circle or shape over each tree, building or wire that is taller than the flying height, and name it. Then press **Use this fence**. Nothing is in force before that, and no real drone can join before that: the form suggests a 25 m radius, 20 m greatest height and 2 m/s, but there is no default flying height and the server has no defaults at all.
+3. **Drones.** A drone that has been set up on the [Drones page](#the-drones-page) joins by itself when it is switched on and `fleet.py` is running. One that can't join is listed with the reason. Take off with the remote, then press **Hand over to HARIS** next to the drone. The fake drone and other adapters join in the same way.
+4. **Tasks.** Draw tasks with the map tools as in any sandbox, then **Run Auto Allocation** and **Confirm Allocation**. A task outside the fence, in a no-fly area, or whose line crosses one is refused, and the panel says why.
+
+**Guess buildings and trees** asks OpenStreetMap (the public Overpass servers, straight from the browser) for whole squares of a grid of about 1 km, so the request doesn't give the exact spot, and keeps the buildings, mapped trees, woods, hedges and power lines inside the fence, and adds each as a red no-fly area marked "guessed". Outlines are widened by 2 to 3 m, and a line becomes a strip 5 m either side (8 m for a power line). It is only a first guess: single trees, sheds and garden walls are often not mapped, and nothing is read from the photograph itself. Check each one against the picture, remove what is wrong, add what is missing, then press **Use this fence**. Guessed areas are not in force before that either.
+
+What stays the same: HARIS never arms or takes off, the pilot's remote always wins, and every limit above is checked by the server and again by the adapter. What is new:
+
+- The fence, the heights and the no-fly areas can't be changed while any drone is in the air, and a new mission can't be started then either.
+- Changing them on the ground makes every drone leave and join again, because an adapter is given its limits when it registers.
+- HARIS doesn't plan a way round a no-fly area. If the straight line to a task crosses one, the drone holds and says "Mission cut short". Place tasks so that the lines are clear, or fly that leg by remote.
+- No-fly areas apply at every height. They are HARIS's own check: the drone's flight controller doesn't know them, so the pilot still watches.
+- The drone's own fence and return height (set on the Drones page) still apply. Keep the fence here inside the drone's own.
+
+The mission is saved after every change to `local-data/missions/last.json`, on this computer only. `local-data` is ignored by git, because the file holds where you are. After a restart the panel offers **Carry on with the last mission**; saved tasks that no longer fit the fence are left out.
+
+Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the panel, fly to a task, fence locked in the air). The guess was tested on a made-up OpenStreetMap answer only. Not yet tried outdoors. It needs the Google map, so it needs an internet connection for now.
 
 ## Fleet monitor and tablets
 
