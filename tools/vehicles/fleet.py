@@ -13,7 +13,9 @@ Needs pymavlink and pyserial (pip install pymavlink pyserial). Start HARIS, then
   * Joining is not flying: the pilot takes off, and HARIS gets control only when someone presses Hand over (the adapter's
     "go", with all its checks). The drone's mode switch still takes it back.
 
-The list of drones, the backups and the list of links stay on this computer, in local-data/drones (ignored by git).
+  * The signal page (range.html) shows how well each radio is doing, on a phone. range_walk.py records range walks for it.
+
+The list of drones, the backups, the range walks and the list of links stay on this computer, in local-data/drones (ignored by git).
 """
 import argparse
 import hashlib
@@ -31,6 +33,7 @@ from pathlib import Path
 
 import calibrate
 import drone_setup as ds
+import range_walk
 
 HERE = Path(__file__).resolve().parent
 LINK_ADDRESS = re.compile(r"(COM\d{1,3}|/dev/[\w./-]{1,60}|(tcp|udp|udpin|udpout):[\w.-]{1,60}:\d{1,5})$")
@@ -51,12 +54,12 @@ class Link:
         self.address, self.a = address, a
         self.p, self.state, self.log, self.next_start = None, {}, [], 0.0
 
-    def tend(self):
-        """Starts the adapter, and starts it again if it stopped or if its drone has gone for good."""
+    def tend(self, keep=False):
+        """Starts the adapter, and starts it again if it stopped or if its drone has gone for good (unless keep)."""
         now = time.time()
         if self.p and self.p.poll() is None:
             # It listens to one drone only. If that one was landed and has been silent a while, make room for another
-            if self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
+            if not keep and self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
                 self.stop()
             return
         self.state = {}
@@ -275,12 +278,13 @@ class Bench:
 
 class Fleet:
     def __init__(self, a):
-        self.a, self.stop = a, threading.Event()
+        self.a, self.stop, self.addresses = a, threading.Event(), []
         self.bench = Bench(a, ds.Profile(a.profile))
         self.file = Path(a.data) / "links.json"
         saved = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else []
         self.links = [Link(x, a) for x in dict.fromkeys([*saved, *a.link])]
         self.jobs, self.note = queue.Queue(), ""
+        self.range = range_walk.Recorder(Path(a.data) / "range-walks")
 
     def save_links(self):
         self.file.parent.mkdir(parents=True, exist_ok=True)
@@ -291,15 +295,18 @@ class Fleet:
         links = [x.view() for x in self.links]
         by_board = {x["board"]: x for x in links if x.get("board") and x.get("heard") is not None and x["heard"] < 10}
         return {"bench": list(self.bench.cards.values()), "links": links, "profile": self.bench.profile.name, "note": self.note,
+                "addresses": self.addresses, "range": self.range.view(self.links),
                 "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
                             "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "link": by_board.get(i)}
                            for i, d in sorted(book.drones.items(), key=lambda x: x[1]["number"])]}
 
     def talk(self):
         """The HARIS side, on its own thread so that the page keeps up while a drone is being read."""
-        told = False
+        told, looked = False, 0.0
         while not self.stop.wait(0.5):
             try:
+                if time.time() - looked > 10:       # it changes when the laptop joins another network
+                    self.addresses, looked = range_walk.own_addresses(), time.time()
                 req = urllib.request.Request(self.a.server + "/fleet/helper", json.dumps(self.view()).encode(), method="POST",
                                              headers={"Content-Type": "application/json", "X-HARIS-Fleet": "1"})
                 with urllib.request.urlopen(req, timeout=3) as r:
@@ -321,6 +328,8 @@ class Fleet:
                     link.type("go" if x["type"] == "handover" else "hold")
         elif x.get("type") in ("calibrateNext", "calibrateStop"):
             self.bench.signal(x)
+        elif str(x.get("type")) in range_walk.ACTIONS:
+            self.range.act(x, self.links)
         else:
             self.jobs.put(x)
 
@@ -364,10 +373,18 @@ class Fleet:
 
     def tend(self):
         for link in self.links:
-            link.tend()
+            link.tend(keep=self.range.recording(link.address))      # losing the drone is what a range walk is for
+
+    def record(self):
+        while not self.stop.wait(1):
+            try:
+                self.range.sample(self.links)
+            except OSError as e:
+                print("Can't write the range walk down: %s" % e, flush=True)
 
     def run(self):
         threading.Thread(target=self.talk, daemon=True).start()
+        threading.Thread(target=self.record, daemon=True).start()
         try:
             while True:
                 self.tend()

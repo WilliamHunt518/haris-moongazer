@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0d2a40">
+    <title>Signal · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/range.css">
+</head>
+<body>
+<header class="rg-top">
+    <img src="theme/hare.svg" alt="">
+    <h1>Signal</h1>
+    <select id="rg-link" aria-label="Which radio" hidden></select>
+</header>
+<main>
+    <section class="rg-state" id="rg-state" role="status">
+        <strong id="rg-word">Connecting…</strong>
+        <span id="rg-why"></span>
+    </section>
+
+    <ol class="rg-chain" id="rg-chain" aria-label="The chain from this phone to the drone"></ol>
+
+    <section class="rg-figs">
+        <div class="wide"><span id="rg-distance-label">Distance</span><b id="rg-distance">–</b></div>
+        <div><span><i class="down"></i>Drone to remote</span><b id="rg-down">–</b></div>
+        <div><span><i class="up"></i>Remote to drone</span><b id="rg-up">–</b></div>
+        <div><span>Messages arriving</span><b id="rg-received">–</b></div>
+        <div><span>GPS · battery</span><b id="rg-gps">–</b></div>
+    </section>
+
+    <section class="rg-card" id="rg-begin">
+        <h2>Range walk</h2>
+        <p><strong>Props off.</strong> Test on the ground, not in the air. The laptop records the signal every second, and where the drone was lost.</p>
+        <fieldset>
+            <legend>What will you carry away?</legend>
+            <label><input type="radio" name="moving" value="drone" checked> The drone. The remote and laptop stay here.</label>
+            <label><input type="radio" name="moving" value="remote"> The remote, laptop and phone. The drone stays here.</label>
+        </fieldset>
+        <p class="rg-hint" id="rg-hint"></p>
+        <button type="button" class="main" id="rg-start" disabled>Start walk</button>
+    </section>
+
+    <section class="rg-card" id="rg-walk" hidden>
+        <h2 id="rg-title"></h2>
+        <p id="rg-result"></p>
+        <div class="rg-buttons" id="rg-buttons">
+            <button type="button" id="rg-mark">Mark this spot</button>
+            <button type="button" class="stop" id="rg-stop">Stop walk</button>
+        </div>
+        <div class="rg-chart" id="rg-chart"></div>
+        <details>
+            <summary>Numbers</summary>
+            <table id="rg-table"></table>
+        </details>
+        <p class="rg-hint" id="rg-file"></p>
+    </section>
+    <p class="rg-hint">Signal is in dBm: closer to zero is stronger. This page only listens. It can't move the drone or change its settings.</p>
+</main>
+<script src="app/range/range.js"></script>
+</body>
+</html>

@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What the Drones page shows and asks for. tools/vehicles/fleet.py does the work and calls in about twice a second; this
+ * What the Drones page and the signal page show and ask for. tools/vehicles/fleet.py does the work and calls in about twice a second; this
  * only passes its state to the page, and the page's requests to it.
  */
 public class Fleet {
@@ -40,7 +40,29 @@ public class Fleet {
     public synchronized Map<String, Object> view() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("running", running());
-        m.put("state", running() ? state : Map.of());
+        Map<Object, Object> shown = new LinkedHashMap<>(running() ? state : Map.of());
+        shown.remove("range");
+        m.put("state", shown);
+        return m;
+    }
+
+    /**
+     * What the signal page shows: how each radio is doing, and the range walk. A walk has a sample for every second, so
+     * the page says which walk it has and how many samples of it, and gets only the ones after those.
+     */
+    public synchronized Map<String, Object> range(String walkId, int have) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("running", running());
+        if (!running() || !(state.get("range") instanceof Map<?, ?> range)) return m;
+        range.forEach((k, v) -> m.put(String.valueOf(k), v));
+        if (range.get("walk") instanceof Map<?, ?> walk && walk.get("samples") instanceof List<?> samples) {
+            boolean same = walk.get("id") instanceof Number n && String.valueOf(n.longValue()).equals(walkId);
+            int from = same ? Math.max(0, Math.min(have, samples.size())) : 0;
+            Map<Object, Object> part = new LinkedHashMap<>(walk);
+            part.put("from", from);
+            part.put("samples", samples.subList(from, samples.size()));
+            m.put("walk", part);
+        }
         return m;
     }
 
