@@ -138,7 +138,7 @@
                     el("li", {}, "This is what the drone is set to expect, not a check of how it is wired."),
                     el("li", {}, el("span", {class: "fl-key ccw"}), spins(f.motors, false) + ", seen from above."),
                     el("li", {}, el("span", {class: "fl-key cw"}), spins(f.motors, true) + "."),
-                    el("li", {}, "Each prop must push air down when its motor turns that way. Check the motors and props against this before a flight."))
+                    el("li", {}, "Each prop must push air down when its motor turns that way: the higher edge of each blade leads. Go by the blade's shape, not by a letter printed on it. Check with the battery out."))
                     : el("p", {}, "This drone's frame isn't a quad X that I know, so I haven't drawn its motors. ArduPilot's motor order pages show it."),
                 pick ? el("label", {class: "fl-small"}, "Type of drone ", pick) : null)),
             guide ? el("div", {class: "fl-guide-model"},
