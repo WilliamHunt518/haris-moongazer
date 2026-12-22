@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>HARIS · Deployment mode</title>
+    <link rel="stylesheet" href="theme/tokens.css"/>
+    <link rel="stylesheet" href="theme/deploy.css"/>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml"/>
+</head>
+<body>
+<!-- Deployment mode: one window for flying for real. The mission map (sandbox.html?field=1), the Drones page, the fleet
+     monitor and the signal page are the existing pages, shown as tabs. See app/deploy.js and docs/real-vehicles.md. -->
+<header class="dp-bar">
+    <span class="dp-title"><strong>HARIS</strong> Deployment mode</span>
+    <nav id="dp-tabs" role="tablist" aria-label="Deployment mode"></nav>
+    <span class="dp-right">Real time · saved on this computer only · <a href="./">← Leave</a></span>
+</header>
+<div class="dp-strip" aria-label="Drones in this mission">
+    <b>Drones</b>
+    <span id="dp-drones"></span>
+    <button type="button" id="dp-add" hidden>+ Add a simulated drone</button>
+    <span id="dp-note" role="status"></span>
+</div>
+<main id="dp-pages"></main>
+<script src="app/deploy.js"></script>
+</body>
+</html>

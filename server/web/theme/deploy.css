@@ -1,0 +1,26 @@
+/* Deployment mode (deploy.html, app/deploy.js): a bar of tabs, a strip of drones, and the existing pages beneath. */
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; font: 14px/1.4 var(--mg-font, Arial, Helvetica, sans-serif); color: var(--mg-ink, #10202b); background: #fff; }
+.dp-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 14px; background: var(--mg-navy, #0d2a40); color: #fff; flex-wrap: wrap; }
+.dp-title { font-size: 17px; margin-right: 18px; white-space: nowrap; }
+.dp-title strong { color: var(--mg-orange-300, #ffaf46); }
+#dp-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+#dp-tabs button { font: inherit; padding: 7px 14px; border: 0; border-radius: 6px; background: none; color: #cfdde6; cursor: pointer; }
+#dp-tabs button:hover { background: rgba(255, 255, 255, .12); }
+#dp-tabs button[aria-selected=true] { background: #fff; color: var(--mg-navy, #0d2a40); font-weight: 700; }
+.dp-right { margin-left: auto; font-size: 13px; color: #cfdde6; white-space: nowrap; }
+.dp-right a { color: #fff; }
+.dp-strip { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 40px; padding: 4px 14px; background: var(--mg-surface-2, #f6f8fa); border-bottom: 1px solid var(--mg-line, #d4dee1); }
+#dp-drones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.dp-drone { display: inline-flex; gap: 8px; align-items: center; padding: 3px 12px 3px 4px; border: 1px solid var(--mg-line-strong, #a9c0c8); border-radius: 16px; background: #fff; }
+.dp-drone.lost { border-color: #c62828; color: #6b1010; }
+.dp-real, .dp-sim { padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; letter-spacing: .03em; }
+.dp-real { background: var(--mg-navy, #0d2a40); color: #fff; border: 1px solid var(--mg-navy, #0d2a40); }
+.dp-sim { background: #fff; color: var(--mg-navy, #0d2a40); border: 1px dashed var(--mg-navy, #0d2a40); }
+.dp-none, #dp-note { color: var(--mg-muted, #4d6370); font-size: 13px; }
+#dp-add { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px dashed var(--mg-line-strong, #a9c0c8); border-radius: 16px; background: #fff; color: inherit; cursor: pointer; }
+#dp-add:disabled { opacity: .5; }
+#dp-add[hidden] { display: none; }
+#dp-pages { flex: 1 1 auto; min-height: 0; position: relative; }
+#dp-pages iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#dp-pages iframe[hidden] { display: none; }

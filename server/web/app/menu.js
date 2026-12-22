@@ -174,7 +174,7 @@ function menuInit() {
     // ------ In-progress banner ------
     $("#buttonResumeOperation").on('click', function () {
         $.getJSON("/mission").always(function (m) {
-            window.location = m && m.active === true ? "sandbox.html?field=1" : "sandbox.html";
+            window.location = m && m.active === true ? "deploy.html" : "sandbox.html";
         });
     });
     $("#buttonAbortOperation").on('click', function () {
@@ -221,15 +221,15 @@ function menuInit() {
     }
     // The Drones page only works on the computer that HARIS runs on
     $("#realDrones").prop("hidden", ["localhost", "127.0.0.1"].indexOf(location.hostname) < 0);
-    // A mission from here (app/field.js): carry on with the one that is running, or start an empty one
-    $("#missionHere").on("click", function (e) {
-        e.preventDefault();
-        var open = function () { window.location = "sandbox.html?field=1"; };
+    // Deployment mode (deploy.html): carry on with the mission that is running, or start an empty one
+    $("#deployBand").prop("hidden", ["localhost", "127.0.0.1"].indexOf(location.hostname) < 0);
+    $("#buttonDeploy").on("click", function () {
+        var open = function () { window.location = "deploy.html"; };
         $.getJSON("/mission").done(function (m) {
             if (m && m.active) return open();
             $.ajax({url: "/mission/start", type: "POST", contentType: "application/json", data: "{}", headers: {"X-HARIS-Mission": "1"}})
-                .done(open).fail(function (x) { showError((x.responseJSON && x.responseJSON.error) || "Unable to start a mission."); });
-        }).fail(function () { showError("Unable to start a mission."); });
+                .done(open).fail(function (x) { showError((x.responseJSON && x.responseJSON.error) || "Unable to start deployment mode."); });
+        }).fail(function () { showError("Unable to start deployment mode."); });
     });
 
     $.get("/mode/scenario-list", {}, function (data) {

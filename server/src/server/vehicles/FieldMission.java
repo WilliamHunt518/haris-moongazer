@@ -38,6 +38,8 @@ public class FieldMission {
 
     private final Simulator simulator;
     private File folder = defaultFolder();
+    static final int MAX_SIMULATED = 8;
+    static final double SIMULATED_START = 4;   // metres from the hub
     private volatile boolean active;
     private volatile Map<String, Object> limits;      // as the person set them; null until they have
     private String savedSignature = "";
@@ -112,6 +114,28 @@ public class FieldMission {
         limits = clean;
         for (Agent agent : new ArrayList<>(simulator.getState().getAgents())) pace(agent);
         save();
+    }
+
+    /**
+     * Adds a simulated drone, for rehearsing with or without real ones. Like a real drone it can't join before the
+     * fence is in force. It starts beside the hub, a few metres out so that drones don't sit on top of each other.
+     */
+    public synchronized String addSimulated() throws VehicleGateway.Refused {
+        requireActive();
+        Coordinate hub = hubIfPlaced();
+        if (hub == null) throw new VehicleGateway.Refused(409, "Place the hub first");
+        if (limits == null) throw new VehicleGateway.Refused(409, "Set the fence first");
+        int simulated = 0;
+        for (Agent agent : new ArrayList<>(simulator.getState().getAgents()))
+            if (agent.isSimulated() && !(agent instanceof server.model.agents.Hub)) simulated++;
+        if (simulated >= MAX_SIMULATED) throw new VehicleGateway.Refused(409, "At most " + MAX_SIMULATED + " simulated drones");
+        double bearing = Math.toRadians(simulated * 360.0 / MAX_SIMULATED);
+        double north = SIMULATED_START * Math.cos(bearing), east = SIMULATED_START * Math.sin(bearing);
+        double lat = hub.getLatitude() + north / 111320.0;
+        double lng = hub.getLongitude() + east / (111320.0 * Math.cos(Math.toRadians(hub.getLatitude())));
+        Agent agent = simulator.getAgentController().addVirtualAgent(lat, lng, 0);
+        LOGGER.info(String.format("%s; FLDSIM; Simulated drone added (id); %s;", time(), agent.getId()));
+        return agent.getId();
     }
 
     /**
@@ -322,6 +346,18 @@ public class FieldMission {
         m.put("hub", hub == null ? null : point(hub));
         m.put("limits", limits);
         m.put("airborne", simulator.getVehicleGateway().airborne());
+        // Every drone, real or simulated, so that a page can always say which is which
+        List<Map<String, Object>> drones = new ArrayList<>();
+        for (Agent agent : new ArrayList<>(simulator.getState().getAgents())) {
+            if (agent instanceof server.model.agents.Hub) continue;
+            Map<String, Object> d = new LinkedHashMap<>();
+            d.put("id", agent.getId());
+            d.put("simulated", agent.isSimulated());
+            d.put("altitude", Math.round(agent.getAltitude() * 10) / 10.0);
+            d.put("working", agent.getTask() != null);
+            drones.add(d);
+        }
+        m.put("drones", drones);
         m.put("saved", describeSaved());
         save();
         return m;
