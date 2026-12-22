@@ -138,6 +138,29 @@ public class FieldMission {
         return agent.getId();
     }
 
+    private final Map<String, String> held = new java.util.concurrent.ConcurrentHashMap<>();   // simulated drone -> why it holds
+
+    /**
+     * Why a simulated drone must not fly its next leg, or null. A real drone holds when its next waypoint is outside
+     * the fence or the straight line to it crosses a no-fly area; a simulated one does the same, so that a rehearsal
+     * shows what the real flight would do. Called on every step of a simulated drone.
+     */
+    public String holds(Agent agent) {
+        if (!active || limits == null) return null;
+        Coordinate next;
+        synchronized (agent.getRoute()) {
+            next = agent.getRoute().isEmpty() ? null : agent.getRoute().get(0);
+        }
+        VehicleGateway gateway = simulator.getVehicleGateway();
+        String why = next == null ? null : gateway.refuseLeg(agent.getCoordinate(), next, gateway.flyingHeight(agent.getId()));
+        if (why == null) {
+            held.remove(agent.getId());
+        } else if (!why.equals(held.put(agent.getId(), why))) {
+            LOGGER.info(String.format("%s; FLDHLD; Simulated drone holds (id, reason); %s; next waypoint is %s;", time(), agent.getId(), why));
+        }
+        return why;
+    }
+
     /**
      * A simulated drone in this mission flies as a real one would: at the mission's speed and flying height, not at the
      * simulator's 12 m/s. Then a rehearsal takes as long as the real thing.
@@ -146,7 +169,8 @@ public class FieldMission {
         Map<String, Object> l = limits;
         if (!active || l == null || !agent.isSimulated() || agent instanceof server.model.agents.Hub) return;
         agent.setSpeed(SafetyPolicy.num(l, "maxSpeed", agent.getSpeed()));
-        agent.setAltitude(SafetyPolicy.num(l, "cruiseAltitude", agent.getAltitude()));
+        double height = simulator.getVehicleGateway().flyingHeight(agent.getId());
+        agent.setAltitude(Double.isNaN(height) ? SafetyPolicy.num(l, "cruiseAltitude", agent.getAltitude()) : height);
     }
 
     static Map<String, Object> cleanLimits(Map<?, ?> body) throws VehicleGateway.Refused {
@@ -183,6 +207,12 @@ public class FieldMission {
         out.put("maxAltitude", top);
         out.put("minAltitude", MIN_HEIGHT);
         out.put("cruiseAltitude", cruise);
+        // Height layers: the flying height is the lowest drone's, and each further drone flies this much higher
+        double spacing = SafetyPolicy.num(body, "layerSpacing", 0);
+        if (spacing != 0 && (spacing < SafetyPolicy.MIN_LAYER_SPACING || spacing > SafetyPolicy.MAX_LAYER_SPACING))
+            throw new VehicleGateway.Refused(400, String.format("The height between drones must be 0 (all at one height) or from %.0f to %.0f m",
+                    SafetyPolicy.MIN_LAYER_SPACING, SafetyPolicy.MAX_LAYER_SPACING));
+        out.put("layerSpacing", spacing);
         out.put("maxSpeed", speed);
         out.put("arrivalRadius", 3.0);
         out.put("linkLossAction", "hold");
@@ -354,7 +384,10 @@ public class FieldMission {
             d.put("id", agent.getId());
             d.put("simulated", agent.isSimulated());
             d.put("altitude", Math.round(agent.getAltitude() * 10) / 10.0);
+            if (limits != null) d.put("flyingHeight", simulator.getVehicleGateway().flyingHeight(agent.getId()));
             d.put("working", agent.getTask() != null);
+            if (agent.isSimulated() && held.get(agent.getId()) != null)
+                d.put("message", "Mission cut short: next waypoint is " + held.get(agent.getId()));
             drones.add(d);
         }
         m.put("drones", drones);

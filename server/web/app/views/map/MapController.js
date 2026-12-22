@@ -358,7 +358,9 @@ var MapController = {
         if (MapController.overrideVisible)
             this.updateAllocationRendering();
         var limit = $.fromTime( this.state.getTimeLimit());
-        var simTime = $.fromTime(this.state.getTime() * this.state.getGameSpeed());
+        // a mission with no game speed of its own (a mission from here) runs in real time
+        var speed = Number(this.state.getGameSpeed());
+        var simTime = $.fromTime(this.state.getTime() * (isFinite(speed) && speed > 0 ? speed : 1));
         //var simTimeLimit = $.fromTime( this.state.getTimeLimit() * this.state.getGameSpeed());
         $("#game_time").html("Time: " + time + "/" + limit);
         $("#sim_time").html("Sim Time: " + simTime);

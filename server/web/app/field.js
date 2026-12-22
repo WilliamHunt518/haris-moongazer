@@ -17,7 +17,7 @@
     document.documentElement.classList.add("field-mode");
 
     // What the form starts with. The person sees each number and presses the button; the flying height has no default.
-    var START = {radius: 25, top: 20, speed: 2};
+    var START = {radius: 25, top: 20, speed: 2, spacing: 3};
     var NO_FLY_RADIUS = 5;
     var COLOURS = {fence: "#1f7a4d", draft: "#e07b00", noFly: "#c62828"};
 
@@ -144,6 +144,7 @@
             $("fm-top").value = l.maxAltitude;
             $("fm-cruise").value = l.cruiseAltitude;
             $("fm-speed").value = l.maxSpeed;
+            $("fm-spacing").value = l.layerSpacing || 0;
             fit();
         } else {
             setFence(mission.hub ? {centre: mission.hub, radius: START.radius} : null);
@@ -349,7 +350,7 @@
 
     function useFence(button) {
         if (!fence) return say("Say where you are first.");
-        var body = {geofence: describe(fence), maxAltitude: number("fm-top"), cruiseAltitude: number("fm-cruise"), maxSpeed: number("fm-speed"),
+        var body = {geofence: describe(fence), maxAltitude: number("fm-top"), cruiseAltitude: number("fm-cruise"), maxSpeed: number("fm-speed"), layerSpacing: number("fm-spacing") || 0,
             keepOut: areas.map(function (a) { return Object.assign({label: a.label.trim() || "no-fly area " + a.n, source: a.source, height: a.height}, describe(a.shape)); })};
         button.disabled = true;
         post("mission/limits", body).then(function () {
@@ -397,6 +398,8 @@
                 el("p", {id: "fm-shape-note", class: "fm-small", hidden: true}, "The fence is the shape on the map. Drag its corners to change it."),
                 field("fm-top", "Never above", "m", {min: 3, max: 120, step: 1, value: START.top}),
                 field("fm-cruise", "Flying height", "m", {min: 2, max: 120, step: 1, placeholder: "choose"}),
+                field("fm-spacing", "Between drones", "m", {min: 0, max: 20, step: 1, value: START.spacing}),
+                el("p", {id: "fm-layers", class: "fm-small"}),
                 field("fm-speed", "Speed", "m/s", {min: 0.5, max: 15, step: 0.5, value: START.speed}),
                 el("div", {id: "fm-fence-tools"}),
                 el("div", {id: "fm-areas"}),
@@ -452,7 +455,8 @@
         if (!taskCount()) return [turn(true, (editing ? "Draw a task inside the fence: choose" : "Press Task Edit, below. Then draw a task inside the fence: choose")
             + " a tool at the right-hand edge of the map, then click or drag on the map.",
             up.length ? "There are no tasks left, so the drones are holding still. You can also land them with your remote." : null)];
-        if (!up.length) return [turn(true, "Take off with your remote and hold at about " + mission.limits.cruiseAltitude + " m.", "HARIS never takes off or arms a drone.")];
+        if (!up.length) return [turn(true, "Take off with your remote and hold at about " + mission.limits.cruiseAltitude + " m.",
+            "HARIS never takes off or arms a drone." + (mission.limits.layerSpacing ? " After the hand-over each drone goes straight up to its own flying height, then moves off." : ""))];
         var mine = up.filter(function (v) { return v.control !== "haris"; });
         var ready = mine.filter(function (v) { var k = linkFor(v); return k && !k.notReady; });
         var out = [];
@@ -502,6 +506,19 @@
                         }).catch(function (e) { say(e.message); });
                     }}, "Carry on with the last mission")) : null];
         });
+    }
+
+    // What "Between drones" means with the heights typed in just now
+    function layersNote() {
+        var low = number("fm-cruise"), top = number("fm-top"), gap = number("fm-spacing") || 0;
+        if (!gap) return "0 m: every drone flies at the flying height, so drones whose paths cross could meet.";
+        if (gap < 2) return "Use 2 m or more: two drones' height readings can differ by a metre or more.";
+        if (low == null || top == null || top < low) return "Each drone gets its own height, this far above the last, starting at the flying height.";
+        var heights = [];
+        for (var h = low; h <= top + 1e-6 && heights.length < 6; h += gap) heights.push(Math.round(h * 10) / 10);
+        var all = 1 + Math.floor((top - low + 1e-6) / gap);
+        return "Each drone gets its own height: " + heights.join(", ") + (all > heights.length ? "…" : "") + " m. "
+            + (all === 1 ? "Only one height fits under " + top + " m, so all drones share it." : "With more than " + all + " drones, heights are shared.");
     }
 
     function fenceParts() {
@@ -560,16 +577,18 @@
                     mission.limits && !dirty ? "This fence is in force" : "Use this fence"),
                 locked ? el("p", {class: "fm-small"}, mission.airborne + " is in the air. The fence, heights and no-fly areas can only change while every drone is on the ground.") : null,
                 !locked && dirty && mission.limits && vehicles.length ? el("p", {class: "fm-small"}, "The drones will leave the mission and join again with the new fence.") : null,
-                el("p", {class: "fm-small"}, "HARIS won't send a drone outside the fence, above the greatest height, or into or across a no-fly area. Each drone also keeps its own fence and its own return height. No-fly areas apply at every height.")];
+                el("p", {class: "fm-small"}, "HARIS won't send a drone outside the fence, above the greatest height, or into or across a no-fly area. Each drone also keeps its own fence and its own return height. No-fly areas apply at every height. Different heights keep drones apart where their paths cross; they are not a substitute for watching them.")];
         });
-        ["fm-radius", "fm-top", "fm-cruise", "fm-speed"].forEach(function (id) { $(id).disabled = locked || !has; });
+        $("fm-layers").textContent = layersNote();
+        ["fm-radius", "fm-top", "fm-cruise", "fm-spacing", "fm-speed"].forEach(function (id) { $(id).disabled = locked || !has; });
     }
 
     function droneParts() {
         var rows = vehicles.map(function (v) {
             var k = linkFor(v);
             return {id: v.id, name: v.name, link: v.link, control: v.control, air: inAir(v), state: v.flightState, notReady: k ? k.notReady || null : undefined,
-                address: k && k.address, board: k && k.board, message: v.message || null};
+                address: k && k.address, board: k && k.board, message: v.message || null,
+                height: mission.limits && mission.limits.layerSpacing && v.flyingHeight != null ? v.flyingHeight : null};
         });
         var others = links.filter(function (k) { return !k.id; }).map(function (k) {
             return {address: k.address, name: k.name, heard: k.heard != null && k.heard <= 10, radio: !!k.radio, known: k.known !== false, board: !!k.board,
@@ -581,6 +600,7 @@
                 var state = r.link === "lost" ? ["Link lost", "bad"] : r.control === "haris" ? ["HARIS is flying it", "ok"] : r.air ? ["You are flying it", "warn"] : ["On the ground", ""];
                 out.push(el("div", {class: "fm-drone"},
                     el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill " + state[1]}, state[0]),
+                        r.height != null ? el("span", {class: "fm-pill"}, "flies at " + r.height + " m") : null,
                         el("a", {href: "drone.html?id=" + encodeURIComponent(r.id), target: "haris-drone-" + r.id}, "Drone screen")),
                     r.address ? el("div", {class: "fm-buttons"},
                         r.control === "haris"

@@ -80,6 +80,8 @@ public class AgentVirtual extends Agent {
                 }
             //}
 
+        } else if (alive && Simulator.instance.getFieldMission().holds(this) != null) {
+            // A mission from here: like a real drone, it holds short of the fence or a no-fly area
         } else if (alive) {
             super.step(flockingEnabled);
             this.battery = this.battery > 0 ? this.battery - (baseBatteryPerTick() + (batteryVariance + Simulator.instance.getState().calculateRandomValueFor("batteryPerStep")) * perTickScale()) : 0;
