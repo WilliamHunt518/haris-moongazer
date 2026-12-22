@@ -60,7 +60,7 @@
     function say(text) {
         note = text;
         clearTimeout(noteTimer);
-        if (text) noteTimer = setTimeout(function () { note = null; render(); }, 9000);
+        if (text) noteTimer = setTimeout(function () { note = null; render(); }, text.length > 120 ? 30000 : 9000);
         render();
     }
 
@@ -239,6 +239,104 @@
             button.disabled = false;
             say("This computer couldn't give a location. Use a drone's position, or click the map.");
         }, {enableHighAccuracy: true, timeout: 15000});
+    }
+
+    // ----- Guessing no-fly areas from OpenStreetMap -----
+
+    var OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+    var MAX_GUESSES = 150;
+
+    function metres(a, b) {
+        var k = Math.cos(a.lat * Math.PI / 180);
+        return Math.hypot((a.lat - b.lat) * 111320, (a.lng - b.lng) * 111320 * k);
+    }
+
+    function shifted(p, north, east) {
+        return {lat: p.lat + north / 111320, lng: p.lng + east / (111320 * Math.cos(p.lat * Math.PI / 180))};
+    }
+
+    /** The outline pushed out from its middle by `margin` metres: mapped outlines are rarely exact. */
+    function widened(outline, margin) {
+        var mid = {lat: 0, lng: 0};
+        outline.forEach(function (p) { mid.lat += p.lat / outline.length; mid.lng += p.lng / outline.length; });
+        return outline.map(function (p) {
+            var d = metres(mid, p) || 1, k = Math.cos(mid.lat * Math.PI / 180);
+            return shifted(p, (p.lat - mid.lat) * 111320 * margin / d, (p.lng - mid.lng) * 111320 * k * margin / d);
+        });
+    }
+
+    /** A strip `half` metres either side of one stretch of a line (a row of trees, a power line). */
+    function strip(a, b, half) {
+        var k = Math.cos(a.lat * Math.PI / 180), n = (b.lat - a.lat) * 111320, e = (b.lng - a.lng) * 111320 * k, d = Math.hypot(n, e) || 1;
+        var un = n / d * half, ue = e / d * half;                 // along the line; (-ue, un) is across it
+        return [shifted(a, -un - ue, -ue + un), shifted(b, un - ue, ue + un), shifted(b, un + ue, ue - un), shifted(a, -un + ue, -ue - un)];
+    }
+
+    /** What an OpenStreetMap answer holds, as no-fly areas within `reach` metres of `centre`. Nothing here is certain. */
+    function guessesFrom(answer, centre, reach) {
+        var out = [];
+        var near = function (pts) { return pts.some(function (p) { return metres(centre, p) <= reach; }); };
+        var outline = function (geometry) {
+            var pts = (geometry || []).map(function (g) { return {lat: g.lat, lng: g.lon}; });
+            if (pts.length > 1 && metres(pts[0], pts[pts.length - 1]) < 0.01) pts.pop();
+            return pts;
+        };
+        var area = function (label, pts, margin) {
+            if (pts.length >= 3 && near(pts)) out.push({label: label, polygon: widened(pts, margin)});
+        };
+        (answer.elements || []).forEach(function (e) {
+            var t = e.tags || {}, name = typeof t.name === "string" ? t.name.slice(0, 30) : null;
+            if (e.type === "node" && t.natural === "tree") {
+                var crown = Number(t.diameter_crown);
+                var at = {lat: e.lat, lng: e.lon};
+                if (near([at])) out.push({label: name || "tree", centre: at, radius: Math.max(4, Math.min(20, (crown > 0 ? crown / 2 : 3) + 2))});
+            } else if (e.type === "way" && (t.power || t.natural === "tree_row" || t.barrier === "hedge")) {
+                var line = (e.geometry || []).map(function (g) { return {lat: g.lat, lng: g.lon}; });
+                var what = t.power ? "power line" : t.barrier ? "hedge" : "row of trees";
+                for (var i = 0; i + 1 < line.length; i++)
+                    if (near([line[i], line[i + 1]])) out.push({label: what, polygon: strip(line[i], line[i + 1], t.power ? 8 : 5)});
+            } else if (e.type === "way") {
+                area(name || (t.building ? "building" : "trees"), outline(e.geometry), t.building ? 2 : 3);
+            } else if (e.type === "relation") {
+                (e.members || []).forEach(function (m) {
+                    if (m.role === "outer") area(name || (t.building ? "building" : "trees"), outline(m.geometry), t.building ? 2 : 3);
+                });
+            }
+        });
+        return out;
+    }
+
+    function guess(button) {
+        if (!fence || !mission.hub) return;
+        var centre = mission.hub, reach = 0;
+        if (fence instanceof google.maps.Circle) { centre = point(fence.getCenter()); reach = fence.getRadius(); }
+        else fence.getPath().forEach(function (p) { reach = Math.max(reach, metres(centre, point(p))); });
+        reach = Math.min(2000, reach + 15);
+        var round = "(around:" + Math.round(reach + 30) + "," + centre.lat.toFixed(6) + "," + centre.lng.toFixed(6) + ");";
+        var query = "[out:json][timeout:20];(" + ['way["building"]', 'relation["building"]', 'node["natural"="tree"]', 'way["natural"~"^(wood|tree_row|scrub)$"]',
+            'way["landuse"~"^(forest|orchard)$"]', 'way["barrier"="hedge"]', 'way["power"~"^(line|minor_line)$"]'].map(function (q) { return q + round; }).join("") + ");out geom 400;";
+        button.disabled = true;
+        say("Asking OpenStreetMap what is mapped round the hub.");
+        var ask = function (i) {
+            return fetch(OVERPASS[i], {method: "POST", body: "data=" + encodeURIComponent(query), headers: {"Content-Type": "application/x-www-form-urlencoded"}})
+                .then(function (r) { if (!r.ok) throw new Error("answered " + r.status); return r.json(); })
+                .catch(function (e) { if (i + 1 < OVERPASS.length) return ask(i + 1); throw e; });
+        };
+        ask(0).then(function (answer) {
+            var found = guessesFrom(answer, centre, reach), kept = found.slice(0, MAX_GUESSES);
+            areas.filter(function (a) { return a.source === "guess"; }).forEach(function (a) { a.shape.setMap(null); });
+            areas = areas.filter(function (a) { return a.source !== "guess"; });
+            quiet = true;
+            kept.forEach(function (g) { addArea(g, g.label, "guess"); });
+            quiet = false;
+            if (kept.length) dirty = true;
+            say(kept.length
+                ? "OpenStreetMap has " + kept.length + " thing" + (kept.length > 1 ? "s" : "") + " here" + (found.length > kept.length ? " (the first " + kept.length + " of " + found.length + ")" : "")
+                    + ", now red on the map. It is a guess: single trees are often not mapped. Check each against the photograph, remove what is wrong, add what is missing, then press Use this fence."
+                : "OpenStreetMap has no buildings, trees or power lines mapped here. That doesn't mean there are none: look at the photograph and add them yourself.");
+        }).catch(function (e) {
+            say("Couldn't reach OpenStreetMap (" + e.message + "). Add the no-fly areas yourself.");
+        }).then(function () { button.disabled = false; render(); });
     }
 
     function number(id) {
@@ -425,7 +523,8 @@
                     drawShape("Click round the edge of the no-fly area. Click the first corner again to finish.", function (corners) {
                         addArea({polygon: corners}); dirty = true;
                     });
-                }}, "Draw a no-fly shape"));
+                }}, "Draw a no-fly shape"),
+                el("button", {type: "button", disabled: locked, title: "Asks OpenStreetMap what is mapped round the hub", onclick: function () { guess(this); }}, "Guess buildings and trees"));
         });
         redraw("fm-areas", [areas.map(function (a) { return a.n; }), locked], function () {
             if (!areas.length) return has ? el("p", {class: "fm-small"}, "No no-fly areas. Add one over each tree, building or wire that is taller than the flying height.") : null;

@@ -198,6 +198,8 @@ For flying somewhere new, with no scenario file: "I'm here, I want to connect my
 3. **Drones.** A drone that has been set up on the [Drones page](#the-drones-page) joins by itself when it is switched on and `fleet.py` is running. One that can't join is listed with the reason. Take off with the remote, then press **Hand over to HARIS** next to the drone. The fake drone and other adapters join in the same way.
 4. **Tasks.** Draw tasks with the map tools as in any sandbox, then **Run Auto Allocation** and **Confirm Allocation**. A task outside the fence, in a no-fly area, or whose line crosses one is refused, and the panel says why.
 
+**Guess buildings and trees** asks OpenStreetMap (the public Overpass servers, straight from the browser, with the position of the hub) for the buildings, mapped trees, woods, hedges and power lines inside the fence, and adds each as a red no-fly area marked "guessed". Outlines are widened by 2 to 3 m, and a line becomes a strip 5 m either side (8 m for a power line). It is only a first guess: single trees, sheds and garden walls are often not mapped, and nothing is read from the photograph itself. Check each one against the picture, remove what is wrong, add what is missing, then press **Use this fence**. Guessed areas are not in force before that either.
+
 What stays the same: HARIS never arms or takes off, the pilot's remote always wins, and every limit above is checked by the server and again by the adapter. What is new:
 
 - The fence, the heights and the no-fly areas can't be changed while any drone is in the air, and a new mission can't be started then either.
@@ -208,7 +210,7 @@ What stays the same: HARIS never arms or takes off, the pilot's remote always wi
 
 The mission is saved after every change to `local-data/missions/last.json`, on this computer only. `local-data` is ignored by git, because the file holds where you are. After a restart the panel offers **Carry on with the last mission**; saved tasks that no longer fit the fence are left out.
 
-Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the panel, fly to a task, fence locked in the air). Not yet tried outdoors. It needs the Google map, so it needs an internet connection for now.
+Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the panel, fly to a task, fence locked in the air). The guess was tested on a made-up OpenStreetMap answer only. Not yet tried outdoors. It needs the Google map, so it needs an internet connection for now.
 
 ## Fleet monitor and tablets
 
