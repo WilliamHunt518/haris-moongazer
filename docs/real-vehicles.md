@@ -174,6 +174,7 @@ python tools/vehicles/fleet.py            # then open http://localhost:44101/fle
 ```
 
 - **Plugged in by USB.** Plug in a flight controller (props off, battery unplugged). The page recognises it, saves a backup and shows what differs from the agreed settings. Give a new drone its number and name, tick that the props are off, and press the button. **Load an earlier backup** puts old settings back, for example to return a borrowed drone.
+- **Calibrate** (on a drone that has been set up, props off). *Compass:* outdoors, away from metal, turn the drone every way up while the page shows how much is covered. *Motion sensor:* put it in the six positions the page asks for and press Next in each. The drone does its own calibration; the page only guides you. Nothing is saved unless it worked. Afterwards, unplug the drone and plug it in again.
 - **Your drones.** The ones that have been set up, and what each is doing now.
 - **Radio links.** Add the port or address of each radio (`COM5`, `udpin:0.0.0.0:14550`). The helper runs one `mavlink_adapter.py` per link. When a drone that has been set up is switched on, it joins the running mission by itself, under its own name. A drone that hasn't been set up doesn't join. The mission must allow [real vehicles](#scenario-keys).
 
@@ -206,7 +207,7 @@ For each drone it:
 4. **Writes** those settings only, after you type `yes`, and reads each one back. If the drone refuses one, the others are put back. Unplug the drone and plug it in again to confirm that they survived a restart.
 5. **Lists what is left for you**, such as calibration, together with what the drone's own pre-arm checks say.
 
-It never arms, never writes to an armed drone, and never writes calibration: that belongs to each board. It does warn when two drones have identical calibration, because one was then copied from the other.
+It never arms, never writes to an armed drone, and never writes calibration: that belongs to each board. It does warn when two drones have identical calibration, because one was then copied from the other. It looks in the backups too, so calibrating one of the two doesn't hide the warning on the other. The Drones page can guide you through a new calibration.
 
 Backups and the list of known drones are kept in `local-data/drones` on that computer (not in git). `mavlink_adapter.py` uses the same list: without `--name`, a drone it knows appears in HARIS under the name you gave it.
 
@@ -214,7 +215,7 @@ The profile holds the safety checks, geofence, return-home height, speeds and mo
 
 The tool picks out flight controllers by their USB identity and leaves other serial devices, such as radio modules, alone. If it doesn't recognise yours, name the port with `--connect COM7`.
 
-Tested on ArduCopter 4.7 SITL, not yet on a real board. `tools/vehicles/check_drone_setup.py` repeats those tests: new drone, clashing numbers, copied calibration, refused values, a cable pulled half way, undo, loading a backup, and an armed drone.
+Tested on ArduCopter 4.7 SITL, not yet on a real board. `tools/vehicles/check_drone_setup.py` repeats those tests: new drone, clashing numbers, copied calibration, refused values, a cable pulled half way, undo, loading a backup, and an armed drone. `tools/vehicles/check_calibration.py` does the same for calibration, with known sensor errors to find: one that works, one that fails and one that is stopped, for each sensor.
 
 ## Simulated MAVLink drones (SITL)
 
