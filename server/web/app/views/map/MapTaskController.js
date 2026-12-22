@@ -324,7 +324,11 @@ var MapTaskController = {
             }
         }
     },
-    onTaskMarkerLeftClick: function (marker) {},
+    onTaskMarkerLeftClick: function (marker) {
+        // On a touch screen a tap opens the task's popup (a mouse uses right-click; a long press works too)
+        if (window.MG_TOUCH && window.MG_TOUCH.lastPointer !== "mouse")
+            MapTaskController.onTaskMarkerRightClick(marker);
+    },
     onTaskMarkerRightClick: function (marker) {
         var task = this.state.tasks.get(marker.id);
         MapTaskController.openTaskEditWindow(task, marker.getPosition());
