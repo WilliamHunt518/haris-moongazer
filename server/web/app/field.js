@@ -244,7 +244,7 @@
     // ----- Guessing no-fly areas from OpenStreetMap -----
 
     var OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
-    var MAX_GUESSES = 150;
+    var MAX_GUESSES = 150, GRID = 0.01, MOST = 20000;
 
     function metres(a, b) {
         var k = Math.cos(a.lat * Math.PI / 180);
@@ -312,9 +312,12 @@
         if (fence instanceof google.maps.Circle) { centre = point(fence.getCenter()); reach = fence.getRadius(); }
         else fence.getPath().forEach(function (p) { reach = Math.max(reach, metres(centre, point(p))); });
         reach = Math.min(2000, reach + 15);
-        var round = "(around:" + Math.round(reach + 30) + "," + centre.lat.toFixed(6) + "," + centre.lng.toFixed(6) + ");";
-        var query = "[out:json][timeout:20];(" + ['way["building"]', 'relation["building"]', 'node["natural"="tree"]', 'way["natural"~"^(wood|tree_row|scrub)$"]',
-            'way["landuse"~"^(forest|orchard)$"]', 'way["barrier"="hedge"]', 'way["power"~"^(line|minor_line)$"]'].map(function (q) { return q + round; }).join("") + ");out geom 400;";
+        // Not the exact spot: the question is for whole squares of a coarse grid (about 1 km), and only what is in reach is kept here
+        var dLat = reach / 111320, dLng = dLat / Math.cos(centre.lat * Math.PI / 180);
+        var box = "(" + [Math.floor((centre.lat - dLat) / GRID) * GRID, Math.floor((centre.lng - dLng) / GRID) * GRID,
+            Math.ceil((centre.lat + dLat) / GRID) * GRID, Math.ceil((centre.lng + dLng) / GRID) * GRID].map(function (v) { return v.toFixed(2); }).join(",") + ");";
+        var query = "[out:json][timeout:25];(" + ['way["building"]', 'relation["building"]', 'node["natural"="tree"]', 'way["natural"~"^(wood|tree_row|scrub)$"]',
+            'way["landuse"~"^(forest|orchard)$"]', 'way["barrier"="hedge"]', 'way["power"~"^(line|minor_line)$"]'].map(function (q) { return q + box; }).join("") + ");out geom " + MOST + ";";
         button.disabled = true;
         say("Asking OpenStreetMap what is mapped round the hub.");
         var ask = function (i) {
@@ -330,7 +333,8 @@
             kept.forEach(function (g) { addArea(g, g.label, "guess"); });
             quiet = false;
             if (kept.length) dirty = true;
-            say(kept.length
+            if ((answer.elements || []).length >= MOST) say("OpenStreetMap has too much mapped round here to read it all, so some buildings may be missing below. Check against the photograph.");
+            else say(kept.length
                 ? "OpenStreetMap has " + kept.length + " thing" + (kept.length > 1 ? "s" : "") + " here" + (found.length > kept.length ? " (the first " + kept.length + " of " + found.length + ")" : "")
                     + ", now red on the map. It is a guess: single trees are often not mapped. Check each against the photograph, remove what is wrong, add what is missing, then press Use this fence."
                 : "OpenStreetMap has no buildings, trees or power lines mapped here. That doesn't mean there are none: look at the photograph and add them yourself.");
