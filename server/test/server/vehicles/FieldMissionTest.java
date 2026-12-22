@@ -178,6 +178,27 @@ class FieldMissionTest {
     }
 
     @Test
+    void aSimulatedDroneHoldsShortOfANoFlyAreaAsARealOneWould(@TempDir File dir) throws Exception {
+        Simulator sim = new Simulator();
+        FieldMission mission = sim.getFieldMission();
+        mission.setFolder(dir);
+        mission.start();
+        mission.setHub(HUB);
+        mission.setLimits(limits());                                     // the birch: 4 m round a point north of the hub
+        server.model.agents.Agent a = sim.getAgentController().addVirtualAgent(50.92935, -1.4080, 0);   // south of it
+        a.setRoute(List.of(new Coordinate(50.92960, -1.4080)));          // straight through the birch
+        assertNotNull(mission.holds(a));
+        Coordinate before = a.getCoordinate();
+        a.step(false);
+        assertEquals(0.0, a.getCoordinate().getDistance(before), 0.01);  // it didn't move
+        assertTrue(String.valueOf(((Map<?, ?>) ((List<?>) mission.view().get("drones")).get(0)).get("message")).contains("no-fly"));
+        a.setRoute(List.of(new Coordinate(50.92935, -1.4082)));          // sideways, clear of it
+        assertNull(mission.holds(a));
+        a.setRoute(List.of(new Coordinate(50.9300, -1.4080 + 0.001)));   // outside the 25 m fence
+        assertNotNull(mission.holds(a));
+    }
+
+    @Test
     void aSimulatedDroneJoinsBesideTheHubOnlyOnceTheFenceIsSet(@TempDir File dir) throws Exception {
         Simulator sim = new Simulator();
         FieldMission mission = sim.getFieldMission();

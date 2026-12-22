@@ -138,6 +138,29 @@ public class FieldMission {
         return agent.getId();
     }
 
+    private final Map<String, String> held = new java.util.concurrent.ConcurrentHashMap<>();   // simulated drone -> why it holds
+
+    /**
+     * Why a simulated drone must not fly its next leg, or null. A real drone holds when its next waypoint is outside
+     * the fence or the straight line to it crosses a no-fly area; a simulated one does the same, so that a rehearsal
+     * shows what the real flight would do. Called on every step of a simulated drone.
+     */
+    public String holds(Agent agent) {
+        if (!active || limits == null) return null;
+        Coordinate next;
+        synchronized (agent.getRoute()) {
+            next = agent.getRoute().isEmpty() ? null : agent.getRoute().get(0);
+        }
+        VehicleGateway gateway = simulator.getVehicleGateway();
+        String why = next == null ? null : gateway.refuseLeg(agent.getCoordinate(), next, gateway.flyingHeight(agent.getId()));
+        if (why == null) {
+            held.remove(agent.getId());
+        } else if (!why.equals(held.put(agent.getId(), why))) {
+            LOGGER.info(String.format("%s; FLDHLD; Simulated drone holds (id, reason); %s; next waypoint is %s;", time(), agent.getId(), why));
+        }
+        return why;
+    }
+
     /**
      * A simulated drone in this mission flies as a real one would: at the mission's speed and flying height, not at the
      * simulator's 12 m/s. Then a rehearsal takes as long as the real thing.
@@ -363,6 +386,8 @@ public class FieldMission {
             d.put("altitude", Math.round(agent.getAltitude() * 10) / 10.0);
             if (limits != null) d.put("flyingHeight", simulator.getVehicleGateway().flyingHeight(agent.getId()));
             d.put("working", agent.getTask() != null);
+            if (agent.isSimulated() && held.get(agent.getId()) != null)
+                d.put("message", "Mission cut short: next waypoint is " + held.get(agent.getId()));
             drones.add(d);
         }
         m.put("drones", drones);

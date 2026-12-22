@@ -180,6 +180,12 @@ public class VehicleGateway {
         return null;
     }
 
+    /** Why this straight leg can't be flown at this height under the current limits, or null. */
+    public String refuseLeg(Coordinate from, Coordinate to, double altitude) {
+        SafetyPolicy p = policy;
+        return p == null ? null : p.checkLeg(from, to, altitude);
+    }
+
     /** Why a task with these points can't be flown under the current limits, or null. */
     public String refuseRoute(List<Coordinate> points) {
         SafetyPolicy p = policy;
