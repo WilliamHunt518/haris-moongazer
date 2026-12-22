@@ -163,6 +163,10 @@ public class RegionTask extends PatrolTask {
         return points;
     }
 
+    public List<Coordinate> getCorners() {
+        return Arrays.asList(nw, ne, se, sw);
+    }
+
     public synchronized void updateCorners(Coordinate nw, Coordinate ne, Coordinate se, Coordinate sw) {
         this.nw = nw;
         this.ne = ne;

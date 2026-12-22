@@ -18,7 +18,8 @@ Who flies:
   * PX4 works the same way with its own modes: hand over from HOLD or POSITION, HARIS flies in OFFBOARD (targets are
     streamed at 5 Hz, as PX4 requires, and paced to the scenario's speed), and any other mode is the pilot's. If this
     program stops, PX4's own offboard-loss failsafe (COM_OBL_RC_ACT) takes over within a second.
-  * Every target is checked here as well as in HARIS: geofence (the whole straight line, not just its end), height and speed.
+  * Every target is checked here as well as in HARIS: geofence and no-fly areas (the whole straight line, not just its end),
+    height and speed.
   * HARIS silent for linkLossSeconds: hold, or return home, as the scenario says.
   * The drone silent: telemetry to HARIS stops, so HARIS shows the link as stale, then lost. What the drone does about a lost
     radio is up to its own failsafe: set FS_GCS_ENABLE on the drone.
@@ -118,14 +119,26 @@ class Limits:
         c = fence.get("centre")
         self.centre = (c["lat"], c["lng"]) if c else None
         self.radius = float(fence.get("radius", 0))
+        # No-fly areas inside the fence (trees, buildings), at every height: (polygon, centre, radius)
+        self.keep_out = [([(p["lat"], p["lng"]) for p in k.get("polygon", [])],
+                          (k["centre"]["lat"], k["centre"]["lng"]) if k.get("centre") else None, float(k.get("radius", 0)))
+                         for k in d.get("keepOut") or []]
+
+    @staticmethod
+    def within(polygon, p):
+        hit = False
+        for (ay, ax), (by, bx) in zip(polygon, polygon[1:] + polygon[:1]):
+            if (ay > p[0]) != (by > p[0]) and p[1] < (bx - ax) * (p[0] - ay) / (by - ay) + ax:
+                hit = not hit
+        return hit
 
     def inside(self, p):
+        """Inside the fence and in no no-fly area."""
+        for polygon, centre, radius in self.keep_out:
+            if self.within(polygon, p) if len(polygon) >= 3 else centre is not None and dist(centre, p) <= radius:
+                return False
         if len(self.polygon) >= 3:
-            hit = False
-            for (ay, ax), (by, bx) in zip(self.polygon, self.polygon[1:] + self.polygon[:1]):
-                if (ay > p[0]) != (by > p[0]) and p[1] < (bx - ax) * (p[0] - ay) / (by - ay) + ax:
-                    hit = not hit
-            return hit
+            return self.within(self.polygon, p)
         return self.centre is not None and dist(self.centre, p) <= self.radius
 
     def refuse(self, start, end, alt):
@@ -138,7 +151,7 @@ class Limits:
             return "below the %g m minimum" % self.min_alt
         n = max(1, int(dist(start, end)))     # about every metre
         if not all(self.inside((start[0] + (end[0] - start[0]) * i / n, start[1] + (end[1] - start[1]) * i / n)) for i in range(n + 1)):
-            return "outside the geofence"
+            return "outside the geofence, or across a no-fly area"
         return None
 
 
@@ -443,7 +456,7 @@ class Drone:
         if limits is None:
             return "no limits yet: HARIS has not answered"
         if not limits.inside(self.pos):
-            return "outside the geofence"
+            return "outside the geofence, or in a no-fly area"
         if self.alt > limits.max_alt:
             return "above the %g m limit" % limits.max_alt
         return None

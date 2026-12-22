@@ -1,0 +1,559 @@
+/*
+ * A mission from where you are (sandbox.html?field=1): "I'm here, I want to connect my drones and build a mission now".
+ * This is the sandbox with one more panel, at the top of the right-hand side. The panel says where the hub is, holds the
+ * fence, the heights and the no-fly areas, lists the drones that have joined, and always shows ONE next step for the
+ * person ("Your turn") apart from what HARIS is doing or waiting for.
+ *
+ * The server keeps the mission (GET /mission, POST /mission/...; server.vehicles.FieldMission) and checks every limit
+ * again; nothing here is trusted. The fence and the heights only come into force when "Use this fence" is pressed, and
+ * they can't change while a drone is in the air. Drones are listed from GET /vehicles (those that have joined) and
+ * GET /fleet (what the drone helper hears on each radio link). See docs/real-vehicles.md.
+ *
+ * Plain script, no framework, in the style of app/fleet/fleet.js.
+ */
+(function () {
+    "use strict";
+    try { if (!new URLSearchParams(window.location.search).get("field")) return; } catch (e) { return; }
+    document.documentElement.classList.add("field-mode");
+
+    // What the form starts with. The person sees each number and presses the button; the flying height has no default.
+    var START = {radius: 25, top: 20, speed: 2};
+    var NO_FLY_RADIUS = 5;
+    var COLOURS = {fence: "#1f7a4d", draft: "#e07b00", noFly: "#c62828"};
+
+    var map, panel, drawer;
+    var mission = {}, vehicles = [], links = [], helper = false;
+    var fence = null;              // google.maps.Circle or Polygon: what the form will send
+    var areas = [];                // {n, label, source, shape}
+    var nextArea = 1;
+    var dirty = false, quiet = false, synced = null, picking = null, note = null, noteTimer, armedRestart = false;
+    var drawn = {}, folded = {};
+
+    function $(id) { return document.getElementById(id); }
+
+    /** el("p", {class: "x"}, "text", child...): all text goes in as text, because names come from people and drones. */
+    function el(tag, attrs) {
+        var e = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (k) {
+            if (k === "onclick") e.addEventListener("click", attrs[k]);
+            else if (k === "oninput") e.addEventListener("input", attrs[k]);
+            else if (attrs[k] === true) e.setAttribute(k, "");
+            else if (attrs[k] !== false && attrs[k] != null) e.setAttribute(k, attrs[k]);
+        });
+        [].slice.call(arguments, 2).forEach(function add(c) {
+            if (Array.isArray(c)) c.forEach(add);
+            else if (c != null && c !== false) e.append(c);
+        });
+        return e;
+    }
+
+    /** Redraws a part only when what it shows has changed, so a button isn't replaced under the finger. */
+    function redraw(id, data, make) {
+        var key = JSON.stringify(data);
+        if (drawn[id] === key) return;
+        drawn[id] = key;
+        var parts = [];
+        (function flat(x) { if (Array.isArray(x)) x.forEach(flat); else if (x) parts.push(x); })(make(data));
+        $(id).replaceChildren.apply($(id), parts);
+    }
+
+    function say(text) {
+        note = text;
+        clearTimeout(noteTimer);
+        if (text) noteTimer = setTimeout(function () { note = null; render(); }, 9000);
+        render();
+    }
+
+    function post(path, body, header) {
+        var headers = {"Content-Type": "application/json"};
+        headers[header || "X-HARIS-Mission"] = "1";
+        return fetch(path, {method: "POST", headers: headers, body: JSON.stringify(body || {})}).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (j) {
+                if (!r.ok) throw new Error(j.error || "HARIS answered " + r.status);
+                return j;
+            });
+        });
+    }
+
+    function getJson(path) {
+        return fetch(path).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    }
+
+    // ----- Shapes on the map -----
+
+    function point(latLng) { return {lat: latLng.lat(), lng: latLng.lng()}; }
+
+    function describe(shape) {
+        if (shape instanceof google.maps.Circle) return {centre: point(shape.getCenter()), radius: Math.round(shape.getRadius() * 10) / 10};
+        return {polygon: shape.getPath().getArray().map(point)};
+    }
+
+    function make(spec, colour, changed) {
+        var style = {map: map, strokeColor: colour, strokeWeight: 3, fillColor: colour, fillOpacity: colour === COLOURS.noFly ? 0.3 : 0.06,
+            clickable: false, editable: !mission.airborne, zIndex: colour === COLOURS.noFly ? 3 : 2};
+        var shape;
+        if (spec.polygon) {
+            shape = new google.maps.Polygon(Object.assign(style, {paths: spec.polygon}));
+            ["set_at", "insert_at", "remove_at"].forEach(function (e) { google.maps.event.addListener(shape.getPath(), e, changed); });
+        } else {
+            shape = new google.maps.Circle(Object.assign(style, {center: spec.centre, radius: spec.radius}));
+            ["radius_changed", "center_changed"].forEach(function (e) { google.maps.event.addListener(shape, e, changed); });
+        }
+        return shape;
+    }
+
+    function touched() {
+        if (quiet) return;
+        dirty = true;
+        fillRadius();
+        render();
+    }
+
+    function setFence(spec) {
+        if (fence) fence.setMap(null);
+        fence = spec ? make(spec, COLOURS.draft, touched) : null;
+        fillRadius();
+    }
+
+    function addArea(spec, label, source) {
+        var a = {n: nextArea++, label: label || "", source: source || "drawn"};
+        a.shape = make(spec, COLOURS.noFly, touched);
+        areas.push(a);
+        return a;
+    }
+
+    function fillRadius() {
+        var circle = fence instanceof google.maps.Circle;
+        $("fm-radius-row").hidden = !circle;
+        $("fm-shape-note").hidden = !fence || circle;
+        if (circle && document.activeElement !== $("fm-radius")) $("fm-radius").value = Math.round(fence.getRadius());
+    }
+
+    /** Takes the fence, the numbers and the no-fly areas from the server, unless the person is part way through a change. */
+    function sync() {
+        var l = mission.limits || null, key = JSON.stringify(l);
+        if (dirty || key === synced) return;
+        synced = key;
+        quiet = true;
+        areas.forEach(function (a) { a.shape.setMap(null); });
+        areas = [];
+        if (l) {
+            setFence(l.geofence);
+            (l.keepOut || []).forEach(function (k) { addArea(k, k.label, k.source); });
+            $("fm-top").value = l.maxAltitude;
+            $("fm-cruise").value = l.cruiseAltitude;
+            $("fm-speed").value = l.maxSpeed;
+            fit();
+        } else {
+            setFence(mission.hub ? {centre: mission.hub, radius: START.radius} : null);
+        }
+        quiet = false;
+    }
+
+    function fit() {
+        if (!fence) return;
+        var b = new google.maps.LatLngBounds();
+        if (fence instanceof google.maps.Circle) b.union(fence.getBounds());
+        else fence.getPath().forEach(function (p) { b.extend(p); });
+        map.fitBounds(b, 40);
+        // closer than this there is often no picture of the ground
+        google.maps.event.addListenerOnce(map, "idle", function () { if (map.getZoom() > 20) map.setZoom(20); });
+    }
+
+    function colour() {
+        var locked = !!mission.airborne, inForce = !!mission.limits && !dirty;
+        if (fence) fence.setOptions({strokeColor: inForce ? COLOURS.fence : COLOURS.draft, fillColor: inForce ? COLOURS.fence : COLOURS.draft, editable: !locked});
+        areas.forEach(function (a) { a.shape.setOptions({editable: !locked}); });
+    }
+
+    /** The next click on the map goes to `then`, instead of to the map tools. */
+    function pick(what, then) {
+        cancelPick();
+        var listener = google.maps.event.addListener(map, "click", function (e) {
+            cancelPick();
+            then(point(e.latLng));
+        });
+        map.setOptions({draggableCursor: "crosshair"});
+        picking = {what: what, listener: listener};
+        render();
+    }
+
+    function cancelPick() {
+        if (picking && picking.listener) google.maps.event.removeListener(picking.listener);
+        if (drawer) drawer.setDrawingMode(null);
+        if (map) map.setOptions({draggableCursor: null});
+        picking = null;
+    }
+
+    /** Draws a shape with three or more corners, then hands it to `then`. */
+    function drawShape(what, then) {
+        cancelPick();
+        if (!drawer) {
+            drawer = new google.maps.drawing.DrawingManager({map: map, drawingControl: false,
+                polygonOptions: {strokeColor: COLOURS.draft, fillOpacity: 0.1}});
+            google.maps.event.addListener(drawer, "polygoncomplete", function (p) {
+                var corners = p.getPath().getArray().map(point), done = picking && picking.then;
+                p.setMap(null);
+                cancelPick();
+                if (corners.length >= 3 && done) done(corners);
+                else say("A shape needs three or more corners.");
+                render();
+            });
+        }
+        drawer.setDrawingMode(google.maps.drawing.OverlayType.POLYGON);
+        picking = {what: what, then: then};
+        render();
+    }
+
+    // ----- What the buttons do -----
+
+    function setHub(p) {
+        var first = !mission.hub;
+        post("mission/hub", p).then(function () {
+            mission.hub = p;
+            if (first || !fence) {
+                quiet = true;
+                setFence({centre: p, radius: Number($("fm-radius").value) || START.radius});
+                quiet = false;
+                fit();
+            } else map.panTo(p);
+            say(null);
+            refresh();
+        }).catch(function (e) { say(e.message); });
+    }
+
+    function typedPosition() {
+        var m = $("fm-typed").value.trim().match(/^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/);
+        if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return say("Type the position as latitude, longitude. For example 50.9294, -1.4080");
+        setHub({lat: Number(m[1]), lng: Number(m[2])});
+    }
+
+    function devicePosition(button) {
+        if (!navigator.geolocation) return say("This browser can't give a location.");
+        button.disabled = true;
+        navigator.geolocation.getCurrentPosition(function (g) {
+            button.disabled = false;
+            setHub({lat: g.coords.latitude, lng: g.coords.longitude});
+            say("This computer thinks it is within " + Math.round(g.coords.accuracy) + " m of there. Check it against the map and move the hub if it is wrong.");
+        }, function () {
+            button.disabled = false;
+            say("This computer couldn't give a location. Use a drone's position, or click the map.");
+        }, {enableHighAccuracy: true, timeout: 15000});
+    }
+
+    function number(id) {
+        var v = $(id).value.trim();
+        return v === "" || isNaN(Number(v)) ? undefined : Number(v);
+    }
+
+    function useFence(button) {
+        if (!fence) return say("Say where you are first.");
+        var body = {geofence: describe(fence), maxAltitude: number("fm-top"), cruiseAltitude: number("fm-cruise"), maxSpeed: number("fm-speed"),
+            keepOut: areas.map(function (a) { return Object.assign({label: a.label.trim() || "no-fly area " + a.n, source: a.source}, describe(a.shape)); })};
+        button.disabled = true;
+        post("mission/limits", body).then(function () {
+            dirty = false;
+            synced = null;
+            say(null);
+            return refresh();
+        }).catch(function (e) { say(e.message); }).then(function () { button.disabled = false; });
+    }
+
+    function handOver(k, type, button) {
+        button.disabled = true;
+        post("fleet/action", {type: type, address: k.address, board: k.board}, "X-HARIS-Fleet")
+            .catch(function (e) { say("That didn't get through: " + e.message); })
+            .then(function () { setTimeout(function () { button.disabled = false; }, 1500); });
+    }
+
+    function startAgain(button) {
+        if (!armedRestart && mission.active && (mission.hub || mission.limits)) {
+            armedRestart = true;
+            button.textContent = "Press again to clear this mission";
+            setTimeout(function () { armedRestart = false; drawn["fm-foot"] = null; render(); }, 5000);
+            return;
+        }
+        post("mission/start").then(function () { window.location.reload(); }).catch(function (e) { say(e.message); });
+    }
+
+    // ----- The panel -----
+
+    function build() {
+        var field = function (id, label, unit, attrs) {
+            return el("label", {class: "fm-field"}, el("span", {}, label),
+                el("input", Object.assign({id: id, type: "number", inputmode: "decimal", oninput: function () { dirty = true; render(); }}, attrs)), el("em", {}, unit));
+        };
+        panel = el("section", {id: "fm-panel", "aria-label": "Mission from here"},
+            el("h2", {}, "Mission from here"),
+            el("div", {id: "fm-turn"}),
+            el("p", {id: "fm-note", class: "fm-note", role: "alert", hidden: true}),
+            el("details", {id: "fm-where", class: "fm-card", open: true}, el("summary", {}, "1. Where I am, and the hub"),
+                el("div", {id: "fm-where-body"}),
+                el("div", {class: "fm-row"}, el("input", {id: "fm-typed", type: "text", placeholder: "latitude, longitude", "aria-label": "Latitude, longitude"}),
+                    el("button", {type: "button", onclick: typedPosition}, "Go"))),
+            el("details", {id: "fm-fence", class: "fm-card", open: true}, el("summary", {}, "2. Fence, heights and no-fly areas"),
+                el("div", {id: "fm-radius-row"}, field("fm-radius", "Fence radius", "m", {min: 5, max: 2000, step: 1, value: START.radius})),
+                el("p", {id: "fm-shape-note", class: "fm-small", hidden: true}, "The fence is the shape on the map. Drag its corners to change it."),
+                field("fm-top", "Never above", "m", {min: 3, max: 120, step: 1, value: START.top}),
+                field("fm-cruise", "Flying height", "m", {min: 2, max: 120, step: 1, placeholder: "choose"}),
+                field("fm-speed", "Speed", "m/s", {min: 0.5, max: 15, step: 0.5, value: START.speed}),
+                el("div", {id: "fm-fence-tools"}),
+                el("div", {id: "fm-areas"}),
+                el("div", {id: "fm-fence-go"})),
+            el("details", {id: "fm-drones", class: "fm-card", open: true}, el("summary", {}, "3. Drones"), el("div", {id: "fm-drones-body"})),
+            el("div", {id: "fm-foot", class: "fm-foot"}));
+        var control = $("control"), brand = control.querySelector(".mg-panel-brand");
+        if (brand) brand.after(panel); else control.prepend(panel);
+        $("fm-radius").addEventListener("input", function () {
+            var r = Number(this.value);
+            if (fence instanceof google.maps.Circle && r >= 5 && r <= 2000) { quiet = true; fence.setRadius(r); quiet = false; }
+        });
+        $("fm-typed").addEventListener("keydown", function (e) { if (e.key === "Enter") typedPosition(); });
+    }
+
+    function turn(yours, text, more) {
+        return el("p", {class: "fm-turn " + (yours ? "you" : "haris"), role: "status"},
+            el("strong", {}, yours ? "Your turn" : "HARIS is working"), text, more ? el("span", {}, more) : null);
+    }
+
+    function count(key) {
+        var s = window.simulator && simulator.state, v = s && s.get(key);
+        return v ? Object.keys(v).length : 0;
+    }
+
+    function taskCount() {
+        var s = window.simulator && simulator.state;
+        return s && s.tasks ? s.tasks.length : 0;
+    }
+
+    function linkFor(v) { return links.filter(function (k) { return k.id === v.id; })[0]; }
+
+    function inAir(v) {
+        var k = linkFor(v);
+        return v.link !== "lost" && (["flying", "rth", "landing"].indexOf(v.flightState) >= 0 || (k && k.alt > 1));
+    }
+
+    /** The one next step, and what HARIS is doing meanwhile. */
+    function steps() {
+        if (picking) return [turn(true, picking.what, null)];
+        if (!mission.active) return [turn(true, "Start a new mission. Nothing is on the map yet.")];
+        if (!mission.hub) return [turn(true, "Say where you are: use a drone's position, click the map, or type it in below.",
+            mission.saved ? "Or carry on with the mission saved on this computer." : null)];
+        if (!mission.limits) return [turn(true, "Check the orange fence on the map, choose the flying height, then press Use this fence.",
+            "Drag the fence's dots to move or resize it. No drone can join until this is done.")];
+        if (dirty) return [turn(true, "You changed the fence or a number. Press Use this fence to put the change in force.", "Until then the old fence applies.")];
+        var waiting = links.filter(function (k) { return !k.id; });
+        if (!vehicles.some(function (v) { return v.link !== "lost"; })) return [turn(true, helper ? "Switch on a drone that has been set up, and its radio." : "Start the drone helper on this computer, then switch on your drones.",
+            helper ? null : "In the HARIS folder: python tools/vehicles/fleet.py"),
+            turn(false, "Waiting for a drone to join." + (waiting.length ? " It can hear " + waiting.length + " radio link" + (waiting.length > 1 ? "s" : "") + " with no drone ready yet." : ""))];
+        var up = vehicles.filter(inAir);
+        var editing = window.simulator && simulator.state.getEditMode() === 2;
+        if (!taskCount()) return [turn(true, (editing ? "Draw a task inside the fence: choose" : "Press Task Edit, below. Then draw a task inside the fence: choose")
+            + " a tool at the right-hand edge of the map, then click or drag on the map.",
+            up.length ? "There are no tasks left, so the drones are holding still. You can also land them with your remote." : null)];
+        if (!up.length) return [turn(true, "Take off with your remote and hold at about " + mission.limits.cruiseAltitude + " m.", "HARIS never takes off or arms a drone.")];
+        var mine = up.filter(function (v) { return v.control !== "haris"; });
+        var ready = mine.filter(function (v) { var k = linkFor(v); return k && !k.notReady; });
+        var out = [];
+        if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below.", "Or fly on by remote: nothing moves until you hand over."));
+        else if (!count("allocation") && !count("tempAllocation") && up.length > mine.length)
+            out.push(turn(true, (editing ? "" : "Press Task Edit, then ") + "Press Run Auto Allocation to share out the tasks.".replace(/^Press/, editing ? "Press" : "press")));
+        else if (!count("allocation") && count("tempAllocation")) out.push(turn(true, "Check the lines on the map, then press Confirm Allocation."));
+        else if (mine.length === up.length) {
+            var k = linkFor(mine[0]);
+            out.push(turn(true, k ? "Get " + mine[0].name + " ready to hand over: " + k.notReady + "." : "Switch " + mine[0].name + " to HARIS control on its own remote or app."));
+        }
+        var flown = up.length - mine.length;
+        if (flown) out.push(turn(false, "HARIS is flying " + flown + " drone" + (flown > 1 ? "s" : "") + ".", "Keep the remote in your hand. Moving its mode switch takes the drone back at once."));
+        return out;
+    }
+
+    function positionOf(k) {
+        var p = k.signal && k.signal.position;
+        if (Array.isArray(p) && p.length >= 2) return {lat: p[0], lng: p[1]};
+        return p && p.lat != null ? {lat: p.lat, lng: p.lng} : null;
+    }
+
+    function whereButtons() {
+        var gps = links.map(function (k) { return {name: k.name || "the drone on " + k.address, at: positionOf(k)}; }).filter(function (g) { return g.at; });
+        redraw("fm-where-body", [gps.map(function (g) { return g.name; }), !!mission.hub, !!mission.saved, mission.saved, !!mission.airborne], function () {
+            var word = mission.hub ? "Move the hub to " : "I'm at ";
+            return [
+                mission.hub ? el("p", {class: "fm-small"}, "The hub is on the map. It marks your base: a drone that returns home goes back to where it took off, not to the hub.") : null,
+                el("div", {class: "fm-buttons"},
+                    gps.map(function (g, i) {
+                        return el("button", {type: "button", class: mission.hub ? "" : "main", onclick: function () {
+                            var now = links.map(function (k) { return {name: k.name || "the drone on " + k.address, at: positionOf(k)}; })
+                                .filter(function (x) { return x.at && x.name === g.name; })[0];
+                            if (now) setHub(now.at); else say("No position from " + g.name + " just now.");
+                        }}, word + g.name + (mission.hub ? "" : "'s position"));
+                    }),
+                    el("button", {type: "button", onclick: function () { pick("Click the map where the hub should be.", setHub); }}, mission.hub ? "Move the hub: click the map" : "Click the map"),
+                    el("button", {type: "button", onclick: function () { devicePosition(this); }}, "Use this computer's location")),
+                mission.saved && !mission.hub ? el("div", {class: "fm-saved"},
+                    el("p", {class: "fm-small"}, "Saved on this computer" + (mission.saved.savedAt ? " on " + new Date(mission.saved.savedAt).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "")
+                        + ": a hub" + (mission.saved.fence ? ", a fence" : "") + " and " + mission.saved.tasks + " task" + (mission.saved.tasks === 1 ? "" : "s") + "."),
+                    el("button", {type: "button", onclick: function () {
+                        post("mission/restore").then(function (j) {
+                            synced = null;
+                            say(j.tasksLeftOut ? j.tasksLeftOut + " saved task" + (j.tasksLeftOut > 1 ? "s" : "") + " didn't fit the fence and were left out." : null);
+                            refresh();
+                        }).catch(function (e) { say(e.message); });
+                    }}, "Carry on with the last mission")) : null];
+        });
+    }
+
+    function fenceParts() {
+        var locked = !!mission.airborne, has = !!fence;
+        redraw("fm-fence-tools", [locked, has, fence instanceof google.maps.Circle], function () {
+            if (!has) return el("p", {class: "fm-small"}, "Say where you are first. The fence starts around the hub.");
+            return el("div", {class: "fm-buttons"},
+                el("button", {type: "button", disabled: locked, onclick: function () {
+                    drawShape("Click the corners of the fence on the map. Click the first corner again to finish.", function (corners) {
+                        setFence({polygon: corners}); dirty = true;
+                    });
+                }}, "Draw the fence as a shape"),
+                fence instanceof google.maps.Circle ? null : el("button", {type: "button", disabled: locked, onclick: function () {
+                    setFence({centre: mission.hub, radius: START.radius}); dirty = true; render();
+                }}, "Back to a circle round the hub"),
+                el("button", {type: "button", disabled: locked, onclick: function () {
+                    pick("Click the map on the tree, building or other thing to keep away from.", function (p) {
+                        addArea({centre: p, radius: NO_FLY_RADIUS}); dirty = true; render();
+                    });
+                }}, "Add a no-fly circle"),
+                el("button", {type: "button", disabled: locked, onclick: function () {
+                    drawShape("Click round the edge of the no-fly area. Click the first corner again to finish.", function (corners) {
+                        addArea({polygon: corners}); dirty = true;
+                    });
+                }}, "Draw a no-fly shape"));
+        });
+        redraw("fm-areas", [areas.map(function (a) { return a.n; }), locked], function () {
+            if (!areas.length) return has ? el("p", {class: "fm-small"}, "No no-fly areas. Add one over each tree, building or wire that is taller than the flying height.") : null;
+            return [el("h4", {}, "No-fly areas (red on the map)"), areas.map(function (a) {
+                return el("div", {class: "fm-row"},
+                    el("input", {type: "text", value: a.label, placeholder: "What is it? e.g. birch", maxlength: 40, disabled: locked, "aria-label": "Name of no-fly area " + a.n,
+                        oninput: function () { a.label = this.value; dirty = true; render(); }}),
+                    a.source === "guess" ? el("span", {class: "fm-pill"}, "guessed") : null,
+                    el("button", {type: "button", disabled: locked, onclick: function () {
+                        a.shape.setMap(null);
+                        areas = areas.filter(function (x) { return x !== a; });
+                        dirty = true; render();
+                    }}, "Remove"));
+            })];
+        });
+        redraw("fm-fence-go", [locked, mission.airborne, has, dirty, !!mission.limits, vehicles.length], function () {
+            if (!has) return null;
+            return [
+                el("button", {type: "button", class: "main", disabled: locked || (!dirty && !!mission.limits), onclick: function () { useFence(this); }},
+                    mission.limits && !dirty ? "This fence is in force" : "Use this fence"),
+                locked ? el("p", {class: "fm-small"}, mission.airborne + " is in the air. The fence, heights and no-fly areas can only change while every drone is on the ground.") : null,
+                !locked && dirty && mission.limits && vehicles.length ? el("p", {class: "fm-small"}, "The drones will leave the mission and join again with the new fence.") : null,
+                el("p", {class: "fm-small"}, "HARIS won't send a drone outside the fence, above the greatest height, or into or across a no-fly area. Each drone also keeps its own fence and its own return height. No-fly areas apply at every height.")];
+        });
+        ["fm-radius", "fm-top", "fm-cruise", "fm-speed"].forEach(function (id) { $(id).disabled = locked || !has; });
+    }
+
+    function droneParts() {
+        var rows = vehicles.map(function (v) {
+            var k = linkFor(v);
+            return {id: v.id, name: v.name, link: v.link, control: v.control, air: inAir(v), state: v.flightState, notReady: k ? k.notReady || null : undefined,
+                address: k && k.address, board: k && k.board, message: v.message || null};
+        });
+        var others = links.filter(function (k) { return !k.id; }).map(function (k) {
+            return {address: k.address, name: k.name, heard: k.heard != null && k.heard <= 10, radio: !!k.radio, known: k.known !== false, board: !!k.board,
+                problem: k.problem || null, running: k.running !== false};
+        });
+        redraw("fm-drones-body", [rows, others, helper, !!mission.limits], function () {
+            var out = [];
+            rows.forEach(function (r) {
+                var state = r.link === "lost" ? ["Link lost", "bad"] : r.control === "haris" ? ["HARIS is flying it", "ok"] : r.air ? ["You are flying it", "warn"] : ["On the ground", ""];
+                out.push(el("div", {class: "fm-drone"},
+                    el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill " + state[1]}, state[0]),
+                        el("a", {href: "drone.html?id=" + encodeURIComponent(r.id), target: "haris-drone-" + r.id}, "Drone screen")),
+                    r.address ? el("div", {class: "fm-buttons"},
+                        r.control === "haris"
+                            ? el("button", {type: "button", onclick: function () { handOver(r, "hold", this); }}, "Hold still")
+                            : el("button", {type: "button", class: "main", disabled: !!r.notReady, onclick: function () { handOver(r, "handover", this); }}, "Hand over to HARIS")) : null,
+                    r.address && r.notReady && r.control !== "haris" ? el("p", {class: "fm-small"}, "Can't hand over yet: " + r.notReady) : null,
+                    r.message ? el("p", {class: "fm-small"}, r.message) : null,
+                    r.address === undefined && r.control !== "haris" ? el("p", {class: "fm-small"}, "Hand this one over on its own remote or app.") : null));
+            });
+            others.forEach(function (o) {
+                var why = !o.running ? "the radio link can't be opened"
+                    : !o.heard ? (o.radio ? "the radio is on, but no drone answers yet" : "nothing heard yet")
+                    : o.board && !o.known ? "this drone hasn't been set up on this computer"
+                    : o.problem ? o.problem
+                    : !mission.limits ? "the fence isn't set yet" : "joining";
+                out.push(el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, o.name || o.address), el("span", {class: "fm-pill"}, "Not joined")),
+                    el("p", {class: "fm-small"}, "Why: " + why + ".")));
+            });
+            if (!out.length) out.push(el("p", {class: "fm-small"}, !mission.limits ? "Drones can join once the fence is in force."
+                : helper ? "No drone yet. Switch one on: a drone that has been set up joins by itself." : "No drone yet, and the drone helper isn't running on this computer."));
+            out.push(el("p", {class: "fm-small"}, el("a", {href: "fleet.html", target: "haris-drones"}, "Drones page"), " to set up or calibrate a drone, or to add a radio link."));
+            return out;
+        });
+    }
+
+    function render() {
+        if (!panel) return;
+        var active = !!mission.active;
+        ["fm-where", "fm-fence", "fm-drones"].forEach(function (id) { $(id).hidden = !active; });
+        $("fm-note").hidden = !note;
+        $("fm-note").textContent = note || "";
+        redraw("fm-turn", [steps().map(function (e) { return e.outerHTML; })], steps);
+        redraw("fm-foot", [active, picking && picking.what, !!mission.airborne], function () {
+            return [picking ? el("button", {type: "button", onclick: function () { cancelPick(); render(); }}, "Cancel") : null,
+                el("button", {type: "button", class: active ? "" : "main", disabled: !!mission.airborne, onclick: function () { startAgain(this); }}, active ? "Start again" : "Start a new mission"),
+                active ? el("span", {class: "fm-small"}, "Saved on this computer only.") : null];
+        });
+        if (!active) return;
+        fold("fm-where", !!mission.hub);
+        fold("fm-fence", !!mission.limits && !dirty);
+        whereButtons();
+        fenceParts();
+        droneParts();
+        colour();
+    }
+
+    /** Closes a card the first time its step is done, to leave room for the task buttons. The person can open it again. */
+    function fold(id, done) {
+        if (done && !folded[id]) $(id).open = false;
+        if (!done && folded[id]) $(id).open = true;
+        folded[id] = done;
+    }
+
+    function refresh() {
+        return Promise.all([getJson("mission"), getJson("vehicles"), getJson("fleet")]).then(function (r) {
+            if (r[0]) mission = r[0];
+            vehicles = (r[1] && r[1].vehicles) || [];
+            helper = !!(r[2] && r[2].running);
+            links = (helper && r[2].state && r[2].state.links) || [];
+            sync();
+            render();
+        });
+    }
+
+    // A task the server refuses (outside the fence, across a no-fly area) is said in the panel, not dropped silently
+    function watchTasks() {
+        jQuery(document).ajaxError(function (event, xhr, settings) {
+            if (xhr.status === 409 && /^\/?tasks/.test(settings.url || "")) say(xhr.responseText || "That task can't be flown.");
+        });
+    }
+
+    var waiting = setInterval(function () {
+        if (!window.jQuery || !window.google || !google.maps || !google.maps.drawing || !window.simulator || !simulator.views || !simulator.views.map
+            || !simulator.views.map.map || !$("control")) return;
+        clearInterval(waiting);
+        map = simulator.views.map.map;
+        map.setTilt(0);
+        map.setMapTypeId("hybrid");        // trees and buildings show on the photograph, not on the road map
+        var css = el("link", {rel: "stylesheet", href: "theme/field.css"});
+        document.head.appendChild(css);
+        build();
+        watchTasks();
+        refresh().then(function () {
+            if (mission.hub && !mission.limits) { map.setCenter(mission.hub); map.setZoom(19); }
+        });
+        setInterval(refresh, 1500);
+    }, 300);
+})();

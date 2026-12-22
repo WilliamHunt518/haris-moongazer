@@ -66,8 +66,7 @@ def offset(p, north, east):
     return (p[0] + north / 111320.0, p[1] + east / (111320.0 * math.cos(math.radians(p[0]))))
 
 
-def inside_fence(limits, p):
-    f = limits.get("geofence") or {}
+def inside_shape(f, p, otherwise):
     if f.get("polygon"):
         pts = [(q["lat"], q["lng"]) for q in f["polygon"]]
         inside = False
@@ -80,7 +79,14 @@ def inside_fence(limits, p):
         return inside
     if f.get("centre"):
         return dist(p, (f["centre"]["lat"], f["centre"]["lng"])) <= f.get("radius", 300)
-    return True
+    return otherwise
+
+
+def inside_fence(limits, p):
+    """Inside the fence and outside every no-fly area."""
+    if any(inside_shape(k, p, False) for k in limits.get("keepOut") or []):
+        return False
+    return inside_shape(limits.get("geofence") or {}, p, True)
 
 
 class FakeDrone:

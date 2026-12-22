@@ -60,6 +60,7 @@ public class TaskHandler extends RestHandler {
         int type = Integer.parseInt(params.get("type"));
         double lat = Double.parseDouble(params.get("lat"));
         double lng = Double.parseDouble(params.get("lng"));
+        if (refusedByMission(resp, List.of(new Coordinate(lat, lng)))) return;
         try {
             Task task = simulator.getTaskController().createTask(type, lat, lng);
             resp.send(201, "Created new task " + task.getId());
@@ -68,6 +69,14 @@ public class TaskHandler extends RestHandler {
             LOGGER.warning("Unable to add task - " + e.getMessage());
             resp.send(400, "Unable to add task - " + e.getMessage());
         }
+    }
+
+    /** A mission built on the spot takes only tasks that its drones may fly (inside the fence, clear of no-fly areas). */
+    private boolean refusedByMission(Response resp, List<Coordinate> route) throws IOException {
+        String why = simulator.getFieldMission().refuseTask(route);
+        if (why == null) return false;
+        resp.send(409, why);
+        return true;
     }
 
     private void handleAddPatrol(Request req, Response resp) throws IOException {
@@ -83,6 +92,7 @@ public class TaskHandler extends RestHandler {
             Double lng = Double.parseDouble(pathSplit[i + 1]);
             path.add(new Coordinate(lat, lng));
         }
+        if (refusedByMission(resp, path)) return;
         Task task = simulator.getTaskController().createPatrolTask(path);
         resp.getHeaders().add("Content-type", "text");
         resp.send(201, task.getId());
@@ -130,6 +140,9 @@ public class TaskHandler extends RestHandler {
             resp.send(400, "The region has no area.");
             return;
         }
+        List<Coordinate> outline = new ArrayList<>(corners.subList(0, 4));
+        outline.add(corners.get(0));
+        if (refusedByMission(resp, outline)) return;
         Task task = simulator.getTaskController().createRegionTask(corners.get(0), corners.get(1), corners.get(2), corners.get(3));
         resp.getHeaders().add("Content-type", "text");
         resp.send(201, task.getId());

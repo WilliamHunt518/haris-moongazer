@@ -137,6 +137,20 @@ The vehicle gateway for real drones; refused in the online demo. Full protocol i
 | POST | `/vehicles/<id>/teleop` | JSON `{vn, ve, vu, yawRate}` | Manual control velocity, repeated while a control is held. **409** unless in teleop with HARIS in control |
 | DELETE | `/vehicles/<id>` | | Remove a vehicle |
 
+## A mission from where you are (`/mission`)
+
+A mission built on the spot, with no scenario file ([real vehicles](real-vehicles.md#a-mission-from-where-you-are)). The POSTs take a JSON body, need the header `X-HARIS-Mission`, and only work from the computer that runs HARIS, never in the online demo. A refusal is `{error}`.
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| GET | `/mission` | | `{active, hub, limits, airborne, saved}`. `airborne` names a vehicle in the air; `saved` says what the saved mission holds, when there is one to offer |
+| POST | `/mission/start` | | An empty sandbox in real time. Real vehicles are refused until the limits are set. **409** while a vehicle is in the air |
+| POST | `/mission/hub` | JSON `{lat, lng}` | Place or move the hub |
+| POST | `/mission/limits` | JSON `{geofence, maxAltitude, cruiseAltitude, maxSpeed, keepOut}` | The fence, heights, speed and no-fly areas. All four of the first are required. Vehicles register again afterwards. **409** while a vehicle is in the air |
+| POST | `/mission/restore` | | Load the mission saved on this computer. Returns `{tasksLeftOut}` |
+
+While such a mission runs, `POST /tasks`, `/tasks/patrol` and `/tasks/region` answer **409** with the reason for a task that is outside the fence, or in or across a no-fly area.
+
 ## Legacy
 
 These remain from HutSim. They are kept but are not used by the Moongazer interface. See [real drones and manual control](legacy/real-drones.md).

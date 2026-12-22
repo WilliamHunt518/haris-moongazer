@@ -58,6 +58,7 @@ public class Simulator {
     private final ScoutingController scoutingController;
     private final FeedController feedController;
     private final server.vehicles.VehicleGateway vehicleGateway;
+    private final server.vehicles.FieldMission fieldMission;
     private final EpisodeController episodeController;
     private final StratTacController stratTacController;
     private volatile String scenarioPage = null;  // Page the launcher opens for this scenario ("page" key); null = sandbox
@@ -110,6 +111,7 @@ public class Simulator {
         scoutingController = new ScoutingController(this);
         feedController = new FeedController(this);
         vehicleGateway = new server.vehicles.VehicleGateway(this);
+        fieldMission = new server.vehicles.FieldMission(this);
         episodeController = new EpisodeController(this);
         stratTacController = new StratTacController(this);
 
@@ -152,6 +154,8 @@ public class Simulator {
     public void startSandboxMode() {
         this.state.setGameType(State.GAME_TYPE_SANDBOX);
         this.state.setGameId("Sandbox");
+        // No scenario, so no "realVehicles" block: real vehicles are refused, and any left from the last mission go
+        vehicleGateway.configure(null);
         LOGGER.info(String.format("%s; SBXLD; Sandbox loaded ", getState().getTime()));
         this.startSimulation();
     }
@@ -691,6 +695,7 @@ public class Simulator {
         episodeController.reset();
         stratTacController.reset();
         scenarioPage = null;
+        fieldMission.clear();
     }
 
     public void resetLogging(String userName) {
@@ -1334,6 +1339,10 @@ public class Simulator {
         } catch (Exception e) {
             LOGGER.warning("Could not summarise the study log: " + e.getMessage());
         }
+    }
+
+    public server.vehicles.FieldMission getFieldMission() {
+        return fieldMission;
     }
 
     public server.vehicles.VehicleGateway getVehicleGateway() {

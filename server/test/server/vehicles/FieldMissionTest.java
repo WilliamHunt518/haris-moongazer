@@ -1,0 +1,125 @@
+package server.vehicles;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import server.Simulator;
+import server.model.Coordinate;
+import server.model.task.Task;
+
+import java.io.File;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** A mission built on the spot: nothing real joins before a person has set the fence, and it is saved on this computer. */
+class FieldMissionTest {
+
+    private static final Map<String, Object> HUB = Map.of("lat", 50.9294, "lng", -1.4080);
+
+    @BeforeAll
+    static void json() {
+        tool.GsonUtils.create();     // as the server does when it starts
+    }
+
+    private static Map<String, Object> limits() {
+        Map<String, Object> m = new HashMap<>();
+        m.put("geofence", Map.of("centre", HUB, "radius", 25.0));
+        m.put("maxAltitude", 20.0);
+        m.put("cruiseAltitude", 6.0);
+        m.put("maxSpeed", 2.0);
+        m.put("keepOut", List.of(Map.of("label", "birch", "centre", Map.of("lat", 50.92950, "lng", -1.4080), "radius", 4.0)));
+        return m;
+    }
+
+    private static String refusal(Map<String, Object> body) {
+        return assertThrows(VehicleGateway.Refused.class, () -> FieldMission.cleanLimits(body)).getMessage();
+    }
+
+    @Test
+    void everyLimitHasToBeChosen() throws Exception {
+        for (String key : List.of("geofence", "maxAltitude", "cruiseAltitude", "maxSpeed")) {
+            Map<String, Object> m = limits();
+            m.remove(key);
+            assertNotNull(refusal(m), key);
+        }
+        Map<String, Object> clean = FieldMission.cleanLimits(limits());
+        assertEquals("hold", clean.get("linkLossAction"));
+        assertEquals(1, ((List<?>) clean.get("keepOut")).size());
+    }
+
+    @Test
+    void limitsOutOfRangeAreRefused() {
+        Map<String, Object> m = limits();
+        m.put("cruiseAltitude", 25.0);                         // above the greatest height
+        assertTrue(refusal(m).contains("flying height"));
+        m = limits();
+        m.put("maxAltitude", 500.0);
+        assertTrue(refusal(m).contains("greatest height"));
+        m = limits();
+        m.put("geofence", Map.of("centre", HUB, "radius", 2.0));
+        assertTrue(refusal(m).contains("radius"));
+        m = limits();
+        m.put("keepOut", List.of(Map.of("label", "nothing")));
+        assertTrue(refusal(m).contains("no-fly"));
+    }
+
+    @Test
+    void noVehicleJoinsBeforeTheFence(@TempDir File dir) throws Exception {
+        Simulator sim = new Simulator();
+        FieldMission mission = sim.getFieldMission();
+        mission.setFolder(dir);
+        assertThrows(VehicleGateway.Refused.class, () -> mission.setHub(HUB));     // not started
+        mission.start();
+        assertTrue(mission.isActive());
+        assertFalse(sim.getVehicleGateway().isEnabled());
+        mission.setHub(HUB);
+        assertFalse(sim.getVehicleGateway().isEnabled());
+        assertEquals("Set the fence first.", mission.refuseTask(List.of(new Coordinate(50.9294, -1.4081))));
+        mission.setLimits(limits());
+        assertTrue(sim.getVehicleGateway().isEnabled());
+
+        assertNull(mission.refuseTask(List.of(new Coordinate(50.9294, -1.4081))));
+        assertTrue(mission.refuseTask(List.of(new Coordinate(50.9300, -1.4080))).contains("outside the geofence"));
+        assertTrue(mission.refuseTask(List.of(new Coordinate(50.92950, -1.4080))).contains("birch"));
+        assertTrue(mission.refuseTask(List.of(new Coordinate(50.92932, -1.4080), new Coordinate(50.92960, -1.4080))).contains("across a no-fly area"));
+    }
+
+    @Test
+    void savedAndBroughtBack(@TempDir File dir) throws Exception {
+        Simulator sim = new Simulator();
+        FieldMission mission = sim.getFieldMission();
+        mission.setFolder(dir);
+        mission.start();
+        mission.setHub(HUB);
+        mission.setLimits(limits());
+        sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.9294, -1.4082);
+        mission.view();                                         // the page asks every second or so; that saves the tasks
+        assertTrue(new File(dir, "last.json").isFile());
+
+        mission.start();                                        // a new, empty mission, e.g. after a restart
+        assertFalse(sim.getVehicleGateway().isEnabled());
+        Map<?, ?> saved = (Map<?, ?>) mission.view().get("saved");
+        assertEquals(1, saved.get("tasks"));
+        assertEquals(0, mission.restore());
+        assertTrue(sim.getVehicleGateway().isEnabled());
+        assertEquals(1, sim.getState().getTasks().size());
+        assertNotNull(mission.view().get("limits"));
+        assertNull(mission.view().get("saved"));
+    }
+
+    @Test
+    void loadingAScenarioEndsIt(@TempDir File dir) throws Exception {
+        Simulator sim = new Simulator();
+        FieldMission mission = sim.getFieldMission();
+        mission.setFolder(dir);
+        mission.start();
+        mission.setHub(HUB);
+        mission.setLimits(limits());
+        sim.reset();
+        assertFalse(mission.isActive());
+        assertNull(mission.refuseTask(List.of(new Coordinate(51, 0))));   // other missions are left as they were
+    }
+}
