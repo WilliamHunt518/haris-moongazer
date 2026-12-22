@@ -4,13 +4,15 @@ The drone does the measuring and the sums. This starts them, says what to do nex
 Nothing is saved on the drone unless it worked. After a failed motion sensor calibration, ArduPilot runs without one until it
 is restarted; its old one is still stored and comes back then.
 """
+import math
 import queue
 import time
 
 import drone_setup as ds
 
 M = ds.M
-POSITIONS = {1: "Flat, the right way up", 2: "On its left side", 3: "On its right side", 4: "Nose pointing down", 5: "Nose pointing up", 6: "Upside down"}
+LEVEL = 2.0             # degrees off level in the flat position that are worth a remark
+POSITIONS = {1: "Flat, the right way up, on a level table", 2: "On its left side", 3: "On its right side", 4: "Nose pointing down", 5: "Nose pointing up", 6: "Upside down"}
 DONE, FAILED = 16777215, 16777216       # what the drone sends in place of a position once it has finished
 STILL_THERE = "Nothing was saved, so its old calibration is still there."
 WHY = {5: "Readings didn't fit together. Metal, magnets, cables or a phone nearby are the usual reason, or not enough different ways up.",
@@ -141,6 +143,10 @@ def calibrate(board, what, show, signals, meanwhile=lambda: None):
         board.also = lambda t, x: None
     show(message="Reading the result back...")
     params = board.read_all()
+    tilt = math.degrees(math.hypot(params.get("AHRS_TRIM_X", 0), params.get("AHRS_TRIM_Y", 0)))
+    if what == "accelerometer" and tilt > LEVEL:
+        remarks.append("In the flat position the flight controller sat %.1f degrees off level. If the drone wasn't on a level table, do this "
+                       "again on one. If it was, the flight controller is mounted at that angle, and this is right." % tilt)
     if what not in ds.calibration(params):
         raise ds.Problem("The drone said it worked, but its settings show no calibration. Don't fly it; do it again.")
     return params, remarks

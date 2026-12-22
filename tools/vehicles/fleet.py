@@ -39,6 +39,7 @@ HERE = Path(__file__).resolve().parent
 LINK_ADDRESS = re.compile(r"(COM\d{1,3}|/dev/[\w./-]{1,60}|(tcp|udp|udpin|udpout):[\w.-]{1,60}:\d{1,5})$")
 
 
+RESTART = 8             # seconds a flight controller is given to restart before we look for it again
 RETRIES = 3             # for a USB port that isn't ready yet
 
 
@@ -99,12 +100,40 @@ class Link:
         return dict(self.state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:])
 
 
+class Session:
+    """Everything each drone reported while this helper ran, one line a second, written as it happens so that nothing is lost
+    if the computer sleeps or the helper is closed. local-data/drones/sessions/<when it started>/<drone>.csv"""
+
+    COLUMNS = ("time", "lat", "lng", "height_m", "mode", "armed", "control", "battery", "satellites", "drone_to_remote_dbm", "remote_to_drone_dbm",
+               "received_percent")
+
+    def __init__(self, folder):
+        self.folder, self.files = folder / time.strftime("%Y-%m-%d %H%M%S"), {}
+
+    def sample(self, links):
+        for link in links:
+            v = link.view()
+            if not v.get("board") or v.get("heard") is None or v["heard"] > 3:
+                continue
+            name = re.sub(r"[^\w -]", "_", v.get("name") or "Drone")
+            if name not in self.files:
+                self.folder.mkdir(parents=True, exist_ok=True)
+                self.files[name] = open(self.folder / (name + ".csv"), "a", encoding="utf-8", newline="", buffering=1)
+                self.files[name].write(",".join(self.COLUMNS) + "\n")
+            s = v.get("signal") or {}
+            lat, lng = s.get("position") or ("", "")
+            row = (time.strftime("%Y-%m-%d %H:%M:%S"), lat, lng, v.get("alt"), v.get("mode"), v.get("armed"), v.get("control"), v.get("battery"),
+                   v.get("satellites"), s.get("down"), s.get("up"), s.get("received"))
+            self.files[name].write(",".join("" if x is None else str(x) for x in row) + "\n")
+
+
 class Bench:
     """Flight controllers on USB. Everything here runs on the main thread, one drone at a time."""
 
     def __init__(self, a, profile):
         self.a, self.profile, self.cards = a, profile, {}
         self.tries = {}                                             # how often each one's port was tried again by itself
+        self.restarting = {}                                        # key: (when we restarted it, what to say once it is back)
         self.calibrating, self.signals = None, queue.Queue()        # what the page presses during a calibration
 
     def look(self):
@@ -114,11 +143,17 @@ class Bench:
             del self.cards[key]
         for key, port in boards.items():
             card = self.cards.get(key)
-            if card and card["port"] == port and not (card.get("noPort") and self.tries.get(key, 0) < RETRIES):
+            since, done = self.restarting.get(key, (0, None))
+            back = since and (not card or card["port"] != port or time.time() - since > RESTART)
+            if time.time() - since > 10 * RESTART:
+                self.restarting.pop(key, None)                      # it never came back while we looked
+            if not back and card and card["port"] == port and not (card.get("noPort") and self.tries.get(key, 0) < RETRIES):
                 continue
-            # New, back on another port after its bootloader, or its port wasn't there a moment ago
-            self.tries[key] = self.tries.get(key, 0) + 1 if card and card["port"] == port else 0
-            self.cards[key] = {"key": key, "port": port}
+            # New, back after we restarted it, back on another port after its bootloader, or its port wasn't there a moment ago
+            self.tries[key] = self.tries.get(key, 0) + 1 if card and card["port"] == port and not back else 0
+            self.cards[key] = dict({"key": key, "port": port}, **({"done": (done or "") + " HARIS restarted the drone, so there's no need to unplug it."} if back else {}))
+            if back:
+                del self.restarting[key]
             if port not in self.a.bench:
                 time.sleep(ds.SETTLE)
             self.inspect(key)
@@ -154,6 +189,11 @@ class Bench:
         wanted = ds.changes(params, settings, self.profile, board.firmware)
         clash = book.owner(board.sysid, other_than=board.id)
         self.cards[key]["done"] = done or self.cards[key].get("done")
+        if replug and board.restart():
+            # No unplugging needed. look() reads it again once it is back
+            self.restarting[key] = (time.time(), self.cards[key]["done"])
+            return self.card(key, stage="busy", name=known["name"] if known else None, number=known["number"] if known else None,
+                             message="Restarting the drone, so that the changes take effect...")
         due = [ds.SENSORS[x] for x in ds.to_calibrate(board.id, ds.calibration(params), ds.calibrations(book))]
         # The one thing the person does next. Everything else on the card is HARIS's doing, or for later
         if not known:
@@ -170,7 +210,7 @@ class Bench:
                   name=known["name"] if known else None, number=known["number"] if known else book.free_number(board.sysid),
                   clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
                   changes=self.rows(wanted, params), approve=digest(wanted),
-                  calibrate=due, step=step,
+                  calibrate=due, step=step, frame=ds.frame(params), guide=known.get("guide") if known else None,
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
                   backups=self.backups(board.id), saved=saved, trouble=trouble)
 
@@ -210,7 +250,7 @@ class Bench:
             ds.remember(book, board, drone, params, undo={p: params[p] for p in wanted})
             after = ds.write_all(board, wanted, params, self.profile) if wanted else params
             ds.remember(book, board, drone, after, undo={p: params[p] for p in wanted})
-            self.show(key, board, book, after, replug=bool(wanted), done="%d settings were written and read back. Some start only when the drone restarts."
+            self.show(key, board, book, after, replug=bool(wanted), done="%d settings were written and read back."
                       % len(wanted) if wanted else "It is on the list. No settings needed changing.")
         self.on_board(key, work, "Writing the settings and reading them back. Don't unplug it...")
 
@@ -238,7 +278,7 @@ class Bench:
                 self.calibrating = None
             ds.remember(book, board, known, after)
             self.show(key, board, book, after, replug=True,
-                      done=" ".join(["The %s is calibrated and saved on the drone. It takes effect when the drone restarts." % ds.SENSORS[what], *remarks]))
+                      done=" ".join(["The %s is calibrated and saved on the drone." % ds.SENSORS[what], *remarks]))
         self.cards[key].pop("done", None)
         self.on_board(key, work, "Reading the drone...")
 
@@ -285,6 +325,7 @@ class Fleet:
         self.links = [Link(x, a) for x in dict.fromkeys([*saved, *a.link])]
         self.jobs, self.note = queue.Queue(), ""
         self.range = range_walk.Recorder(Path(a.data) / "range-walks")
+        self.session = Session(Path(a.data) / "sessions")
 
     def save_links(self):
         self.file.parent.mkdir(parents=True, exist_ok=True)
@@ -352,6 +393,13 @@ class Fleet:
                 self.bench.calibrate(key, x, self.tend)
             else:
                 self.bench.restore(key, x, True)
+        elif kind == "guide":
+            book, name = ds.Book(self.a.data), str(x.get("guide") or "")
+            if x.get("board") in book.drones and re.fullmatch(r"[\w-]{0,40}", name):
+                book.drones[x["board"]]["guide"] = name or None
+                book.save()
+                if key in self.bench.cards:
+                    self.bench.cards[key] = dict(self.bench.cards[key], guide=name or None)
         elif kind == "addLink":
             address = str(x.get("address", "")).strip()
             address = address.upper() if address.lower().startswith("com") else address
@@ -379,6 +427,7 @@ class Fleet:
         while not self.stop.wait(1):
             try:
                 self.range.sample(self.links)
+                self.session.sample(self.links)
             except OSError as e:
                 print("Can't write the range walk down: %s" % e, flush=True)
 

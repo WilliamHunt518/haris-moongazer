@@ -42,12 +42,26 @@ class Sim:
         self.bench, self.key = fleet.Bench(a, ds.Profile(HERE / "drone_profile.json")), self.address
         self.bench.look()
         self.bench.set_up(self.key, self.pressed(number=n, name="Drone %d" % n))
-        self.take_hold()
+        self.hands = None
+        self.restarted = self.back()
 
     def power_on(self):
         self.p = subprocess.Popen([str(SITL), "-I%d" % self.n, "--model", "calibration", "--speedup", "5", "--defaults", str(DEFAULTS), "--home", "51.5,-0.12,20,0"],
                                   cwd=self.dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1.5)
+
+    def back(self):
+        """If the page restarted the drone, waits until the page has read it again. Returns whether it had."""
+        if self.key not in self.bench.restarting:
+            return False
+        if self.hands:
+            self.hands.close()
+        end = time.time() + 60
+        while self.key in self.bench.restarting and time.time() < end:
+            time.sleep(0.5)
+            self.bench.look()
+        self.take_hold()
+        return True
 
     def take_hold(self):
         self.hands = ds.Board("tcp:127.0.0.1:%d" % (5762 + 10 * self.n))        # a second line to the simulator
@@ -75,9 +89,9 @@ class Sim:
             self.hands.command(ds.M.MAV_CMD_DO_SET_SERVO, 5 + i, v)
         self.hands.listen(0.3)
 
-    def hold(self, position):
+    def hold(self, position, lean=0):
         roll, pitch = HELD[position]
-        self.servo(1150, 1500 + 500 * roll // 180, 1500 + 500 * pitch // 180, 1500)
+        self.servo(1150, 1500 + round(500 * (roll + lean) / 180), 1500 + 500 * pitch // 180, 1500)
         self.hands.listen(1.5)
 
     def set(self, **values):
@@ -96,6 +110,7 @@ class Sim:
             if self.card["stage"] == "calibrate":
                 person(self.card)
             time.sleep(0.1)
+        self.back()
         return self.card
 
 
@@ -140,7 +155,7 @@ def compass(sim):
     check("compass: remembered for this drone", ds.same_calibration(book.drones[card["board"]]["calibration"]["compass"], ds.calibration(after)["compass"]))
 
 
-def person(sim, places, stop_at=None):
+def person(sim, places, stop_at=None, lean=0):
     """Turns the drone as places(position) says, presses Next, and presses Stop at stop_at. Returns (positions seen, what to do each time)."""
     done = set()
 
@@ -152,7 +167,7 @@ def person(sim, places, stop_at=None):
         if n == stop_at:
             sim.bench.signal(sim.pressed(type="calibrateStop"))
             return
-        sim.hold(places(n))
+        sim.hold(places(n), lean if n == 1 else 0)
         sim.bench.signal(sim.pressed(type="calibrateNext", position=n - 1))        # a second press of the last Next: ignored
         sim.bench.signal(sim.pressed(type="calibrateNext", position=n))
     return done, do
@@ -176,7 +191,9 @@ def motion_sensor(sim):
     wrong = {p: (after[p.replace("SIM_ACC1_BIAS", "INS_ACCOFFS").replace("SIM_ACC2_BIAS", "INS_ACC2OFFS")], v) for p, v in errors.items()}
     wrong = {p: x for p, x in wrong.items() if abs(x[0] - x[1]) > 0.05}
     check("motion sensor: works straight after a failed one, and finds the errors put into the simulator",
-          done == set(HELD) and "is calibrated" in str(card.get("done")) and not wrong, (done, card, wrong))
+          done == set(HELD) and "is calibrated" in str(card.get("done")) and "off level" not in card["done"] and not wrong, (done, card, wrong))
+    check("after a calibration the page restarts the drone itself, and reads it again",
+          "restarted the drone" in card["done"] and card["stage"] == "right" and "Unplug" not in str(card.get("step")), card)
 
 
 def failed_then_restarted(sim):
@@ -187,6 +204,10 @@ def failed_then_restarted(sim):
     sim.restart()
     check("motion sensor: after a failed one, a restart brings the old calibration back", "didn't work" in str(card.get("trouble")) and without
           and "accelerometer" in ds.calibration(before) and unchanged(before, sim.params()), (without, card))
+    check("setting a drone up ends with the page restarting it", sim.restarted)
+    _, do = person(sim, lambda n: n, lean=5)
+    card = sim.calibrate("accelerometer", do)
+    check("motion sensor: a flat position that wasn't level is remarked on", "degrees off level" in str(card.get("done")), card)
 
 
 def copied():

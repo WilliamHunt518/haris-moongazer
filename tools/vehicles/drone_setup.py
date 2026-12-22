@@ -247,12 +247,33 @@ class Board:
                 self.listen(1.5)                    # hear its new number before asking again
         return False
 
+    def restart(self):
+        """Asks the flight controller to restart, as unplugging it would. True if it agreed. Never while armed."""
+        if self.armed:
+            raise Problem("The drone is ARMED. I don't restart an armed drone.")
+        answers, before = [], self.also
+        self.also = lambda t, x: answers.append(x.result) if t == "COMMAND_ACK" and x.command == M.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN else None
+        try:
+            self.command(M.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 1)
+            self.listen(2, lambda: answers)
+        except (Problem, OSError):
+            pass                                # its port goes away as it restarts
+        finally:
+            self.also = before
+        return answers[:1] == [M.MAV_RESULT_ACCEPTED]
+
     def own_checks(self):
         """What the drone's own pre-arm checks complain about now. This runs the checks; it doesn't arm."""
         self.texts = []
         self.command(M.MAV_CMD_RUN_PREARM_CHECKS)
         self.listen(3)
         return sorted({t.split(":", 1)[1].strip() for t in self.texts if t.lower().startswith("prearm:")})
+
+
+def frame(params):
+    """What the Drones page needs to draw which way is the front and how the props turn."""
+    kind, layout = params.get("FRAME_CLASS"), params.get("FRAME_TYPE")
+    return {"quadX": kind == 1 and layout == 1, "turned": bool(params.get("AHRS_ORIENTATION"))}
 
 
 def calibration(params):
