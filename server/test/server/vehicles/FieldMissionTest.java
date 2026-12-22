@@ -149,6 +149,35 @@ class FieldMissionTest {
     }
 
     @Test
+    void eachDroneGetsItsOwnFlyingHeightUnderTheGreatestHeight(@TempDir File dir) throws Exception {
+        Simulator sim = new Simulator();
+        FieldMission mission = sim.getFieldMission();
+        mission.setFolder(dir);
+        mission.start();
+        mission.setHub(HUB);
+        Map<String, Object> l = new HashMap<>(limits());                 // flying height 6, never above 20
+        l.put("layerSpacing", 1);
+        assertEquals(400, assertThrows(VehicleGateway.Refused.class, () -> mission.setLimits(l)).status);   // too close for barometers
+        l.put("layerSpacing", 5);
+        mission.setLimits(l);
+        VehicleGateway gateway = sim.getVehicleGateway();
+        String a = mission.addSimulated(), b = mission.addSimulated(), c = mission.addSimulated(), d = mission.addSimulated();
+        assertEquals(6.0, gateway.flyingHeight(a));
+        assertEquals(11.0, gateway.flyingHeight(b));
+        assertEquals(16.0, gateway.flyingHeight(c));
+        assertEquals(6.0, gateway.flyingHeight(d));                      // 21 m would be above 20 m: shared from the lowest
+        assertEquals(11.0, sim.getState().getAgent(b).getAltitude());
+        // a drone that goes gives its height back to the next one to join
+        sim.getAgentController().deleteAgent(b, true);
+        assertEquals(11.0, gateway.flyingHeight(mission.addSimulated()));
+        // no spacing: everyone at the flying height, as before
+        l.put("layerSpacing", 0);
+        mission.setLimits(l);
+        assertEquals(6.0, gateway.flyingHeight(c));
+        assertEquals(6.0, sim.getState().getAgent(c).getAltitude());
+    }
+
+    @Test
     void aSimulatedDroneJoinsBesideTheHubOnlyOnceTheFenceIsSet(@TempDir File dir) throws Exception {
         Simulator sim = new Simulator();
         FieldMission mission = sim.getFieldMission();

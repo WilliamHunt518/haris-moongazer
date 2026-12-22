@@ -21,7 +21,8 @@ public class SafetyPolicy {
 
     final double maxAltitude;       // metres above take-off
     final double minAltitude;
-    final double cruiseAltitude;    // altitude for missions
+    final double cruiseAltitude;    // altitude for missions; with height layers, the lowest of them
+    final double layerSpacing;      // metres between one drone's flying height and the next; 0 = all fly at cruiseAltitude
     final double maxSpeed;          // m/s
     final double arrivalRadius;     // metres: a waypoint counts as reached within this distance
     final double staleSeconds;      // no telemetry for this long: link "stale", no new commands
@@ -64,11 +65,29 @@ public class SafetyPolicy {
     }
 
     static final int MAX_KEEP_OUT = 200;
+    // Two drones' barometers can disagree by a metre or more, so layers closer than this wouldn't keep them apart
+    public static final double MIN_LAYER_SPACING = 2;
+    public static final double MAX_LAYER_SPACING = 20;
+
+    /** How many different flying heights fit between cruiseAltitude and maxAltitude. */
+    int layers() {
+        return layerSpacing <= 0 ? 1 : 1 + (int) Math.floor((maxAltitude - cruiseAltitude + 1e-6) / layerSpacing);
+    }
+
+    /**
+     * The flying height of the drone in this layer (0 is the lowest). Never above maxAltitude: when there are more
+     * drones than heights, the heights are shared out again from the lowest.
+     */
+    double heightFor(int layer) {
+        return cruiseAltitude + (Math.max(0, layer) % layers()) * layerSpacing;
+    }
 
     private SafetyPolicy(Map<?, ?> json, Coordinate defaultCentre) {
         maxAltitude = Math.min(HARD_MAX_ALTITUDE, num(json, "maxAltitude", 40));
         minAltitude = Math.max(2, Math.min(maxAltitude, num(json, "minAltitude", 10)));
         cruiseAltitude = Math.max(minAltitude, Math.min(maxAltitude, num(json, "cruiseAltitude", 25)));
+        double spacing = num(json, "layerSpacing", 0);
+        layerSpacing = spacing < MIN_LAYER_SPACING ? 0 : Math.min(MAX_LAYER_SPACING, spacing);
         maxSpeed = Math.max(0.5, Math.min(HARD_MAX_SPEED, num(json, "maxSpeed", 5)));
         arrivalRadius = Math.max(1, num(json, "arrivalRadius", 4));
         staleSeconds = Math.max(1, num(json, "staleSeconds", 3));
@@ -185,6 +204,8 @@ public class SafetyPolicy {
         m.put("maxAltitude", maxAltitude);
         m.put("minAltitude", minAltitude);
         m.put("cruiseAltitude", cruiseAltitude);
+        m.put("layerSpacing", layerSpacing);
+        m.put("layers", layers());
         m.put("maxSpeed", maxSpeed);
         m.put("arrivalRadius", arrivalRadius);
         m.put("linkLossSeconds", linkLossSeconds);

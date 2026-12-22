@@ -80,7 +80,7 @@
             var v = real[d.id];
             var state = d.simulated ? (d.working ? "on a task" : "waiting")
                 : !v ? "" : v.link === "lost" ? "link lost" : v.control === "haris" ? "HARIS flying" : "you are flying";
-            return {simulated: d.simulated, name: v && v.name && v.name !== d.id ? v.name + " (" + d.id + ")" : d.id, state: state, altitude: d.altitude, lost: !!v && v.link === "lost"};
+            return {simulated: d.simulated, name: v && v.name && v.name !== d.id ? v.name + " (" + d.id + ")" : d.id, state: state, altitude: d.altitude, flies: mission.limits && mission.limits.layerSpacing ? d.flyingHeight : null, lost: !!v && v.link === "lost"};
         });
         var key = JSON.stringify([rows, !!(mission && mission.hub), !!(mission && mission.active)]);
         if (key === drawn) return;
@@ -88,7 +88,7 @@
         $("dp-drones").replaceChildren.apply($("dp-drones"), rows.length ? rows.map(function (r) {
             return el("span", {class: "dp-drone" + (r.lost ? " lost" : "")},
                 el("span", {class: r.simulated ? "dp-sim" : "dp-real"}, r.simulated ? "SIMULATED" : "REAL"),
-                r.name + (r.state ? " · " + r.state : "") + " · " + Math.round(r.altitude) + " m");
+                r.name + (r.state ? " · " + r.state : "") + " · " + Math.round(r.altitude) + " m" + (r.flies != null ? " (flies at " + r.flies + " m)" : ""));
         }) : [el("span", {class: "dp-none"}, mission && mission.active ? "None yet. Drones can join once the fence is set." : "No mission yet.")]);
         // like a real drone, a simulated one joins only once the fence is in force
         $("dp-add").hidden = !(mission && mission.hub && mission.limits);

@@ -146,7 +146,8 @@ public class FieldMission {
         Map<String, Object> l = limits;
         if (!active || l == null || !agent.isSimulated() || agent instanceof server.model.agents.Hub) return;
         agent.setSpeed(SafetyPolicy.num(l, "maxSpeed", agent.getSpeed()));
-        agent.setAltitude(SafetyPolicy.num(l, "cruiseAltitude", agent.getAltitude()));
+        double height = simulator.getVehicleGateway().flyingHeight(agent.getId());
+        agent.setAltitude(Double.isNaN(height) ? SafetyPolicy.num(l, "cruiseAltitude", agent.getAltitude()) : height);
     }
 
     static Map<String, Object> cleanLimits(Map<?, ?> body) throws VehicleGateway.Refused {
@@ -183,6 +184,12 @@ public class FieldMission {
         out.put("maxAltitude", top);
         out.put("minAltitude", MIN_HEIGHT);
         out.put("cruiseAltitude", cruise);
+        // Height layers: the flying height is the lowest drone's, and each further drone flies this much higher
+        double spacing = SafetyPolicy.num(body, "layerSpacing", 0);
+        if (spacing != 0 && (spacing < SafetyPolicy.MIN_LAYER_SPACING || spacing > SafetyPolicy.MAX_LAYER_SPACING))
+            throw new VehicleGateway.Refused(400, String.format("The height between drones must be 0 (all at one height) or from %.0f to %.0f m",
+                    SafetyPolicy.MIN_LAYER_SPACING, SafetyPolicy.MAX_LAYER_SPACING));
+        out.put("layerSpacing", spacing);
         out.put("maxSpeed", speed);
         out.put("arrivalRadius", 3.0);
         out.put("linkLossAction", "hold");
@@ -354,6 +361,7 @@ public class FieldMission {
             d.put("id", agent.getId());
             d.put("simulated", agent.isSimulated());
             d.put("altitude", Math.round(agent.getAltitude() * 10) / 10.0);
+            if (limits != null) d.put("flyingHeight", simulator.getVehicleGateway().flyingHeight(agent.getId()));
             d.put("working", agent.getTask() != null);
             drones.add(d);
         }

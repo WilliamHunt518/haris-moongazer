@@ -106,9 +106,41 @@ public class VehicleGateway {
         LOGGER.addHandler(fileHandler);
     }
 
+    /**
+     * Height layers: each drone, real or simulated, keeps one flying height for as long as it is in the mission, so
+     * that two drones whose paths cross are a few metres apart in height. The lowest free layer goes to the next drone.
+     * A drone's height never changes while it flies: it only changes when the limits do, and those are locked in the air.
+     * Getting to that height is the adapter's job: the MAVLink adapter goes straight up or down first, then across.
+     */
+    private final Map<String, Integer> layers = new LinkedHashMap<>();
+
+    public double flyingHeight(String id) {
+        SafetyPolicy p = policy;
+        if (p == null) return Double.NaN;
+        if (p.layerSpacing <= 0) return p.cruiseAltitude;
+        synchronized (layers) {
+            Integer layer = layers.get(id);
+            if (layer == null) {
+                // drones that have gone give their layer back
+                java.util.Set<String> here = new java.util.HashSet<>();
+                for (server.model.agents.Agent a : new ArrayList<>(simulator.getState().getAgents())) here.add(a.getId());
+                layers.keySet().retainAll(here);
+                layer = 0;
+                while (layers.containsValue(layer)) layer++;
+                layers.put(id, layer);
+            }
+            return p.heightFor(layer);
+        }
+    }
+
+    private void clearLayers() {
+        synchronized (layers) { layers.clear(); }
+    }
+
     /** Called when a scenario loads: the old vehicles' agents are gone, so they have to register again. */
     public synchronized void configure(Object realVehiclesJson) {
         links.clear();
+        clearLayers();
         Coordinate centre = simulator.getState().getGameCentre();
         if (centre == null) centre = simulator.getState().getHubLocation();
         policy = SafetyPolicy.fromScenario(realVehiclesJson, centre);
@@ -132,6 +164,7 @@ public class VehicleGateway {
             simulator.getAgentController().deleteAgent(link.id, true);
         }
         links.clear();
+        clearLayers();
         policy = p;
         LOGGER.info(String.format("%s; VCONF; Real vehicles %s; %s;", time(), p == null ? "off" : "allowed (limits)",
                 p == null ? "" : tool.GsonUtils.toJson(p.describe())));
@@ -194,6 +227,7 @@ public class VehicleGateway {
                 platform, model, p.arrivalRadius, p.maxSpeed);
         Link link = new Link(agent.getId(), UUID.randomUUID().toString(), platform, name, agent);
         links.put(link.id, link);
+        flyingHeight(link.id);   // takes its height layer now, in the order the drones join
         if (!p.insideFence(pos))
             agent.setVehicleMessage("Started outside the geofence");
         applyTelemetry(link, body);
@@ -382,6 +416,7 @@ public class VehicleGateway {
     public synchronized void leave(String id, String token) throws Refused {
         Link link = authorise(id, token);
         links.remove(id);
+        synchronized (layers) { layers.remove(id); }
         if (link.feedId != null) simulator.getFeedController().remove(link.feedId);
         simulator.getAgentController().deleteAgent(id, true);
         LOGGER.info(String.format("%s; VBYE; Vehicle left (id); %s;", time(), id));
@@ -403,6 +438,7 @@ public class VehicleGateway {
             m.put("model", l.agent.getModel());
             m.put("link", l.agent.getLink());
             m.put("control", l.agent.getControl());
+            m.put("flyingHeight", policy == null ? null : flyingHeight(l.id));
             m.put("flightState", l.agent.getFlightState());
             m.put("secondsSinceTelemetry", (System.currentTimeMillis() - l.lastSeen) / 1000.0);
             m.put("override", l.override);
@@ -524,17 +560,18 @@ public class VehicleGateway {
             synchronized (link.agent.getRoute()) {
                 route = new ArrayList<>(link.agent.getRoute());
             }
+            double height = flyingHeight(link.id);
             if (link.agent.getTask() != null && !link.agent.isTimedOut()) {
                 Coordinate before = link.agent.getCoordinate();
                 for (Coordinate c : route) {
                     if (wps.size() >= MAX_WAYPOINTS) break;
-                    reason = p.checkLeg(before, c, p.cruiseAltitude);
+                    reason = p.checkLeg(before, c, height);
                     if (reason != null) break;   // stop the mission before the first unsafe point
                     before = c;
                     Map<String, Object> w = new LinkedHashMap<>();
                     w.put("lat", round(c.getLatitude()));
                     w.put("lng", round(c.getLongitude()));
-                    w.put("alt", p.cruiseAltitude);
+                    w.put("alt", height);
                     wps.add(w);
                 }
             }
