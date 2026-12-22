@@ -37,3 +37,6 @@
 .fm-saved { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--mg-line, #d4dee1); }
 /* A real mission has no score, and nobody is being measured */
 .field-mode #accordion_score, .field-mode #accordion_slider { display: none !important; }
+.fm-guesses { margin-top: 8px; }
+.fm-guesses > summary { cursor: pointer; font-size: 13px; }
+.fm-guesses > button { margin-top: 6px; }

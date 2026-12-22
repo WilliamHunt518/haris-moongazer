@@ -19,6 +19,8 @@ import java.util.Map;
  *   <li>{@code POST /mission/hub} JSON {lat, lng}: place or move the hub</li>
  *   <li>{@code POST /mission/limits} JSON {geofence, maxAltitude, cruiseAltitude, maxSpeed, keepOut}: refused while a
  *       vehicle is in the air</li>
+ *   <li>{@code POST /mission/guess} JSON {centre, reach, above}: trees at least that tall, from public height data, as
+ *       suggested no-fly areas; nothing is put in force</li>
  *   <li>{@code POST /mission/restore} load the mission last saved on this computer</li>
  * </ul>
  * These set where real drones may fly, so they answer only to this computer and only to our own page (as /fleet does):
@@ -61,6 +63,10 @@ public class MissionHandler extends RestHandler {
                 case "/start" -> mission().start();
                 case "/hub" -> mission().setHub(m);
                 case "/limits" -> mission().setLimits(m);
+                case "/guess" -> {
+                    FleetHandler.sendJson(resp, 200, mission().guessTrees(m));
+                    return;
+                }
                 case "/restore" -> {
                     int dropped = mission().restore();
                     FleetHandler.sendJson(resp, 200, Map.of("ok", true, "tasksLeftOut", dropped));
