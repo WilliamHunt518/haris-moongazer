@@ -114,6 +114,7 @@
     function benchCard(c) {
         var stage = STAGES[c.stage] || STAGES.busy, n = (c.changes || []).length, parts = [];
         var ask = function (type, more) { return Object.assign({type: type, key: c.key, board: c.board, approve: c.approve}, more); };
+        if (c.stage === "right" && c.calibrate && c.calibrate.length) stage = ["Calibrate before flying", "warn"];
         parts.push(el("div", {class: "fl-head"},
             c.number && c.name ? el("span", {class: "fl-num"}, String(c.number)) : null,
             el("h3", {}, c.name || (c.stage === "new" ? "New drone" : "Drone on " + c.port)),
@@ -179,6 +180,8 @@
     function droneCard(d) {
         var k = d.link, pill = ["Off", ""];
         if (k) pill = k.problem ? ["Not in the mission", "warn"] : !k.id ? ["Waiting for GPS", "warn"] : k.control === "haris" ? ["HARIS is flying", "ok"] : ["In the mission", "ok"];
+        var due = d.calibrate && d.calibrate.length && !(k && k.control === "haris");
+        if (due) pill = ["Calibrate before flying", "warn"];
         var facts = [];
         function fact(name, value) { facts.push(el("dt", {}, name), el("dd", {}, value)); }
         if (k) {
@@ -193,12 +196,13 @@
             el("p", {class: "fl-small"}, (d.firmware || "") + " · last on USB " + String(d.seen || "").slice(0, 16)),
             k ? el("dl", {class: "fl-facts"}, facts) : null,
             k && k.number !== d.number ? el("p", {}, "It calls itself number " + k.number + ". Plug it in by USB to put that right.") : null,
+            due ? el("p", {}, "Its " + d.calibrate.join(" and ") + (d.calibrate.length > 1 ? " need" : " needs") + " calibrating. Plug it in by USB to do it. HARIS won't fly it until then.") : null,
             k && k.problem ? el("p", {}, k.problem) : null,
             k && k.id ? el("div", {class: "fl-actions"},
                 k.control === "haris" ? el("button", {type: "button", onclick: ask("hold")}, "Hold still")
                     : el("button", {type: "button", class: "main", disabled: !!k.notReady, onclick: ask("handover")}, "Hand over to HARIS"),
                 el("a", {href: "drone.html?id=" + encodeURIComponent(k.id), target: "haris-drone-" + k.id}, "Open drone screen")) : null,
-            k && k.id && k.notReady && k.control !== "haris" ? el("p", {class: "fl-small"}, "Can't hand over yet: " + k.notReady) : null,
+            k && k.id && k.notReady && !due && k.control !== "haris" ? el("p", {class: "fl-small"}, "Can't hand over yet: " + k.notReady) : null,
             k && k.control === "haris" ? el("p", {class: "fl-small"}, "Move the mode switch on the remote to take it back.") : null);
     }
 

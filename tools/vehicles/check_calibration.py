@@ -198,6 +198,9 @@ def copied():
     book = ds.Book(folder)
     ds.backup(folder, boards[0], "New drone", shared)
     ds.remember(book, boards[0], {"name": "One", "number": 1}, dict(shared, COMPASS_OFS_X=50))
+    ds.remember(book, boards[1], {"name": "Two", "number": 2}, shared)
+    due = {d["name"]: d["calibrate"] for d in ds.Book(folder).drones.values()}
+    check("the list says which drones still need calibrating", due == {"One": ["accelerometer"], "Two": ["accelerometer", "compass"]}, due)
     todo = ds.left_to_do(boards[1], book, shared, False)
     check("a copied calibration is still reported after the other drone gets a new one", any("same as One had" in t for t in todo), todo)
     todo = ds.left_to_do(boards[0], book, dict(shared, COMPASS_OFS_X=50), False)

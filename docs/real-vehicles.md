@@ -174,7 +174,7 @@ python tools/vehicles/fleet.py            # then open http://localhost:44101/fle
 ```
 
 - **Plugged in by USB.** Plug in a flight controller (props off, battery unplugged). The page recognises it, saves a backup and shows what differs from the agreed settings. Give a new drone its number and name, tick that the props are off, and press the button. **Load an earlier backup** puts old settings back, for example to return a borrowed drone.
-- **Calibrate** (on a drone that has been set up, props off). *Compass:* outdoors, away from metal, turn the drone every way up while the page shows how much is covered. *Motion sensor:* put it in the six positions the page asks for and press Next in each. The drone does its own calibration; the page only guides you. Nothing is saved unless it worked. Afterwards, unplug the drone and plug it in again.
+- **Calibrate** (on a drone that has been set up, props off). *Compass:* outdoors, away from metal, turn the drone every way up while the page shows how much is covered. *Motion sensor:* put it in the six positions the page asks for and press Next in each. The drone does its own calibration; the page only guides you. Nothing is saved unless it worked. Afterwards, unplug the drone and plug it in again. Until both are done, a drone whose calibration is missing or copied is marked **Calibrate before flying**, and HARIS won't take it. (HARIS can't stop you from flying it with the remote.) Set a new drone up first, then calibrate it: the settings don't depend on the calibration.
 - **Your drones.** The ones that have been set up, and what each is doing now.
 - **Radio links.** Add the port or address of each radio (`COM5`, `udpin:0.0.0.0:14550`). The helper runs one `mavlink_adapter.py` per link. When a drone that has been set up is switched on, it joins the running mission by itself, under its own name. A drone that hasn't been set up doesn't join. The mission must allow [real vehicles](#scenario-keys).
 
@@ -219,7 +219,7 @@ It never arms, never writes to an armed drone, and never writes calibration: tha
 
 Backups and the list of known drones are kept in `local-data/drones` on that computer (not in git). `mavlink_adapter.py` uses the same list: without `--name`, a drone it knows appears in HARIS under the name you gave it.
 
-The profile holds the safety checks, geofence, return-home height, speeds and mode-switch positions for the garden test. **Check the return-home height against the site before flying**: it must clear everything there, and be at least 2 m below the geofence height. The profile uses ArduCopter 4.7 names; if a drone's firmware lacks one of them, nothing is written. The tool leaves the ground-station failsafe (`FS_GCS_ENABLE`) alone and reminds you if it is off.
+The profile holds the safety checks, geofence, return-home height, speeds and mode-switch positions for the garden test. In it, a drone that loses the remote, runs low on battery or crosses the geofence lands where it is; it flies home only when someone asks it to. **Check the return-home height against the site before flying**: it must clear everything there, and be at least 2 m below the geofence height. The profile uses ArduCopter 4.7 names; if a drone's firmware lacks one of them, nothing is written. The tool leaves the ground-station failsafe (`FS_GCS_ENABLE`) alone and reminds you if it is off.
 
 The tool picks out flight controllers by their USB identity and leaves other serial devices, such as radio modules, alone. If it doesn't recognise yours, name the port with `--connect COM7`.
 

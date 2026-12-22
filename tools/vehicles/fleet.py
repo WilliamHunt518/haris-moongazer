@@ -147,6 +147,7 @@ class Bench:
                   name=known["name"] if known else None, number=known["number"] if known else book.free_number(board.sysid),
                   clash="It calls itself number %d, which is %s's number." % (board.sysid, clash["name"]) if clash and not known else None,
                   changes=self.rows(wanted, params), approve=digest(wanted),
+                  calibrate=[ds.SENSORS[x] for x in ds.to_calibrate(board.id, ds.calibration(params), ds.calibrations(book))],
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
                   backups=self.backups(board.id), saved=saved, trouble=trouble)
 
@@ -160,6 +161,8 @@ class Bench:
             f = ds.backup(self.a.data, board, known["name"] if known else "New drone", params)
             if known:
                 ds.remember(book, board, {k: v for k, v in known.items() if k != "calibration"}, params)
+            elif book.drones:
+                ds.mark_uncalibrated(book)
             self.show(key, board, book, params, saved=f.name)
         self.on_board(key, work, "Reading the drone and saving a backup...")
 
@@ -269,7 +272,7 @@ class Fleet:
         by_board = {x["board"]: x for x in links if x.get("board") and x.get("heard") is not None and x["heard"] < 10}
         return {"bench": list(self.bench.cards.values()), "links": links, "profile": self.bench.profile.name, "note": self.note,
                 "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
-                            "undoable": bool(d.get("undo")), "link": by_board.get(i)}
+                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "link": by_board.get(i)}
                            for i, d in sorted(book.drones.items(), key=lambda x: x[1]["number"])]}
 
     def talk(self):
