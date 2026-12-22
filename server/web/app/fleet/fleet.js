@@ -97,12 +97,21 @@
     }
 
     /** A quad X from above, as ArduCopter numbers and turns its motors (AP_MotorsMatrix, MOTOR_FRAME_TYPE_X). */
-    function quadX() {
+    var CORNER = {"front right": [170, 60], "front left": [50, 60], "rear right": [170, 170], "rear left": [50, 170]};
+
+    function spins(motors, cw) {
+        var m = motors.map(function (x, i) { return x[1] === cw ? (i + 1) + " (" + x[0] + ")" : null; }).filter(Boolean);
+        return "Motors " + m.join(" and ") + " turn " + (cw ? "clockwise" : "anticlockwise");
+    }
+
+    /** A quad from above with a motor at each corner; motors is [[where, clockwise], ...] for motors 1 to 4, as the drone is set. */
+    function quad(motors) {
         var g = svg("svg", {viewBox: "0 0 220 220", class: "fl-quad", role: "img", "aria-label":
-            "The drone from above, front at the top. Front right is motor 1 and front left is motor 3. Rear left is motor 2 and rear right is motor 4. Motors 1 and 2 turn anticlockwise, 3 and 4 clockwise."});
+            "The drone from above, front at the top. " + spins(motors, false) + ". " + spins(motors, true) + "."});
         g.append(svg("path", {d: "M50 60 L170 170 M170 60 L50 170", class: "arm"}), svg("rect", {x: 92, y: 92, width: 36, height: 46, rx: 5, class: "body"}),
             svg("path", {d: "M110 86 V22 M98 36 L110 20 L122 36", class: "front"}), svg("text", {x: 110, y: 14, class: "label"}, "FRONT"));
-        [[170, 60, "1", 0], [50, 170, "2", 0], [50, 60, "3", 1], [170, 170, "4", 1]].forEach(function (m) {
+        motors.forEach(function (x, i) {
+            var m = [CORNER[x[0]][0], CORNER[x[0]][1], String(i + 1), x[1]];
             // An arc with an arrowhead: clockwise as seen from above when m[3] is set
             var r = 24, a = m[3] ? "M" + (m[0] - r) + " " + m[1] + " A" + r + " " + r + " 0 1 1 " + m[0] + " " + (m[1] + r)
                 : "M" + (m[0] + r) + " " + m[1] + " A" + r + " " + r + " 0 1 0 " + m[0] + " " + (m[1] + r);
@@ -122,18 +131,22 @@
         if (pick) pick.addEventListener("change", function () { act(ask("guide", {guide: pick.value})); });
         return el("div", {class: "fl-guide"},
             el("h4", {}, "Which way is the front?"),
-            el("div", {class: "fl-guide-row"}, f.quadX ? quadX() : null, el("div", {},
+            el("div", {class: "fl-guide-row"}, f.motors ? quad(f.motors) : null, el("div", {},
                 el("p", {}, f.turned ? "This flight controller is set as mounted turned round (AHRS_ORIENTATION), so the arrow printed on it is not the front. Check which way is the front before you go on."
                     : "The front is where the arrow printed on the flight controller points."),
-                f.quadX ? el("ul", {},
-                    el("li", {}, el("span", {class: "fl-key ccw"}), "Motors 1 (front right) and 2 (rear left) turn anticlockwise, seen from above."),
-                    el("li", {}, el("span", {class: "fl-key cw"}), "Motors 3 (front left) and 4 (rear right) turn clockwise."),
-                    el("li", {}, "Each prop must push air down when its motor turns that way. Check them against this before a flight."))
-                    : el("p", {}, "This drone's frame isn't a plain quad X, so I haven't drawn its motors. ArduPilot's motor order pages show it."),
+                f.motors ? el("ul", {},
+                    el("li", {}, "This is what the drone is set to expect, not a check of how it is wired."),
+                    el("li", {}, el("span", {class: "fl-key ccw"}), spins(f.motors, false) + ", seen from above."),
+                    el("li", {}, el("span", {class: "fl-key cw"}), spins(f.motors, true) + "."),
+                    el("li", {}, "Each prop must push air down when its motor turns that way. Check the motors and props against this before a flight."))
+                    : el("p", {}, "This drone's frame isn't a quad X that I know, so I haven't drawn its motors. ArduPilot's motor order pages show it."),
                 pick ? el("label", {class: "fl-small"}, "Type of drone ", pick) : null)),
             guide ? el("div", {class: "fl-guide-model"},
-                guide.photo ? el("img", {src: "guides/" + guide.photo, alt: guide.alt || "Photo of " + guide.name}) : null,
-                el("ul", {}, (guide.notes || []).map(function (t) { return el("li", {}, t); }))) : null);
+                el("ul", {}, (guide.notes || []).map(function (t) { return el("li", {}, t); })),
+                (guide.photos || (guide.photo ? [{file: guide.photo, alt: guide.alt}] : [])).map(function (ph) {
+                    return el("figure", {}, el("img", {src: "guides/" + ph.file, alt: ph.alt || "Photo of " + guide.name, loading: "lazy"}),
+                        ph.caption ? el("figcaption", {class: "fl-small"}, ph.caption) : null);
+                })) : null);
     }
 
     /** Whose move it is: the person's, or HARIS's while the person waits. */

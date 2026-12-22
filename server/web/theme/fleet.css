@@ -79,5 +79,7 @@ summary { cursor: pointer; color: var(--mg-blue); }
 .fl-quad .spin.cw { stroke: #1d6fa5; stroke-dasharray: 5 4; }
 .fl-key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 .fl-guide-model { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; }
-.fl-guide-model img { max-width: min(100%, 420px); border-radius: var(--mg-radius-sm); border: 1px solid var(--mg-line); }
+.fl-guide-model ul { flex: 1 1 100%; margin: 0; }
+.fl-guide-model figure { margin: 0; flex: 0 1 300px; }
+.fl-guide-model img { width: 100%; border-radius: var(--mg-radius-sm); border: 1px solid var(--mg-line); display: block; }
 .fl-why { margin: 10px 0 0; }

@@ -1,4 +1,19 @@
 {
   "about": "Photo guides for types of drone, shown on the Drones page (fleet.html). See docs/real-vehicles.md, 'A guide for your type of drone'.",
-  "guides": []
+  "guides": [
+    {
+      "id": "matek-h743-quad",
+      "name": "Quad with a Matek H743-SLIM V3",
+      "notes": [
+        "The front is where the arrow printed on the blue flight controller points: away from the GPS and the battery lead, which are at the back.",
+        "The white board behind the flight controller is the speed controller. The numbers printed at its corners are its own motor numbers. They match the drawing above only if the drawing shows the same numbers at the same corners.",
+        "The receiver gets its power from the battery, not from the USB cable. With only USB plugged in, expect no radio link."
+      ],
+      "photos": [
+        { "file": "matek-h743-quad-above.jpg", "alt": "The whole drone from above, top plate lifted off, front at the top of the picture", "caption": "From above, front at the top. The GPS and the yellow battery lead are at the back." },
+        { "file": "matek-h743-quad-arrow.jpg", "alt": "The blue flight controller, with its printed arrow pointing to the front", "caption": "The arrow on the flight controller, below its name, points to the front." },
+        { "file": "matek-h743-quad-wiring.jpg", "alt": "Close view of the wires soldered to the flight controller and the speed controller behind it", "caption": "The white wires on the right edge carry the four motor signals to the speed controller." }
+      ]
+    }
+  ]
 }

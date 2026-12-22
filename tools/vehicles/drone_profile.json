@@ -9,6 +9,7 @@
     { "param": "FENCE_ACTION", "value": 2, "what": "If it crosses the geofence", "means": "land where it is" },
     { "param": "FENCE_ENABLE", "value": 1, "what": "Geofence", "means": "on" },
     { "param": "FS_THR_ENABLE", "value": 3, "what": "If it loses the remote", "means": "land where it is" },
+    { "param": "FS_GCS_ENABLE", "value": 7, "what": "If it loses the laptop while HARIS is flying it", "means": "stop and hover (land if it can't hold its place)" },
     { "param": "BATT_FS_LOW_ACT", "value": 1, "what": "If the battery runs low", "means": "land where it is" },
     { "param": "RTL_ALT_M", "value": 20, "what": "Return-home height", "unit": "m" },
     { "param": "WP_SPD", "value": 2, "what": "Automatic flight speed", "unit": "m/s" },
