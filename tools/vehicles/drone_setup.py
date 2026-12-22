@@ -270,10 +270,17 @@ class Board:
         return sorted({t.split(":", 1)[1].strip() for t in self.texts if t.lower().startswith("prearm:")})
 
 
+# Quad frames with an arm at each corner, by FRAME_TYPE: where motors 1 to 4 sit, and whether each turns clockwise seen from
+# above. From ArduPilot's AP_MotorsMatrix.cpp (X, BF_X and BF_X_REV); 12 and 18 number the motors as Betaflight does.
+QUADS = {1: [["front right", False], ["rear left", False], ["front left", True], ["rear right", True]],
+         12: [["rear right", True], ["front right", False], ["rear left", False], ["front left", True]],
+         18: [["rear right", False], ["front right", True], ["rear left", True], ["front left", False]]}
+
+
 def frame(params):
     """What the Drones page needs to draw which way is the front and how the props turn."""
     kind, layout = params.get("FRAME_CLASS"), params.get("FRAME_TYPE")
-    return {"quadX": kind == 1 and layout == 1, "turned": bool(params.get("AHRS_ORIENTATION"))}
+    return {"motors": QUADS.get(layout) if kind == 1 else None, "turned": bool(params.get("AHRS_ORIENTATION"))}
 
 
 def calibration(params):
@@ -434,7 +441,10 @@ def left_to_do(board, book, params, mode_switch_changed):
     if mode_switch_changed:
         todo.append("With the props off, move the mode switch and check each position gives the mode you expect.")
     if params.get("FS_GCS_ENABLE") == 0:
-        todo.append("Decide what it does if it loses the laptop. That failsafe is off, and I haven't changed it.")
+        todo.append("Decide what it does if it loses the laptop. That failsafe is off.")
+    elif params.get("FS_GCS_ENABLE") == 7:
+        todo.append("If it loses the laptop while HARIS is flying it, it stops and hovers in Brake mode, where the sticks do nothing. "
+                    "To take over, move the mode switch to another position (out of Loiter and back, if it is already there).")
     return todo
 
 

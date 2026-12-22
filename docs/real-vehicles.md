@@ -200,9 +200,12 @@ The page can change a drone's settings, so it only works in a browser on the com
 `server/web/guides/guides.json` lists photo guides. Add an entry and put its photo beside it, and a "Type of drone" list appears in the Calibrate section; the choice is remembered per drone.
 
 ```json
-{"guides": [{"id": "my-quad", "name": "My 5-inch quad", "photo": "my-quad.jpg", "alt": "The drone from above, front at the top",
-             "notes": ["The battery lead plugs in at the back.", "USB is on the left side."]}]}
+{"guides": [{"id": "my-quad", "name": "My 5-inch quad",
+             "notes": ["The battery lead plugs in at the back."],
+             "photos": [{"file": "my-quad.jpg", "alt": "The drone from above, front at the top", "caption": "From above."}]}]}
 ```
+
+Strip a phone photo's metadata before adding it: it can hold where the photo was taken. The drawing of the motors comes from the drone's own `FRAME_TYPE` (X, and the two Betaflight-numbered X layouts, 12 and 18), not from the guide.
 
 Backups from elsewhere (Mission Planner or QGroundControl `.param` files) can be loaded too: copy them into `local-data/drones/backups`. For SITL, use `--bench tcp:127.0.0.1:5760` in place of a USB cable.
 
@@ -294,7 +297,7 @@ It never arms, never writes to an armed drone, and never writes calibration: tha
 
 Backups and the list of known drones are kept in `local-data/drones` on that computer (not in git). `mavlink_adapter.py` uses the same list: without `--name`, a drone it knows appears in HARIS under the name you gave it.
 
-The profile holds the safety checks, geofence, return-home height, speeds and mode-switch positions for the garden test. In it, a drone that loses the remote, runs low on battery or crosses the geofence lands where it is; it flies home only when someone asks it to. **Check the return-home height against the site before flying**: it must clear everything there, and be at least 2 m below the geofence height. The profile uses ArduCopter 4.7 names; if a drone's firmware lacks one of them, nothing is written. The tool leaves the ground-station failsafe (`FS_GCS_ENABLE`) alone and reminds you if it is off.
+The profile holds the safety checks, geofence, return-home height, speeds and mode-switch positions for the garden test. In it, a drone that loses the remote, runs low on battery or crosses the geofence lands where it is; it flies home only when someone asks it to. **Check the return-home height against the site before flying**: it must clear everything there, and be at least 2 m below the geofence height. The profile uses ArduCopter 4.7 names; if a drone's firmware lacks one of them, nothing is written. If it loses the laptop for 5 seconds while HARIS is flying it, it stops and hovers (`FS_GCS_ENABLE` 7, Brake; it lands if it can't hold its place). The sticks do nothing in Brake: take over by moving the mode switch to another position. While the pilot is flying, losing the laptop changes nothing (ArduCopter's default `FS_OPTIONS`).
 
 The tool picks out flight controllers by their USB identity and leaves other serial devices, such as radio modules, alone. If it doesn't recognise yours, name the port with `--connect COM7`.
 
