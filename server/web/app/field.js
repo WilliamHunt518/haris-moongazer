@@ -244,8 +244,7 @@
 
     // ----- Guessing no-fly areas: buildings and mapped things from OpenStreetMap, tree heights from the server (CanopyHeights) -----
 
-    var OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
-    var MAX_GUESSES = 180, MAPPED = "OpenStreetMap", GRID = 0.01, MOST = 20000;
+    var MAX_GUESSES = 180, MAPPED = "OpenStreetMap";
 
     function metres(a, b) {
         var k = Math.cos(a.lat * Math.PI / 180);
@@ -313,23 +312,16 @@
         if (fence instanceof google.maps.Circle) { centre = point(fence.getCenter()); reach = fence.getRadius(); }
         else fence.getPath().forEach(function (p) { reach = Math.max(reach, metres(centre, point(p))); });
         reach = Math.min(2000, reach + 15);
-        // Not the exact spot: the question is for whole squares of a coarse grid (about 1 km), and only what is in reach is kept here
-        var dLat = reach / 111320, dLng = dLat / Math.cos(centre.lat * Math.PI / 180);
-        var box = "(" + [Math.floor((centre.lat - dLat) / GRID) * GRID, Math.floor((centre.lng - dLng) / GRID) * GRID,
-            Math.ceil((centre.lat + dLat) / GRID) * GRID, Math.ceil((centre.lng + dLng) / GRID) * GRID].map(function (v) { return v.toFixed(2); }).join(",") + ");";
-        var query = "[out:json][timeout:25];(" + ['way["building"]', 'relation["building"]', 'node["natural"="tree"]', 'way["natural"~"^(wood|tree_row|scrub)$"]',
-            'way["landuse"~"^(forest|orchard)$"]', 'way["barrier"="hedge"]', 'way["power"~"^(line|minor_line)$"]'].map(function (q) { return q + box; }).join("") + ");out geom " + MOST + ";";
         var cruise = number("fm-cruise"), above = cruise ? Math.max(3, cruise - 5) : 3;
         button.disabled = true;
         say("Looking up what is mapped here, and how tall the trees are.");
-        var ask = function (i) {
-            return fetch(OVERPASS[i], {method: "POST", body: "data=" + encodeURIComponent(query), headers: {"Content-Type": "application/x-www-form-urlencoded"}})
-                .then(function (r) { if (!r.ok) throw new Error("answered " + r.status); return r.json(); })
-                .catch(function (e) { if (i + 1 < OVERPASS.length) return ask(i + 1); throw e; });
-        };
         var tooMuch = false;
-        var mapped = ask(0).then(function (answer) { tooMuch = (answer.elements || []).length >= MOST; return guessesFrom(answer, centre, reach).map(function (g) { g.source = MAPPED; return g; }); });
-        var heights = post("mission/guess", {centre: centre, reach: reach, above: above}).then(function (j) { return j.areas || []; });
+        var mapped = post("mission/mapped", {centre: centre, reach: reach}).then(function (answer) {
+            tooMuch = !!answer.tooMany;
+            return guessesFrom(answer, centre, Math.min(reach, answer.reach || reach)).map(function (g) { g.source = MAPPED; return g; });
+        });
+        var cut = null, more = false;
+        var heights = post("mission/guess", {centre: centre, reach: reach, above: above}).then(function (j) { if (j.reach < reach) cut = j.reach; more = !!j.more; return j.areas || []; });
         var settle = function (p) { return p.then(function (v) { return {found: v}; }, function (e) { return {failed: e.message}; }); };
         Promise.all([settle(mapped), settle(heights)]).then(function (r) {
             var found = (r[0].found || []).concat(r[1].found || []), kept = found.slice(0, MAX_GUESSES);
@@ -340,8 +332,9 @@
             quiet = false;
             if (kept.length) dirty = true;
             var parts = [];
-            parts.push(r[0].failed ? "Couldn't reach OpenStreetMap." : "OpenStreetMap has " + r[0].found.length + " building" + (r[0].found.length === 1 ? "" : "s") + " or other mapped thing" + (r[0].found.length === 1 ? "" : "s") + " here.");
-            parts.push(r[1].failed ? r[1].failed + "." : "The canopy map shows " + r[1].found.length + " patch" + (r[1].found.length === 1 ? "" : "es") + " of trees " + above + " m or taller.");
+            parts.push(r[0].failed ? r[0].failed + "." : "OpenStreetMap has " + r[0].found.length + " building" + (r[0].found.length === 1 ? "" : "s") + " or other mapped thing" + (r[0].found.length === 1 ? "" : "s") + " here.");
+            parts.push(r[1].failed ? r[1].failed + "." : "The canopy map shows " + r[1].found.length + " patch" + (r[1].found.length === 1 ? "" : "es") + " of trees " + above + " m or taller" + (more ? ", and more: only those nearest the middle are shown." : "."));
+            if (cut) parts.push("The fence is large, so only the " + cut + " m round its middle was looked up. Check the rest yourself.");
             if (tooMuch) parts.push("OpenStreetMap has too much mapped round here to read it all, so some buildings may be missing.");
             if (found.length > kept.length) parts.push("Only the first " + kept.length + " are shown.");
             parts.push("These are guesses from old data: they can miss trees, and they know nothing of wires, masts or new buildings. Look round you, remove what is wrong, add what is missing, then press Use this fence.");
