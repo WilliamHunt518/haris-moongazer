@@ -215,7 +215,14 @@ For flying somewhere new, with no scenario file: "I'm here, I want to connect my
 3. **Drones.** A drone that has been set up on the [Drones page](#the-drones-page) joins by itself when it is switched on and `fleet.py` is running. One that can't join is listed with the reason. Take off with the remote, then press **Hand over to HARIS** next to the drone. The fake drone and other adapters join in the same way.
 4. **Tasks.** Draw tasks with the map tools as in any sandbox, then **Run Auto Allocation** and **Confirm Allocation**. A task outside the fence, in a no-fly area, or whose line crosses one is refused, and the panel says why.
 
-**Guess buildings and trees** asks OpenStreetMap (the public Overpass servers, straight from the browser) for whole squares of a grid of about 1 km, so the request doesn't give the exact spot, and keeps the buildings, mapped trees, woods, hedges and power lines inside the fence, and adds each as a red no-fly area marked "guessed". Outlines are widened by 2 to 3 m, and a line becomes a strip 5 m either side (8 m for a power line). It is only a first guess: single trees, sheds and garden walls are often not mapped, and nothing is read from the photograph itself. Check each one against the picture, remove what is wrong, add what is missing, then press **Use this fence**. Guessed areas are not in force before that either.
+**Guess buildings and trees** makes a first guess at the no-fly areas, from two public sources:
+
+| Source | What it gives | How it is asked | Licence |
+|---|---|---|---|
+| OpenStreetMap (Overpass servers) | Buildings, mapped trees, woods, hedges, power lines. Outlines are widened by 2 to 3 m; a line becomes a strip 5 m either side (8 m for a power line). | From the browser, for whole squares of a grid of about 1 km, so the request doesn't give the exact spot. | ODbL |
+| Canopy height map by Meta and the World Resources Institute | Tree heights at about 1 m, as a model's estimate from satellite photographs of about 2009 to 2020. Every patch 5 m below the flying height or taller (3 m or taller if none is chosen) becomes a circle or an outline, with its height in the name. A wood is cut into 15 m squares, so a ring of trees doesn't close off the field inside it. | By the HARIS server (`server.vehicles.CanopyHeights`), which reads whole rows of a 78 km file: the storage server sees a band of latitude a few hundred metres deep and nothing of the longitude. | CC BY 4.0 |
+
+Each guess is listed with its source and is not in force until **Use this fence** is pressed. A guess can be removed but not reshaped; draw your own area for what is missing. **It is only a guess.** The height map is years old, can be several metres out, and can miss a tree altogether; neither source knows about wires, masts, washing lines or a building put up last year. Look round you before you fly.
 
 What stays the same: HARIS never arms or takes off, the pilot's remote always wins, and every limit above is checked by the server and again by the adapter. What is new:
 
@@ -227,7 +234,7 @@ What stays the same: HARIS never arms or takes off, the pilot's remote always wi
 
 The mission is saved after every change to `local-data/missions/last.json`, on this computer only. `local-data` is ignored by git, because the file holds where you are. After a restart the panel offers **Carry on with the last mission**; saved tasks that no longer fit the fence are left out.
 
-Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the panel, fly to a task, fence locked in the air). The guess was tested on a made-up OpenStreetMap answer only. Not yet tried outdoors. It needs the Google map, so it needs an internet connection for now.
+Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the panel, fly to a task, fence locked in the air). The tree heights were read for real (Southampton Common, where they match the photograph); the OpenStreetMap part was tested on a made-up answer only. Not yet tried outdoors. It needs the Google map, so it needs an internet connection for now.
 
 ## Fleet monitor and tablets
 

@@ -41,6 +41,7 @@ public class FieldMission {
     private volatile boolean active;
     private volatile Map<String, Object> limits;      // as the person set them; null until they have
     private String savedSignature = "";
+    private final CanopyHeights canopy = new CanopyHeights();
 
     public FieldMission(Simulator simulator) {
         this.simulator = simulator;
@@ -158,6 +159,7 @@ public class FieldMission {
                 Map<String, Object> area = new LinkedHashMap<>();
                 area.put("label", a.get("label") instanceof String s ? s : "no-fly area");
                 if (a.get("source") instanceof String s) area.put("source", s);
+                if (a.get("height") instanceof Number h && h.doubleValue() > 0 && h.doubleValue() < 200) area.put("height", h.doubleValue());
                 List<Map<String, Double>> shape = points(a.get("polygon"));
                 Coordinate at = SafetyPolicy.coord(a.get("centre"));
                 double r = SafetyPolicy.num(a, "radius", 0);
@@ -199,6 +201,27 @@ public class FieldMission {
         if (limits == null) return "Set the fence first.";
         String why = simulator.getVehicleGateway().refuseRoute(route);
         return why == null ? null : "That task would be " + why + ".";
+    }
+
+    /**
+     * A first guess at the trees round a point, from the public canopy height map: everything at least {@code above}
+     * metres tall, as no-fly areas for the page to show. Nothing is put in force. Not synchronized: it waits on the
+     * network.
+     */
+    public Map<String, Object> guessTrees(Map<?, ?> body) throws VehicleGateway.Refused {
+        requireActive();
+        Coordinate c = SafetyPolicy.coord(body.get("centre"));
+        double reach = SafetyPolicy.num(body, "reach", Double.NaN), above = SafetyPolicy.num(body, "above", Double.NaN);
+        if (c == null || !(reach >= MIN_RADIUS && reach <= 500) || !(above >= 2 && above <= 120))
+            throw new VehicleGateway.Refused(400, "centre, reach (5 to 500 m) and above (2 to 120 m) are needed");
+        try {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("areas", canopy.guess(c.getLatitude(), c.getLongitude(), reach, above));
+            m.put("source", CanopyHeights.SOURCE);
+            return m;
+        } catch (IOException | RuntimeException e) {
+            throw new VehicleGateway.Refused(502, "Couldn't read tree heights: " + e.getMessage());
+        }
     }
 
     public synchronized Map<String, Object> view() {

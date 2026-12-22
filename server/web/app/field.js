@@ -115,9 +115,10 @@
         fillRadius();
     }
 
-    function addArea(spec, label, source) {
-        var a = {n: nextArea++, label: label || "", source: source || "drawn"};
+    function addArea(spec, label, source, height) {
+        var a = {n: nextArea++, label: label || "", source: source || "drawn", height: height || undefined};
         a.shape = make(spec, COLOURS.noFly, touched);
+        if (a.source !== "drawn") a.shape.setOptions({editable: false});     // a guess is kept or removed, not reshaped: there can be dozens
         areas.push(a);
         return a;
     }
@@ -139,7 +140,7 @@
         areas = [];
         if (l) {
             setFence(l.geofence);
-            (l.keepOut || []).forEach(function (k) { addArea(k, k.label, k.source); });
+            (l.keepOut || []).forEach(function (k) { addArea(k, k.label, k.source, k.height); });
             $("fm-top").value = l.maxAltitude;
             $("fm-cruise").value = l.cruiseAltitude;
             $("fm-speed").value = l.maxSpeed;
@@ -163,7 +164,7 @@
     function colour() {
         var locked = !!mission.airborne, inForce = !!mission.limits && !dirty;
         if (fence) fence.setOptions({strokeColor: inForce ? COLOURS.fence : COLOURS.draft, fillColor: inForce ? COLOURS.fence : COLOURS.draft, editable: !locked});
-        areas.forEach(function (a) { a.shape.setOptions({editable: !locked}); });
+        areas.forEach(function (a) { a.shape.setOptions({editable: !locked && a.source === "drawn"}); });
     }
 
     /** The next click on the map goes to `then`, instead of to the map tools. */
@@ -241,10 +242,10 @@
         }, {enableHighAccuracy: true, timeout: 15000});
     }
 
-    // ----- Guessing no-fly areas from OpenStreetMap -----
+    // ----- Guessing no-fly areas: buildings and mapped things from OpenStreetMap, tree heights from the server (CanopyHeights) -----
 
     var OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
-    var MAX_GUESSES = 150, GRID = 0.01, MOST = 20000;
+    var MAX_GUESSES = 180, MAPPED = "OpenStreetMap", GRID = 0.01, MOST = 20000;
 
     function metres(a, b) {
         var k = Math.cos(a.lat * Math.PI / 180);
@@ -318,28 +319,33 @@
             Math.ceil((centre.lat + dLat) / GRID) * GRID, Math.ceil((centre.lng + dLng) / GRID) * GRID].map(function (v) { return v.toFixed(2); }).join(",") + ");";
         var query = "[out:json][timeout:25];(" + ['way["building"]', 'relation["building"]', 'node["natural"="tree"]', 'way["natural"~"^(wood|tree_row|scrub)$"]',
             'way["landuse"~"^(forest|orchard)$"]', 'way["barrier"="hedge"]', 'way["power"~"^(line|minor_line)$"]'].map(function (q) { return q + box; }).join("") + ");out geom " + MOST + ";";
+        var cruise = number("fm-cruise"), above = cruise ? Math.max(3, cruise - 5) : 3;
         button.disabled = true;
-        say("Asking OpenStreetMap what is mapped round the hub.");
+        say("Looking up what is mapped here, and how tall the trees are.");
         var ask = function (i) {
             return fetch(OVERPASS[i], {method: "POST", body: "data=" + encodeURIComponent(query), headers: {"Content-Type": "application/x-www-form-urlencoded"}})
                 .then(function (r) { if (!r.ok) throw new Error("answered " + r.status); return r.json(); })
                 .catch(function (e) { if (i + 1 < OVERPASS.length) return ask(i + 1); throw e; });
         };
-        ask(0).then(function (answer) {
-            var found = guessesFrom(answer, centre, reach), kept = found.slice(0, MAX_GUESSES);
-            areas.filter(function (a) { return a.source === "guess"; }).forEach(function (a) { a.shape.setMap(null); });
-            areas = areas.filter(function (a) { return a.source !== "guess"; });
+        var tooMuch = false;
+        var mapped = ask(0).then(function (answer) { tooMuch = (answer.elements || []).length >= MOST; return guessesFrom(answer, centre, reach).map(function (g) { g.source = MAPPED; return g; }); });
+        var heights = post("mission/guess", {centre: centre, reach: reach, above: above}).then(function (j) { return j.areas || []; });
+        var settle = function (p) { return p.then(function (v) { return {found: v}; }, function (e) { return {failed: e.message}; }); };
+        Promise.all([settle(mapped), settle(heights)]).then(function (r) {
+            var found = (r[0].found || []).concat(r[1].found || []), kept = found.slice(0, MAX_GUESSES);
+            areas.filter(function (a) { return a.source !== "drawn"; }).forEach(function (a) { a.shape.setMap(null); });
+            areas = areas.filter(function (a) { return a.source === "drawn"; });
             quiet = true;
-            kept.forEach(function (g) { addArea(g, g.label, "guess"); });
+            kept.forEach(function (g) { addArea(g, g.label, g.source, g.height); });
             quiet = false;
             if (kept.length) dirty = true;
-            if ((answer.elements || []).length >= MOST) say("OpenStreetMap has too much mapped round here to read it all, so some buildings may be missing below. Check against the photograph.");
-            else say(kept.length
-                ? "OpenStreetMap has " + kept.length + " thing" + (kept.length > 1 ? "s" : "") + " here" + (found.length > kept.length ? " (the first " + kept.length + " of " + found.length + ")" : "")
-                    + ", now red on the map. It is a guess: single trees are often not mapped. Check each against the photograph, remove what is wrong, add what is missing, then press Use this fence."
-                : "OpenStreetMap has no buildings, trees or power lines mapped here. That doesn't mean there are none: look at the photograph and add them yourself.");
-        }).catch(function (e) {
-            say("Couldn't reach OpenStreetMap (" + e.message + "). Add the no-fly areas yourself.");
+            var parts = [];
+            parts.push(r[0].failed ? "Couldn't reach OpenStreetMap." : "OpenStreetMap has " + r[0].found.length + " building" + (r[0].found.length === 1 ? "" : "s") + " or other mapped thing" + (r[0].found.length === 1 ? "" : "s") + " here.");
+            parts.push(r[1].failed ? r[1].failed + "." : "The canopy map shows " + r[1].found.length + " patch" + (r[1].found.length === 1 ? "" : "es") + " of trees " + above + " m or taller.");
+            if (tooMuch) parts.push("OpenStreetMap has too much mapped round here to read it all, so some buildings may be missing.");
+            if (found.length > kept.length) parts.push("Only the first " + kept.length + " are shown.");
+            parts.push("These are guesses from old data: they can miss trees, and they know nothing of wires, masts or new buildings. Look round you, remove what is wrong, add what is missing, then press Use this fence.");
+            say(parts.join(" "));
         }).then(function () { button.disabled = false; render(); });
     }
 
@@ -351,7 +357,7 @@
     function useFence(button) {
         if (!fence) return say("Say where you are first.");
         var body = {geofence: describe(fence), maxAltitude: number("fm-top"), cruiseAltitude: number("fm-cruise"), maxSpeed: number("fm-speed"),
-            keepOut: areas.map(function (a) { return Object.assign({label: a.label.trim() || "no-fly area " + a.n, source: a.source}, describe(a.shape)); })};
+            keepOut: areas.map(function (a) { return Object.assign({label: a.label.trim() || "no-fly area " + a.n, source: a.source, height: a.height}, describe(a.shape)); })};
         button.disabled = true;
         post("mission/limits", body).then(function () {
             dirty = false;
@@ -528,21 +534,31 @@
                         addArea({polygon: corners}); dirty = true;
                     });
                 }}, "Draw a no-fly shape"),
-                el("button", {type: "button", disabled: locked, title: "Asks OpenStreetMap what is mapped round the hub", onclick: function () { guess(this); }}, "Guess buildings and trees"));
+                el("button", {type: "button", disabled: locked, title: "Asks OpenStreetMap what is mapped here, and a public tree height map how tall the trees are", onclick: function () { guess(this); }}, "Guess buildings and trees"));
         });
         redraw("fm-areas", [areas.map(function (a) { return a.n; }), locked], function () {
             if (!areas.length) return has ? el("p", {class: "fm-small"}, "No no-fly areas. Add one over each tree, building or wire that is taller than the flying height.") : null;
-            return [el("h4", {}, "No-fly areas (red on the map)"), areas.map(function (a) {
+            var row = function (a) {
                 return el("div", {class: "fm-row"},
                     el("input", {type: "text", value: a.label, placeholder: "What is it? e.g. birch", maxlength: 40, disabled: locked, "aria-label": "Name of no-fly area " + a.n,
                         oninput: function () { a.label = this.value; dirty = true; render(); }}),
-                    a.source === "guess" ? el("span", {class: "fm-pill"}, "guessed") : null,
+                    a.source !== "drawn" ? el("span", {class: "fm-pill warn", title: "A guess from " + a.source + ". Check it."}, "guess: " + a.source) : null,
                     el("button", {type: "button", disabled: locked, onclick: function () {
                         a.shape.setMap(null);
                         areas = areas.filter(function (x) { return x !== a; });
                         dirty = true; render();
                     }}, "Remove"));
-            })];
+            };
+            var mine = areas.filter(function (a) { return a.source === "drawn"; }), guessed = areas.filter(function (a) { return a.source !== "drawn"; });
+            return [el("h4", {}, "No-fly areas (red on the map)"), mine.map(row),
+                guessed.length ? el("details", {class: "fm-guesses"},
+                    el("summary", {}, guessed.length + " guessed area" + (guessed.length > 1 ? "s" : "") + ". A guess can miss trees and wires: look round you."),
+                    el("button", {type: "button", disabled: locked, onclick: function () {
+                        guessed.forEach(function (a) { a.shape.setMap(null); });
+                        areas = mine;
+                        dirty = true; render();
+                    }}, "Remove all guesses"),
+                    guessed.map(row)) : null];
         });
         redraw("fm-fence-go", [locked, mission.airborne, has, dirty, !!mission.limits, vehicles.length], function () {
             if (!has) return null;

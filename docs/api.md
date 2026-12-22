@@ -147,6 +147,7 @@ A mission built on the spot, with no scenario file ([real vehicles](real-vehicle
 | POST | `/mission/start` | | An empty sandbox in real time. Real vehicles are refused until the limits are set. **409** while a vehicle is in the air |
 | POST | `/mission/hub` | JSON `{lat, lng}` | Place or move the hub |
 | POST | `/mission/limits` | JSON `{geofence, maxAltitude, cruiseAltitude, maxSpeed, keepOut}` | The fence, heights, speed and no-fly areas. All four of the first are required. Vehicles register again afterwards. **409** while a vehicle is in the air |
+| POST | `/mission/guess` | JSON `{centre, reach, above}` | Trees at least `above` metres tall within `reach` metres, from the public canopy height map, as suggested no-fly areas `{areas: [{label, height, source, centre, radius} or {.., polygon}]}`. Nothing is put in force. **502** if the map can't be read |
 | POST | `/mission/restore` | | Load the mission saved on this computer. Returns `{tasksLeftOut}` |
 
 While such a mission runs, `POST /tasks`, `/tasks/patrol` and `/tasks/region` answer **409** with the reason for a task that is outside the fence, or in or across a no-fly area.
