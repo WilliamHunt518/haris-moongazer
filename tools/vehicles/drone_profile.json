@@ -25,7 +25,7 @@
     {
       "id": "motors-reversed-betaflight",
       "name": "Its motors turn the other way round (Betaflight numbering)",
-      "why": "For a quad whose motors turn opposite to ArduPilot's quad X on all four corners, wired in Betaflight's motor order: 1 rear right, 2 front right, 3 rear left, 4 front left. Check with the props off before choosing it.",
+      "why": "For a quad whose motors turn opposite to ArduPilot's quad X on all four corners, wired in Betaflight's motor order: 1 rear right, 2 front right, 3 rear left, 4 front left. Neither of our drones is known to need it: it was written to Drone 1 by mistake and taken off again. Choose it only after the motor check, props off, has shown that every motor turns the other way.",
       "settings": [
         { "param": "FRAME_TYPE", "value": 18, "what": "Motor layout", "means": "X, Betaflight numbering, directions reversed" },
         { "param": "SERVO1_FUNCTION", "value": 33, "what": "Output 1 drives", "means": "motor 1" },

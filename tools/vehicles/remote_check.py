@@ -11,6 +11,7 @@ import drone_setup as ds
 
 M = ds.M
 MOVED, BACK = 300, 150                  # microseconds a channel must move to count, and how near its start counts as let go
+STILL = 20                              # a channel that stays within this many microseconds isn't moving
 SLOTS = (1230, 1360, 1490, 1620, 1749)  # ArduPilot's bands for the six positions of the flight mode channel
 ARMING = {153: "arms and disarms", 154: "arms and disarms", 165: "arms, and stops the motors", 81: "disarms", 31: "stops the motors"}
 # Kept with the result: if one of these changes, the check is out of date
@@ -20,8 +21,8 @@ SETTINGS = (["RCMAP_ROLL", "RCMAP_PITCH", "RCMAP_THROTTLE", "RCMAP_YAW", "FLTMOD
 STICKS = [("Push the throttle stick all the way up.", "THROTTLE", 1), ("Now pull the throttle stick all the way down.", "THROTTLE", -1),
           ("Push the roll stick all the way to the right, then let go.", "ROLL", 1),
           ("Push the pitch stick all the way forward (away from you), then let go.", "PITCH", -1),
-          ("With the throttle in the middle, push the yaw stick all the way to the left, then let go.", "YAW", -1)]
-OF = len(STICKS) + 4
+          ("Push the yaw stick all the way to the left, then let go.", "YAW", -1)]
+OF = len(STICKS) + 5
 
 
 class Stopped(ds.Problem):
@@ -34,6 +35,7 @@ class Remote:
     def __init__(self, board, params, show, signals, meanwhile=lambda: None):
         self.board, self.p, self.show, self.signals, self.meanwhile = board, params, show, signals, meanwhile
         self.channels, self.healthy, self.pressed, self.step = [], None, False, 0
+        self.throttle = int(params.get("RCMAP_THROTTLE", 3))  # until the throttle step has shown which channel it is
         board.also = self.hear
         for message, micros in ((M.MAVLINK_MSG_ID_RC_CHANNELS, 100000), (M.MAVLINK_MSG_ID_SYS_STATUS, 300000)):
             board.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, message, micros)
@@ -75,26 +77,73 @@ class Remote:
         """How far the drone sees this channel from where it started, the way round the drone reads it."""
         return (self.pwm(channel) - start[channel - 1]) * (-1 if self.p.get("RC%d_REVERSED" % channel) else 1)
 
-    def stick(self, ask, function, way):
-        """One stick, one direction. Returns a finding, or None if the drone saw what it should."""
+    def settle(self, most=8.0, still=0.6):
+        """Waits until no stick or switch has moved for a moment: a hand takes a second or two to push a stick to its end."""
+        end, held, since = time.time() + most, list(self.channels[:8]), time.time()
+        while time.time() < end:
+            self.wait(0.1, lambda: False)
+            now = self.channels[:8]
+            if len(now) != len(held) or any(abs(x - y) > STILL for x, y in zip(now, held)):
+                held, since = list(now), time.time()
+            elif time.time() - since >= still:
+                return True
+        return False
+
+    def stick(self, ask, function, way, again=False):
+        """One stick, one direction. Returns (what is wrong: None, "silent", "channel" or "way"; the finding)."""
         want = int(self.p.get("RCMAP_" + function, 0))
+        self.settle()                                            # the stick of the step before may still be on its way
         start = list(self.channels)
-        self.say(ask)
-        moved = lambda: [c for c in range(1, min(8, len(start)) + 1) if abs(self.pwm(c) - start[c - 1]) > MOVED]
-        if not self.wait(30, moved):
-            return "No stick movement arrived for \"%s\"" % ask
-        self.board.listen(0.4)                                   # let it reach the end of its travel
-        which = max(range(1, min(8, len(start)) + 1), key=lambda c: abs(self.pwm(c) - start[c - 1]))
-        finding = None
+        # Once the throttle stick is known, the other sticks are looked for on the other channels
+        among = [c for c in range(1, min(8, len(start)) + 1) if function == "THROTTLE" or c != self.throttle]
+        if again:
+            self.show(message=ask, yours=True, ready=False, position=self.step, of=OF, place="Remote check")
+        else:
+            self.say(ask)
+        if not self.wait(30, lambda: [c for c in among if abs(self.pwm(c) - start[c - 1]) > MOVED]):
+            return "silent", "No stick movement arrived for \"%s\"" % ask
+        self.settle()                                            # read it at the end of its travel, not on the way there
+        which = max(among, key=lambda c: abs(self.pwm(c) - start[c - 1]))
+        wrong = finding = None
         if which != want:
+            wrong = "channel"
             finding = "The %s stick moves channel %d, but the drone reads %s from channel %d." % (function.lower(), which, function.lower(), want)
         elif self.seen(which, start) * way < 0:
-            finding = ("The %s stick is the wrong way round for the drone. Reverse that channel on the remote, or set RC%d_REVERSED."
-                       % (function.lower(), which))
+            wrong = "way"
+            finding = ("The %s stick read the wrong way round for the drone, twice. Check that channel's direction on the remote first%s"
+                       % (function.lower(), ": the throttle is reversed on the remote, never on the drone." if function == "THROTTLE"
+                          else ". Only if the remote is right, the drone's RC%d_REVERSED is the setting for it." % which))
+        elif function == "THROTTLE":
+            self.throttle = which
         if function != "THROTTLE":
             self.show(message="Good. Let go of the stick.", yours=True, position=self.step, of=OF, place="Remote check")
             self.wait(6, lambda: abs(self.pwm(which) - start[which - 1]) < BACK)
-        return finding
+        return wrong, finding
+
+    def sticks(self):
+        """All the stick steps. A stick that reads the wrong way round is asked for once more before it is called reversed."""
+        findings = []
+        for k, (ask, function, way) in enumerate(STICKS):
+            if function == "YAW":
+                # Its own step: moving the throttle there must not be taken for the yaw stick
+                self.say("Move the throttle stick to the middle and leave it there.")
+                self.wait(30, lambda: 1350 < self.pwm(self.throttle) < 1650)
+            wrong, finding = self.stick(ask, function, way)
+            if wrong == "way":
+                once_more = "That read the other way round to what I expected. Once more, to be sure. "
+                if function == "THROTTLE" and way < 0:            # down again needs up first
+                    self.stick(once_more + STICKS[0][0], function, 1, again=True)
+                    wrong, finding = self.stick(ask, function, way, again=True)
+                elif function == "THROTTLE":
+                    self.show(message=once_more + "Pull the throttle stick all the way down first.", yours=True, position=self.step,
+                              of=OF, place="Remote check")
+                    self.wait(30, lambda: self.pwm(self.throttle) < 1150)
+                    wrong, finding = self.stick(ask, function, way, again=True)
+                else:
+                    wrong, finding = self.stick(once_more + ask, function, way, again=True)
+            if wrong:
+                findings.append(finding)
+        return findings
 
     def mode_switch(self):
         """Returns (findings, a note). The drone doesn't change mode for this: positions are read from the channel."""
@@ -146,10 +195,7 @@ class Remote:
         self.say("Take the props off, put the battery in and switch the remote on. The receiver gets its power from the battery, not from the USB cable.")
         if not self.wait(90, lambda: self.healthy and len(self.channels) >= 4):
             return ["The drone isn't receiving the remote. Is the battery in, is the remote on, and is it the remote this drone is bound to?"], notes
-        for ask, function, way in STICKS:
-            found = self.stick(ask, function, way)
-            if found:
-                findings.append(found)
+        findings += self.sticks()
         found, note = self.mode_switch()
         findings += found
         notes += [note] if note else []

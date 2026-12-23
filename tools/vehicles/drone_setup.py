@@ -131,6 +131,8 @@ class Profile:
     def values(self, drone=None):
         """The settings agreed for this drone: everyone's, plus the extra sets chosen for it. For a drone on the list, its number too."""
         v = {p: s["value"] for p, s in self.settings.items()}
+        for name, old in ((drone or {}).get("putBack") or {}).items():
+            v.update(old)                   # a set that was taken off this drone: what the drone had before it
         for name in (drone or {}).get("extras") or []:
             v.update({p: s["value"] for p, s in self.extras.get(name, {"settings": {}})["settings"].items()})
         if drone and "number" in drone:
@@ -338,9 +340,17 @@ def motor_layout(params):
     return {corner: (outputs[m + 1], cw) for m, (corner, cw) in enumerate(quad)}
 
 
-def motor_verdict(params, answers):
+def motor_outputs(params):
+    """The same, by output: {output: [corner, clockwise?]}. None if it isn't a quad that I know."""
+    layout = motor_layout(params)
+    return {o: [corner, cw] for corner, (o, cw) in layout.items()} if layout else None
+
+
+def motor_verdict(params, answers, others=()):
     """After the four test steps. answers[k] is what the person saw when step k ran: {"corner": ..., "cw": ...}, or None for nothing.
-    Returns (all as the settings expect, what to tell the person, the extra set of settings that would fit or None)."""
+    others are settings this page could write instead: (kind, id, name, the drone's settings with them written), where kind is
+    "putBack" for a set that was written to this drone and can be taken off, or "extra" for a set that could be chosen.
+    Returns (all as the settings expect, what to tell the person, the (kind, id) of the other settings that fit or None)."""
     layout = motor_layout(params)
     still = [LETTERS[k] for k, a in enumerate(answers) if not a]
     if still:
@@ -351,23 +361,37 @@ def motor_verdict(params, answers):
     wrong_place = [k for k, a in enumerate(answers) if a["corner"] != TEST_ORDER[k]]
     wrong_way = [a["corner"] for k, a in enumerate(answers) if bool(a["cw"]) != layout[TEST_ORDER[k]][1]]
     if not wrong_place and not wrong_way:
-        return True, "All four motors are where the drone expects them and turn the way it expects.", None
+        return True, "All four motors are at the corners the drone expects and turn the way it expects. Nothing to change.", None
     # What is really there: which output drives which corner, and which way that motor turns
     real = {layout[TEST_ORDER[k]][0]: [a["corner"], bool(a["cw"])] for k, a in enumerate(answers)}
+    for kind, name, title, with_them in others:
+        if motor_outputs(with_them) != real:
+            continue
+        if kind == "putBack":
+            return False, ("Not passed, but nothing is wrong with the motors or the wiring. They match the settings this drone had "
+                           "before \"%s\" was written to it, so that set doesn't suit this drone. What to do: I've unticked it, and the "
+                           "card now shows the old values going back. Look at them, tick the box and press Write. Then do this check "
+                           "again. Don't fly it before that." % title), (kind, name)
+        return False, ("Not passed. Nothing needs rewiring, but the drone's settings don't match its motors. What you saw fits the set "
+                       "\"%s\". What to do: first be sure of the directions, because reading every motor the wrong way round gives "
+                       "this same result. Stick a bit of tape on one motor and turn it again. If it holds, look at the changes that "
+                       "the card now shows (I've ticked that set under \"Settings for this drone only\"), tick the box and press "
+                       "Write, then do this check again. If it doesn't, untick the set. Don't fly it before the check passes." % title), (kind, name)
     fits = [f for f, quad in QUADS.items() if all(quad[o - 1] == real[o] for o in (1, 2, 3, 4))]
-    if fits == [18]:
-        return False, ("The motors turn the other way round to what the drone expects, in Betaflight's order. Settings alone fix that: "
-                       "I've ticked that set under \"Settings for this drone only\". Look at the changes, write them, then do this "
-                       "check again."), "motors-reversed-betaflight"
     if fits:
-        return False, ("The motors match ArduPilot's motor layout %d (FRAME_TYPE), with outputs 1 to 4 driving motors 1 to 4, not the "
-                       "one this drone is set to. Don't fly it. That layout isn't one of this page's sets yet." % fits[0]), None
+        return False, ("Not passed. Nothing needs rewiring: what you saw is a motor layout the flight controller knows, but not the "
+                       "one this drone is set to, so a setting is wrong. This page has no ready-made set for it. What to do: don't "
+                       "fly it. Do the check once more, with a bit of tape on a motor to be sure of the directions. If it comes out "
+                       "the same, pass this on to whoever looks after the drone's settings: it needs FRAME_TYPE %d, with outputs 1 "
+                       "to 4 driving motors 1 to 4." % fits[0]), None
     if not wrong_place:
-        return False, ("The motors are at the right corners, but the %s motor%s the wrong way. Reverse %s in the speed controller's "
-                       "settings, or swap two of that motor's three wires. Don't fly it until this check passes."
+        return False, ("Not passed. The motors are at the right corners, but the %s motor%s the wrong way. No setting on this page "
+                       "fixes that. What to do: reverse %s in the speed controller's settings, or swap two of that motor's three "
+                       "wires, then do this check again. Don't fly it before the check passes."
                        % (" and ".join(wrong_way), " turns" if len(wrong_way) == 1 else "s turn", "it" if len(wrong_way) == 1 else "them")), None
-    return False, ("The motors aren't where the drone expects them, and no layout I know fits what you saw. Do the check again; if it "
-                   "comes out the same, the outputs need remapping. Don't fly it."), None
+    return False, ("Not passed. The motors aren't at the corners the drone expects, and no layout I know fits what you saw. What to "
+                   "do: do the check again, taking care over which corner turns. If it comes out the same, the outputs need "
+                   "remapping by whoever looks after the drone's settings. Don't fly it."), None
 
 
 LETTERS = "ABCD"
