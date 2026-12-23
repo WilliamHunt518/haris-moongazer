@@ -392,6 +392,11 @@ public class FieldMission {
             drones.add(d);
         }
         m.put("drones", drones);
+        // Tasks no drone has: one drawn while every drone was busy stays like this until the tasks are shared out again
+        List<String> open = new ArrayList<>();
+        for (server.model.task.Task t : new ArrayList<>(simulator.getState().getTasks()))
+            if (t.getAgents().isEmpty()) open.add(t.getId());
+        m.put("openTasks", open);
         m.put("saved", describeSaved());
         save();
         return m;

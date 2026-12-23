@@ -89,6 +89,7 @@ public class VehicleGateway {
         long flownAt;                        // when flownMs was last brought up to date; 0 on the ground
         boolean chargeSeen;                  // the drone reports a charge
         double lastCharge = -1;
+        long clearedAt;                      // when a low battery was last cleared, or a fresh pack reported
         boolean lowReported;                 // its last report still said so
         boolean lowBattery;                  // it has started its own low-battery landing: HARIS leaves it alone
         String fitTask = "";                 // the task last checked against the pack and sent
@@ -618,6 +619,8 @@ public class VehicleGateway {
 
     private void backFromLow(Link link) {
         link.lowBattery = false;
+        link.clearedAt = System.currentTimeMillis();
+        release(link);
         link.agent.setManuallyControlled("pilot".equals(link.agent.getControl()) || link.needsHandover);
         link.commandSignature = "";
         LOGGER.info(String.format("%s; VBATT; No longer reported low (id); %s;", time(), link.id));
@@ -628,8 +631,10 @@ public class VehicleGateway {
         link.flownMs = 0;
         link.fitTask = "";
         link.batteryNote = "";
+        link.clearedAt = System.currentTimeMillis();
         if (link.lowBattery) {
             link.lowBattery = false;
+            release(link);
             link.agent.setManuallyControlled("pilot".equals(link.agent.getControl()) || link.needsHandover);
             link.commandSignature = "";
         }
@@ -662,7 +667,8 @@ public class VehicleGateway {
     }
 
     private void handedOver(Link link) {
-        if (System.currentTimeMillis() - allocationConfirmedAt <= LATE_HANDOVER_MS) lateHandover = link.id;
+        // not for an allocation from before a low-battery landing or a pack change: that would be a surprise
+        if (System.currentTimeMillis() - allocationConfirmedAt <= LATE_HANDOVER_MS && allocationConfirmedAt >= link.clearedAt) lateHandover = link.id;
     }
 
     /**
@@ -771,6 +777,15 @@ public class VehicleGateway {
         // charge or by the Fresh pack button.
         else if (!saysLow && link.lowBattery && link.lowReported && !inAir(link.agent.getFlightState())) backFromLow(link);
         link.lowReported = saysLow;
+        // A task handed to a drone that is landing on low battery would sit there and be flown at the next hand-over
+        String given = link.agent.getAllocatedTaskId();
+        if (link.lowBattery && (given != null || simulator.getState().getTempAllocation().containsKey(link.id))) {
+            if (given != null) {
+                LOGGER.info(String.format("%s; VBATT; Task not kept, low battery (id, task); %s; %s;", time(), link.id, given));
+                note(link, "VBATT", given + " was not kept: the drone is down on low battery");
+            }
+            release(link);
+        }
         if (link.lowBattery) link.agent.setManuallyControlled(true);
         if (!fs.equals(link.agent.getFlightState())) {
             link.agent.setFlightState(fs);

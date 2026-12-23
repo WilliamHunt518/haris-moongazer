@@ -217,6 +217,41 @@ class VehicleGatewayTest {
     }
 
     @Test
+    void aTaskGivenDuringALowBatteryLandingIsNotFlownAfterThePackChange(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(flying("haris", 0.9, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        Map<String, Object> low = flying("pilot", 0.36, 50.9294);
+        low.put("lowBattery", true);
+        low.put("flightState", "landing");
+        g.telemetry(id, token, low);
+        // the operator drags a task onto it while it is coming down, and confirms
+        String task = sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.92945, -1.4080).getId();
+        sim.getAllocator().putInTempAllocation(id, task);
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        g.telemetry(id, token, low);
+        assertNull(sim.getState().getAgent(id).getAllocatedTaskId());
+        // landed, pack changed, drone on again, take-off, hand-over
+        Map<String, Object> ground = flying("pilot", 0.3, 50.9294);
+        ground.put("flightState", "landed");
+        ground.put("lowBattery", true);
+        g.telemetry(id, token, ground);                      // down, on the old pack
+        ground.remove("lowBattery");
+        Thread.sleep(5);
+        g.telemetry(id, token, ground);                      // switched off and on
+        assertEquals(false, ((Map<?, ?>) listed(g, id).get("battery")).get("low"));
+        g.telemetry(id, token, flying("pilot", 1.0, 50.9294));
+        Map<?, ?> cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
+        sim.getVehicleGateway().allocateForLateHandover();
+        cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
+        assertEquals("hold", cmd.get("type"));
+        assertNull(sim.getState().getAgent(id).getTask());
+        // the task is still there, and the mission page is told that no drone has it
+        assertEquals(java.util.List.of(task), sim.getFieldMission().view().get("openTasks"));
+    }
+
+    @Test
     void aWarningComesBeforeTheLandingCharge(@TempDir File dir) throws Exception {
         Simulator sim = mission(dir);
         VehicleGateway g = sim.getVehicleGateway();
