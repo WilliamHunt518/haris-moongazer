@@ -149,6 +149,58 @@
                 })) : null);
     }
 
+    /** For someone who has done a check another way and takes it on themselves. Shown on the ready-to-fly list as checked by hand. */
+    function byHand(ask, what, words) {
+        var tick = el("input", {type: "checkbox"}), button = el("button", {type: "button", disabled: true}, "Count it as checked by hand");
+        tick.addEventListener("change", function () { button.disabled = !tick.checked; });
+        button.addEventListener("click", function () { act(ask("byHand", {what: what}), button); });
+        return el("div", {class: "fl-actions fl-byhand"}, el("label", {}, tick, " " + words), button);
+    }
+
+    /** The remote against this drone: the person moves sticks and switches, HARIS only listens. */
+    function remoteCheck(c, ask) {
+        var r = c.remote, good = r.ok && r.current, body = [];
+        if (r.when) {
+            body.push(el("p", {class: good ? "fl-done" : "fl-trouble"}, el("strong", {}, good ? "Passed " : r.ok ? "Out of date " : "Not passed "),
+                r.when + ". " + (r.ok && !r.current ? "The remote or mode settings have changed since, so do it again." : r.text || "")));
+            if (r.findings && r.findings.length) body.push(list("To put right", r.findings));
+            if (r.notes && r.notes.length) body.push(list("What I saw", r.notes));
+        }
+        body.push(el("p", {class: "fl-small"}, "Props off, battery in, remote on. The page asks for one stick or switch at a time and watches what the drone receives. It takes about two minutes, sends nothing to the drone, and never asks you to arm."),
+            approval("Check the remote", function () { return ask("remoteCheck"); }));
+        if (!good) body.push(byHand(ask, "remote", "I have checked the sticks, switches and lost-remote behaviour myself"));
+        return el("details", {open: !!(r.findings && r.findings.length)}, el("summary", {}, "Remote check"), body);
+    }
+
+    /** One motor at a time, props off: the person presses, watches, and says which motor turned and which way. */
+    function motorCheck(c, ask) {
+        var m = c.motorCheck, last = c.motors || {}, under = m.step > 1 || m.spun || m.more, body = [];
+        if (last.when) {
+            body.push(el("p", {class: last.ok && last.current ? "fl-done" : "fl-trouble"}, el("strong", {}, last.ok && last.current ? "Passed " : last.ok ? "Out of date " : "Not passed "),
+                last.when + ". " + (last.ok && !last.current ? "The motor settings have changed since, so do it again." : last.text)));
+        }
+        body.push(el("p", {class: "fl-small"}, "Take the props off and put the battery in: the motors don't run from the USB cable. Each press turns one motor gently for 2 seconds, and it stops by itself. Motors are tested in the order A to D. Keep hands and cables clear."));
+        if (!m.spun) {
+            body.push(el("h4", {}, "Motor " + m.letter + " (" + m.step + " of 4)"));
+            if (m.more) body.push(el("p", {}, "Nothing turned, so this press uses a little more power (" + m.power + "%)."));
+            body.push(approval("Turn motor " + m.letter, function () { return ask("motorSpin"); }));
+        } else {
+            var where = el("select", {}, el("option", {value: ""}, "Choose"), m.corners.map(function (x) { return el("option", {value: x}, "The " + x + " one"); }));
+            var way = el("select", {}, el("option", {value: ""}, "Choose"), el("option", {value: "cw"}, "Clockwise"), el("option", {value: "ccw"}, "Anticlockwise"));
+            var saw = el("button", {type: "button", class: "main", disabled: true, onclick: function () { act(ask("motorAnswer", {corner: where.value, cw: way.value === "cw"}), this); }}, "That's what I saw");
+            var ready = function () { saw.disabled = !(where.value && way.value); };
+            where.addEventListener("change", ready);
+            way.addEventListener("change", ready);
+            body.push(el("h4", {}, "Motor " + m.letter + " (" + m.step + " of 4): what did you see?"),
+                el("div", {class: "fl-fields"}, el("label", {}, "Which motor turned? (front is where the arrow points)", where), el("label", {}, "Which way, seen from above?", way)),
+                el("div", {class: "fl-actions"}, saw, el("button", {type: "button", onclick: function () { act(ask("motorAnswer", {none: true}), this); }}, "Nothing turned")),
+                el("p", {class: "fl-small"}, "Not sure? Turn it again:"), approval("Turn motor " + m.letter + " again", function () { return ask("motorSpin"); }));
+        }
+        if (under) body.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("motorReset"), this); }}, "Start the check again")));
+        if (!(last.ok && last.current)) body.push(byHand(ask, "motors", "I have checked each motor's place and direction myself"));
+        return el("details", {open: under || (!!c.trouble && /motor/i.test(c.trouble))}, el("summary", {}, "Motor check"), body);
+    }
+
     /** Whose move it is: the person's, or HARIS's while the person waits. */
     function turn(yours, text) {
         return el("p", {class: "fl-turn " + (yours ? "you" : "haris"), role: "status"},
@@ -184,6 +236,8 @@
         var stage = STAGES[c.stage] || STAGES.busy, n = (c.changes || []).length, parts = [];
         var ask = function (type, more) { return Object.assign({type: type, key: c.key, board: c.board, approve: c.approve}, more); };
         if (c.stage === "right" && c.calibrate && c.calibrate.length) stage = ["Calibrate before flying", "warn"];
+        else if (c.stage === "right" && c.ready) stage = c.ready.every(function (r) { return r.done; }) ? ["Ready to fly", "ok"] : ["Not ready to fly", "warn"];
+        if (c.stage === "calibrate" && c.what === "remote") stage = ["Checking the remote", "warn"];
         parts.push(el("div", {class: "fl-head"},
             c.number && c.name ? el("span", {class: "fl-num"}, String(c.number)) : null,
             el("h3", {}, c.name || (c.stage === "new" ? "New drone" : "Drone on " + c.port)),
@@ -192,11 +246,19 @@
         if (c.stage === "calibrate") return el("article", {class: "fl-card"}, parts, calibrating(c, ask));
         if (c.trouble) parts.push(el("p", {class: "fl-trouble", role: "status"}, c.trouble));
         if (c.done && c.stage !== "busy") parts.push(el("p", {class: "fl-done"}, el("strong", {}, "HARIS has done"), c.done));
-        if (c.stage === "busy") parts.push(turn(false, c.message));
+        if (c.stage === "busy") {
+            parts.push(turn(false, c.message));
+            if (c.spinning) parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", class: "main", onclick: function () { act({type: "motorStop", key: c.key}, this); }}, "Stop")));
+        }
         else if (c.stage === "problem") parts.push(turn(true, c.message + " Then unplug the drone and plug it in again, or press Check again."));
         else if (c.stage === "restore") parts.push(turn(true, n ? "Look at what would change, then put it back or cancel." : "Press Cancel to go back."));
         else if (c.step) parts.push(turn(true, c.step));
-        else parts.push(el("p", {class: "fl-turn none", role: "status"}, el("strong", {}, "Nothing waiting"), "This drone is set up and calibrated. Unplug it when you like."));
+        else parts.push(el("p", {class: "fl-turn none", role: "status"}, el("strong", {}, "Nothing waiting"), "This drone is ready to fly. Unplug it when you like."));
+        if (c.ready && (c.stage === "right" || c.stage === "differs")) {
+            parts.push(el("h4", {}, "Ready to fly"), el("ul", {class: "fl-ready"}, c.ready.map(function (r) {
+                return el("li", {class: r.done ? "done" : "open"}, el("span", {"aria-hidden": "true"}, r.done ? "✓" : "○"), r.what, el("span", {class: "fl-small"}, r.done ? " done" : " to do"));
+            })), el("p", {class: "fl-small"}, "HARIS takes over this drone only when every line is done. It can't stop anyone flying it with the remote."));
+        }
 
         if (c.stage === "restore") {
             parts.push(el("h4", {}, n ? n + " settings to put back from “" + c.file + "”" : "The drone already matches “" + c.file + "”"));
@@ -238,8 +300,15 @@
         if (c.stage !== "busy") {
             parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("check"), this); }}, "Check again")));
         }
+        if (c.motorCheck && (c.stage === "right" || c.stage === "differs")) parts.push(motorCheck(c, ask));
+        else if (c.motors && (c.stage === "right" || c.stage === "differs")) {
+            parts.push(el("details", {}, el("summary", {}, "Motor check"),
+                el("p", {}, c.motors.ok && c.motors.current ? "Counted as checked by hand, " + c.motors.when + "." : "This drone's motor layout isn't one this page can check: it knows quad X and the two Betaflight X layouts. Check each motor's place and direction another way, with the props off."),
+                c.motors.ok && c.motors.current ? null : byHand(ask, "motors", "I have checked each motor's place and direction myself")));
+        }
+        if (c.remote && (c.stage === "right" || c.stage === "differs")) parts.push(remoteCheck(c, ask));
         if (c.stage === "right" || c.stage === "differs") {
-            parts.push(el("details", {open: !!c.trouble}, el("summary", {}, "Calibrate"),
+            parts.push(el("details", {open: !!c.trouble && !(c.motorCheck && c.motorCheck.step > 1)}, el("summary", {}, "Calibrate"),
                 orientation(c, ask),
                 Object.keys(SENSORS).map(function (what) {
                     return [el("h4", {}, SENSORS[what][0]), el("p", {class: "fl-small"}, SENSORS[what][1]),
@@ -264,7 +333,10 @@
         var k = d.link, pill = ["Off", ""];
         if (k) pill = k.problem ? ["Not in the mission", "warn"] : !k.id ? ["Waiting for GPS", "warn"] : k.control === "haris" ? ["HARIS is flying", "ok"] : ["In the mission", "ok"];
         var due = d.calibrate && d.calibrate.length && !(k && k.control === "haris");
+        var open = (d.open || []).filter(function (w) { return !/calibrated/.test(w); });
+        if (k && k.control === "haris") open = [];
         if (due) pill = ["Calibrate before flying", "warn"];
+        else if (open.length) pill = ["Not ready to fly", "warn"];
         var facts = [];
         function fact(name, value) { facts.push(el("dt", {}, name), el("dd", {}, value)); }
         if (k) {
@@ -280,6 +352,7 @@
             k ? el("dl", {class: "fl-facts"}, facts) : null,
             k && k.number !== d.number ? el("p", {}, "It calls itself number " + k.number + ". Plug it in by USB to put that right.") : null,
             due ? el("p", {class: "fl-turn you"}, el("strong", {}, "Your turn"), "Its " + d.calibrate.join(" and ") + (d.calibrate.length > 1 ? " need" : " needs") + " calibrating. Plug it in by USB to do it. HARIS won't fly it until then.") : null,
+            !due && open.length ? el("p", {class: "fl-turn you"}, el("strong", {}, "Your turn"), "Still to do before HARIS may fly it: " + open.join("; ").toLowerCase() + ". Plug it in by USB.") : null,
             k && k.problem ? el("p", {}, k.problem) : null,
             k && k.id ? el("div", {class: "fl-actions"},
                 k.control === "haris" ? el("button", {type: "button", onclick: ask("hold")}, "Hold still")
