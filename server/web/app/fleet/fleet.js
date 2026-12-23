@@ -226,7 +226,7 @@
                 t.chosen && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("tune", {on: false}), this); }}, t.canPutBack ? "Take them off and put back what it had" : "Take them off its record") : null),
             t.chosen && t.from ? el("p", {class: "fl-small"}, "These were on the drone before this page kept a record. What it had before comes from its backup “" + t.from + "”.") : null,
             t.on && !t.canPutBack ? el("p", {class: "fl-small"}, "HARIS has no record of what this drone had before these values, so taking them off changes nothing on the drone. Load a backup for that.") : null,
-            el("p", {class: "fl-small"}, "Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. Fly in Stabilize first after any change here."));
+            el("p", {class: "fl-small"}, "Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. After any change here, the next flight is a level hover at about 1.5 m for 30 seconds in calm air, in AltHold (mode switch in the middle)."));
     }
 
     function afterFlight(c, ask) {
