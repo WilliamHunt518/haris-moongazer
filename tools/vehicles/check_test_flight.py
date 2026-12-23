@@ -92,7 +92,7 @@ log = lambda **more: dict({"airSeconds": 45, "steadySeconds": 12, "flights": 1, 
                            "hoverThrottle": 0.38, "vibration": 8.0, "clipping": 0, "lowestVolts": 15.1, "errors": [], "modes": ["Alt Hold"],
                            "ratePerSecond": 400}, **more)
 rows, remarks, step = fl.words(log())
-check("log: a short calm flight is asked for a longer hover next", "hover of 30 seconds" in step and dict((r[0], r[1]) for r in rows)["Shaking, side to side"] == "low (6)", (rows, step))
+check("log: a short calm flight is asked for a longer hover next", "for 30 seconds or more" in step and "AltHold" in step and dict((r[0], r[1]) for r in rows)["Shaking, side to side"] == "low (6)", (rows, step))
 check("log: a long level hover moves on to the noise filter", "noise filter" in fl.words(log(steadySeconds=40))[2])
 check("log: heavy shaking comes before a longer hover", "shaking a lot" in fl.words(log(shakeRoll=140.0))[2] and "approve" in fl.words(log(shakeRoll=140.0))[2])
 check("log: vibration comes before tuning", fl.words(log(shakeRoll=140.0, vibration=70.0))[2].startswith("Deal with the vibration"))

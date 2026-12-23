@@ -152,8 +152,8 @@ def words(a, before=None):
                 "Next: open \"Starting values for tuning\" on this card. If it has them already, halve the roll and pitch gains there. "
                 "Either way you see the changes first and approve them.")
     elif a["steadySeconds"] < LONG_ENOUGH:
-        step = ("It flew well enough to go on. Next: one level hover of %d seconds or more in calm air, so that the motor noise can be "
-                "measured for the noise filter." % LONG_ENOUGH)
+        step = ("It flew well enough to go on. Next: a level hover at about 1.5 m for %d seconds or more in calm air, in AltHold (mode switch "
+                "in the middle), so that the motor noise can be measured for the noise filter." % LONG_ENOUGH)
     else:
         step = ("The hover was long and level enough to measure the motor noise. Next: set the noise filter from this log with ArduPilot's "
                 "Filter Review tool (https://firmware.ardupilot.org/Tools/WebTools/FilterReview/), then tune the gains.")
@@ -176,7 +176,7 @@ def now_differs(found, params):
             % (len(changed), ", ".join(names[:3]), " and others" if len(names) > 3 else "")) if len(changed) > 1 else (
             "The %s has been changed on the drone since this flight, so the numbers above show how it flew before that." % names[0])
     return dict(found, remarks=list(found.get("remarks") or []) + [said], changed=len(changed),
-                next="The settings have changed since this flight. Fly again, in Stabilize and low, to see the effect, then read the new log.")
+                next="The settings have changed since this flight. Fly again to see the effect: a level hover at about 1.5 m for 30 seconds in calm air, in AltHold (mode switch in the middle). Then read the new log.")
 
 
 def newest(board, wait=lambda: None):
