@@ -88,6 +88,7 @@ USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
 AIRBORNE = 1.5                   # metres above take-off; below this HARIS never gets control
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
+LINK_GONE = 15.0                 # seconds without the drone: when it comes back, the pilot must hand it over again
 
 
 def radio_dbm(v):
@@ -185,6 +186,11 @@ class Drone:
         self.yaw = None                     # PX4: heading to hold, radians from north
         self.vel, self.vel_until = None, 0.0  # manual control: (north, east, up m/s, yaw degrees a second), and until when
         self.rtl_by_haris = False
+        # HARIS has control only after this program has seen the pilot (or the Drones page) put the drone into the HARIS
+        # mode. A drone found already in that mode, when this program starts or after a long silence, is not HARIS's
+        # to fly: the pilot switches out and hands it over again.
+        self.taken = False
+        self.handovers = 0                  # how often that has happened; HARIS is told, in case one falls between reports
         self.on_mode = lambda old, new: None
         # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
         self.name = a.name
@@ -205,7 +211,8 @@ class Drone:
 
     @property
     def haris_control(self):
-        return not self.watch and self.ap is not None and self.mode == self.ap.haris and self.airborne and self.fresh() and self.fresh("HEARTBEAT", 5)
+        return (not self.watch and self.ap is not None and self.mode == self.ap.haris and self.taken and self.airborne
+                and self.fresh() and self.fresh("HEARTBEAT", 5))
 
     def mode_name(self):
         return self.ap.names.get(self.mode, str(self.mode)) if self.ap else str(self.mode)
@@ -255,6 +262,10 @@ class Drone:
                     self.handover_at = None
                 if self.mode != self.ap.rtl:
                     self.rtl_by_haris = False
+                # seen going into the HARIS mode (old is None for the mode it was found in)
+                self.taken = self.mode == self.ap.haris and old is not None
+                if self.taken:
+                    self.handovers += 1
                 self.on_mode(old, self.mode)
         elif t == "GLOBAL_POSITION_INT":
             if x.lat or x.lon:
@@ -355,6 +366,9 @@ class Drone:
     def tick(self):
         """Keep-alive, telemetry requests, and the current target."""
         now = time.time()
+        if self.taken and self.ap is not None and not self.fresh("HEARTBEAT", LINK_GONE):
+            self.taken = False
+            self.log("nothing heard from the drone for %g s: when it comes back, the pilot hands it over again" % LINK_GONE)
         if now - self.last_beat >= 1:
             self.last_beat = now
             self.m.mav.heartbeat_send(M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, 0, 0, 0)
@@ -617,6 +631,8 @@ class Adapter:
             self.log("PILOT HAS CONTROL")
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="failed", reason="pilot took over")
+        elif new == ap.haris and not self.drone.taken:
+            self.log("found already in %s: not HARIS's to fly until the pilot switches out and hands it over again" % ap.haris_name)
         elif new == ap.haris:
             why = self.drone.not_ready(self.limits)
             if why:
@@ -768,7 +784,13 @@ class Adapter:
             state = {"name": d.name, "position": {"lat": d.pos[0], "lng": d.pos[1], "alt": round(d.alt, 1)},
                      "control": "haris" if d.haris_control or (returning and d.armed) else "pilot",
                      "flightState": "landed" if not d.armed else "returning" if d.mode == d.ap.rtl else "flying" if d.airborne else "on the ground",
-                     "message": self.message or ("Pilot is flying (%s)" % d.mode_name() if not d.haris_control else "HARIS is flying")}
+                     "handovers": d.handovers,
+                     "message": self.message or ("HARIS is flying" if d.haris_control else
+                                                 "Came back in %s: switch out of it, then hand over again" % d.mode_name()
+                                                 if d.mode == d.ap.haris and not d.taken and d.airborne else
+                                                 "Pilot is flying (%s)" % d.mode_name())}
+            if d.board:
+                state["board"] = d.board
             if d.heading is not None:
                 state["heading"] = d.heading
             if d.battery is not None:

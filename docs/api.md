@@ -130,7 +130,7 @@ The vehicle gateway for real drones; refused in the online demo. Full protocol i
 | Method | Path | Body | Description |
 |---|---|---|---|
 | GET | `/vehicles` | | `{protocol, enabled, limits, vehicles}`: the mission's limits and every connected vehicle |
-| POST | `/vehicles` | JSON `{protocol, platform, model, name, position, key, video}` | Register a vehicle. Returns `{id, token, telemetryHz, limits}`. **403** if the mission has no `realVehicles` |
+| POST | `/vehicles` | JSON `{protocol, platform, model, name, position, key, video, board, handovers}` | Register a vehicle. Returns `{id, token, telemetryHz, limits}`. A drone that registers again (the same `board`, or the same name and platform once the old one has gone quiet) keeps its id and flying height and gets a new token. If it says HARIS has control on coming back, HARIS only holds it (`needsHandover` in `GET /vehicles`) until a report says the pilot has it, or the adapter's `handovers` count has gone up. **403** if the mission has no `realVehicles` |
 | POST | `/vehicles/<id>/telemetry` | JSON `{position, heading, battery, control, flightState, command, message}`, header `X-Vehicle-Token` | Report state; the answer carries the latest command. **404**: register again |
 | GET | `/vehicles/<id>` | | One vehicle in detail, for the drone screen (telemetry, feed, track, events, teleop state) |
 | POST | `/vehicles/<id>/command` | JSON `{type: hold \| rth \| teleop \| resume}` | Operator command from the map popup or drone screen |

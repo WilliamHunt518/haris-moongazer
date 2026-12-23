@@ -458,6 +458,7 @@ public class Allocator {
 
         clearAllocationHistory();
         simulator.getState().getDroppedAllocation().clear();
+        simulator.getVehicleGateway().allocationConfirmed();
     }
 
     /**

@@ -56,7 +56,12 @@ public class VehicleGateway {
     /** Server-side record of one vehicle's connection. */
     static final class Link {
         final String id;
-        final String token;
+        String token;                        // a new one each time the vehicle registers
+        String board = "";                   // the flight controller's own id, when the adapter knows it
+        // The vehicle came back (registered again, or its lost link returned) while saying HARIS has control. HARIS
+        // only holds it until the pilot hands it over afresh: a link that returns must not restart a mission by itself.
+        boolean needsHandover;
+        double handoversSeen = -1;           // the adapter's count of hand-overs when that happened, if it sends one
         final String platform;
         final String name;
         final AgentReal agent;
@@ -229,14 +234,34 @@ public class VehicleGateway {
         String model = clean(body.get("model"), platform);
         String name = clean(body.get("name"), model);
 
-        AgentReal agent = simulator.getAgentController().addRealAgent(pos.getLatitude(), pos.getLongitude(),
-                platform, model, p.arrivalRadius, p.maxSpeed);
-        Link link = new Link(agent.getId(), UUID.randomUUID().toString(), platform, name, agent);
-        links.put(link.id, link);
-        flyingHeight(link.id);   // takes its height layer now, in the order the drones join
+        String board = clean(body.get("board"), "");
+        Link link = returning(board, name, platform, p);
+        boolean back = link != null;
+        if (back) {
+            // The same drone again (its adapter restarted, or its link dropped and it forgot us): it stays the vehicle it
+            // was, with its flying height. A second vehicle for one drone would leave a ghost holding the tasks.
+            link.token = UUID.randomUUID().toString();
+            link.lastSeen = System.currentTimeMillis();
+            link.command = null;
+            link.commandSignature = "";
+            link.lastAck = "";
+            link.teleop = null;
+            link.agent.setLink("ok");
+            link.agent.setMarker("UAV");
+            link.agent.setTimedOut(false);
+        } else {
+            AgentReal agent = simulator.getAgentController().addRealAgent(pos.getLatitude(), pos.getLongitude(),
+                    platform, model, p.arrivalRadius, p.maxSpeed);
+            link = new Link(agent.getId(), UUID.randomUUID().toString(), platform, name, agent);
+            links.put(link.id, link);
+            flyingHeight(link.id);   // takes its height layer now, in the order the drones join
+        }
+        if (!board.isEmpty()) link.board = board;
+        AgentReal agent = link.agent;
         if (!p.insideFence(pos))
             agent.setVehicleMessage("Started outside the geofence");
         applyTelemetry(link, body);
+        if (back) requireHandover(link, body);
 
         // Real vehicles fly in real time, so the mission does too
         simulator.setTiming(1.0, null);
@@ -254,9 +279,9 @@ public class VehicleGateway {
                 link.feed = stored;
             }
         }
-        LOGGER.info(String.format("%s; VREG; Vehicle registered (id, platform, model, name, lat, lng); %s; %s; %s; %s; %s; %s;",
-                time(), link.id, platform, model, name, pos.getLatitude(), pos.getLongitude()));
-        note(link, "VREG", "Registered: " + model + " (" + platform + ")");
+        LOGGER.info(String.format("%s; %s; Vehicle registered%s (id, platform, model, name, lat, lng); %s; %s; %s; %s; %s; %s;",
+                time(), back ? "VBACK" : "VREG", back ? " again" : "", link.id, platform, model, name, pos.getLatitude(), pos.getLongitude()));
+        note(link, back ? "VBACK" : "VREG", (back ? "Registered again: " : "Registered: ") + model + " (" + platform + ")");
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("protocol", PROTOCOL);
@@ -265,6 +290,33 @@ public class VehicleGateway {
         resp.put("telemetryHz", 4);
         resp.put("limits", p.describe());
         return resp;
+    }
+
+    /**
+     * The vehicle this registration is coming back as, or null for a new one. A board id settles it. Without one, the
+     * same name and platform count only when that vehicle has gone quiet, so two live drones of one name stay two.
+     */
+    private Link returning(String board, String name, String platform, SafetyPolicy p) {
+        long now = System.currentTimeMillis();
+        for (Link l : links.values()) {
+            if (!board.isEmpty() && !l.board.isEmpty()) {
+                if (board.equals(l.board)) return l;
+            } else if (l.name.equals(name) && l.platform.equals(platform) && (now - l.lastSeen) / 1000.0 > p.staleSeconds) {
+                return l;
+            }
+        }
+        return null;
+    }
+
+    /** After coming back: if the vehicle says HARIS has control, hold it until the pilot hands it over again. */
+    private void requireHandover(Link link, Map<?, ?> body) {
+        if (!"haris".equals(link.agent.getControl())) return;
+        link.needsHandover = true;
+        link.handoversSeen = body.get("handovers") instanceof Number n ? n.doubleValue() : -1;
+        link.agent.setManuallyControlled(true);      // the allocator leaves it alone meanwhile
+        link.commandSignature = "";
+        LOGGER.info(String.format("%s; VHOLD; Vehicle came back, held until handed over again (id); %s;", time(), link.id));
+        note(link, "VHOLD", "Came back: holding until the pilot hands over again");
     }
 
     public synchronized Map<String, Object> telemetry(String id, String token, Map<?, ?> body) throws Refused {
@@ -279,6 +331,7 @@ public class VehicleGateway {
         }
         if (wasLost) link.agent.setTimedOut(false);
         applyTelemetry(link, body);
+        if (wasLost) requireHandover(link, body);
         if (body.get("command") instanceof Map<?, ?> c && c.get("id") instanceof Number n && n.longValue() >= 0) {
             String status = clean(c.get("status"), "");
             String key = n.longValue() + "/" + status;
@@ -444,6 +497,7 @@ public class VehicleGateway {
             m.put("model", l.agent.getModel());
             m.put("link", l.agent.getLink());
             m.put("control", l.agent.getControl());
+            m.put("needsHandover", l.needsHandover);
             m.put("flyingHeight", policy == null ? null : flyingHeight(l.id));
             m.put("flightState", l.agent.getFlightState());
             m.put("secondsSinceTelemetry", (System.currentTimeMillis() - l.lastSeen) / 1000.0);
@@ -457,6 +511,45 @@ public class VehicleGateway {
     public Map<String, Object> limits() {
         SafetyPolicy p = policy;
         return p == null ? null : p.describe();
+    }
+
+    // ----- An allocation that just missed a hand-over -----
+
+    // The operator hands a drone over and allocates at once. HARIS hears of the hand-over with the drone's next report,
+    // up to a second later, and until then the allocator passes the drone over as its pilot's. If the hand-over arrives
+    // within this long of a confirmed allocation, and the drone has nothing to do while a task has nobody, the
+    // allocation is run once more.
+    static final long LATE_HANDOVER_MS = 5000;
+    private volatile long allocationConfirmedAt;
+    private volatile String lateHandover;            // the vehicle to allocate again for, on the next tick
+
+    /** Called by the allocator when an allocation is confirmed. */
+    public void allocationConfirmed() {
+        allocationConfirmedAt = System.currentTimeMillis();
+    }
+
+    private void handedOver(Link link) {
+        if (System.currentTimeMillis() - allocationConfirmedAt <= LATE_HANDOVER_MS) lateHandover = link.id;
+    }
+
+    /**
+     * Runs outside the gateway's lock, after tick(): allocating takes the allocator's and the state's locks, which the
+     * request handlers take before the gateway's.
+     */
+    public void allocateForLateHandover() {
+        String id = lateHandover;
+        if (id == null) return;
+        lateHandover = null;
+        Link link = links.get(id);
+        if (link == null || link.agent.getTask() != null || link.agent.isManuallyControlled()) return;
+        boolean waiting = false;
+        for (server.model.task.Task t : new ArrayList<>(simulator.getState().getTasks()))
+            if (t.getAgents().isEmpty()) waiting = true;
+        if (!waiting) return;
+        LOGGER.info(String.format("%s; VLATE; Hand-over arrived just after an allocation: allocating again (id); %s;", time(), id));
+        synchronized (this) { note(link, "VLATE", "Handed over just after an allocation: allocating again"); }
+        simulator.getAllocator().runAutoAllocation();
+        simulator.getAllocator().confirmAllocation(simulator.getState().getTempAllocation());
     }
 
     // ----- Every sim tick -----
@@ -500,13 +593,25 @@ public class VehicleGateway {
         link.agent.applyTelemetry(pos.getLatitude(), pos.getLongitude(), alt, heading, battery);
 
         String control = "pilot".equals(body.get("control")) ? "pilot" : "haris";
+        if (link.needsHandover && ("pilot".equals(control)
+                || (link.handoversSeen >= 0 && body.get("handovers") instanceof Number n && n.doubleValue() > link.handoversSeen))) {
+            // the pilot had it, or the adapter counted a fresh hand-over that fell between two reports
+            link.needsHandover = false;
+            link.agent.setManuallyControlled("pilot".equals(control));
+            link.commandSignature = "";
+            LOGGER.info(String.format("%s; VHOLD; Vehicle handed over again, or back with its pilot (id, control); %s; %s;", time(), link.id, control));
+            if ("haris".equals(control)) handedOver(link);
+        }
         if (!control.equals(link.agent.getControl())) {
             link.agent.setControl(control);
             link.agent.setManuallyControlled("pilot".equals(control));
             LOGGER.info(String.format("%s; VCTRL; Vehicle control (id, control); %s; %s;", time(), link.id, control));
             note(link, "VCTRL", "pilot".equals(control) ? "Pilot took control" : "HARIS has control");
             link.teleop = null;
-            if ("haris".equals(control)) link.commandSignature = "";   // send the current mission again from here
+            if ("haris".equals(control)) {
+                link.commandSignature = "";   // send the current mission again from here
+                if (!link.needsHandover) handedOver(link);
+            }
         }
         String fs = clean(body.get("flightState"), link.agent.getFlightState());
         if (!fs.equals(link.agent.getFlightState())) {
@@ -542,7 +647,10 @@ public class VehicleGateway {
 
         Map<String, Object> cmd = new LinkedHashMap<>();
         String sig;
-        if ("teleop".equals(link.override)) {
+        if (link.needsHandover) {
+            cmd.put("type", "hold");
+            sig = "hold";
+        } else if ("teleop".equals(link.override)) {
             double[] v = safeTeleop(link);
             if (v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0) {
                 cmd.put("type", "hold");

@@ -361,7 +361,17 @@
         }).catch(function (e) { say(e.message); }).then(function () { button.disabled = false; });
     }
 
+    // Hand-overs asked for from this page and not yet reported by the drone: HARIS hears with the drone's next report
+    var asked = {};
+    function waitingFor(r) {
+        return r.control !== "haris" && asked[r.id] && Date.now() - asked[r.id] < 8000;
+    }
+
     function handOver(k, type, button) {
+        if (type === "handover") {
+            asked[k.id] = Date.now();
+            setTimeout(render, 8100);
+        }
         button.disabled = true;
         post("fleet/action", {type: type, address: k.address, board: k.board}, "X-HARIS-Fleet")
             .catch(function (e) { say("That didn't get through: " + e.message); })
@@ -587,7 +597,8 @@
         var rows = vehicles.map(function (v) {
             var k = linkFor(v);
             return {id: v.id, name: v.name, link: v.link, control: v.control, air: inAir(v), state: v.flightState, notReady: k ? k.notReady || null : undefined,
-                address: k && k.address, board: k && k.board, message: v.message || null,
+                address: k && k.address, board: k && k.board, message: v.message || null, again: !!v.needsHandover,
+                waiting: waitingFor(v),
                 height: mission.limits && mission.limits.layerSpacing && v.flyingHeight != null ? v.flyingHeight : null};
         });
         var others = links.filter(function (k) { return !k.id; }).map(function (k) {
@@ -597,7 +608,8 @@
         redraw("fm-drones-body", [rows, others, helper, !!mission.limits], function () {
             var out = [];
             rows.forEach(function (r) {
-                var state = r.link === "lost" ? ["Link lost", "bad"] : r.control === "haris" ? ["HARIS is flying it", "ok"] : r.air ? ["You are flying it", "warn"] : ["On the ground", ""];
+                var state = r.link === "lost" ? ["Link lost", "bad"] : r.again ? ["It came back: hand over again", "warn"]
+                    : r.waiting ? ["Waiting for the hand-over", "warn"] : r.control === "haris" ? ["HARIS is flying it", "ok"] : r.air ? ["You are flying it", "warn"] : ["On the ground", ""];
                 out.push(el("div", {class: "fm-drone"},
                     el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill " + state[1]}, state[0]),
                         r.height != null ? el("span", {class: "fm-pill"}, "flies at " + r.height + " m") : null,
