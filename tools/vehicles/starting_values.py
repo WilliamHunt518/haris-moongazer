@@ -10,6 +10,8 @@ Nothing here talks to a drone. fleet.py keeps the choice with the drone, shows w
 
 NAME = "starting-values"
 TITLE = "Starting values for tuning"
+KEY = "tune"            # where the choice is kept in a drone's record
+ASK = "Choose the propeller size and the number of battery cells first."
 
 # By propeller size, as the manual's table has it. It has no row under 5 inches, so smaller props use the 5 inch row.
 SIZES = {
@@ -38,7 +40,7 @@ LABELS = {
 PARAMS = tuple(LABELS)
 
 
-def choice(x):
+def choice(x, known=None):
     """A clean {props, cells, halved} from what the page sent, or None if it isn't one."""
     try:
         props, cells, halved = str(x.get("props")), int(x.get("cells")), int(x.get("halved") or 0)

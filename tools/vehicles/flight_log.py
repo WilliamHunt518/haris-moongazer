@@ -11,6 +11,7 @@ Reading a log changes nothing on the drone. The drone only gives logs out while 
 The limits below are first guesses for a small quad, apart from vibration, which follows ArduPilot's own guidance
 (https://ardupilot.org/copter/docs/common-measuring-vibration.html: under 30 m/s/s is fine, over 60 is a problem).
 """
+import cmath
 import json
 import math
 import statistics
@@ -19,6 +20,8 @@ import time
 from pathlib import Path
 
 import drone_setup as ds
+import noise_filter
+import own_sets
 import starting_values
 
 M = ds.M
@@ -26,6 +29,12 @@ CHUNK = 90                              # bytes in one LOG_DATA message
 AIRBORNE = 0.12                         # throttle output above which the drone is taken to be flying
 SHAKE = (15.0, 40.0)                    # degrees a second of rate error (RMS): up to the first is low, over the second is high
 VIBRATION = (30.0, 60.0)
+SPAN = 0.02                             # seconds over which turn-rate errors are averaged before they count as shaking
+GYRO = 1                                # the sensor type of a gyro batch in the log (ISBH.type)
+MOST_BATCHES, FEWEST_BATCHES = 80, 6    # gyro batches read for the motor noise, and how few still give an answer
+LOWEST_NOISE = 50                       # Hz: below this it is the drone moving, not its motors
+HOVER_SECONDS = 20                      # a level stretch this long counts as a good hover for the tune in the air
+HOLD_SECONDS, HOLD_WITHIN = 20, 1.5     # a Loiter hold: this long, and on average within this many metres of its spot (a guess)
 SAME_HOP = 2.0                          # seconds on low throttle that still count as the same hop
 LONG_ENOUGH = 30                        # seconds of steady flight that the noise filter step needs
 ERRORS = {2: "lost the remote", 3: "a compass problem", 5: "a remote (throttle) failsafe", 6: "a battery failsafe", 8: "lost the laptop link (ground station failsafe)",
@@ -48,8 +57,9 @@ def analyse(path):
     m = ds.mavutil.mavlink_connection(str(path))
     air, t0, rates, att, thr, vibe, clips, errors, modes, volts, texts = [], None, [], [], [], [], 0, [], [], [], []
     armed, flying, mode, tuning = False, False, None, {}
+    batches, batch, north, hold, settings = [], None, None, [], {}
     while True:
-        x = m.recv_match(type=["ARM", "CTUN", "RATE", "ATT", "VIBE", "ERR", "MODE", "BAT", "MSG", "PARM"])
+        x = m.recv_match(type=["ARM", "CTUN", "RATE", "ATT", "VIBE", "ERR", "MODE", "BAT", "MSG", "PARM", "ISBH", "ISBD", "PSCN", "PSCE"])
         if x is None:
             break
         t, s = x.get_type(), getattr(x, "TimeUS", 0) / 1e6
@@ -82,8 +92,25 @@ def analyse(path):
             if flying:
                 modes.append(mode)
         elif t == "PARM":
-            if x.Name in starting_values.PARAMS:
+            if x.Name in starting_values.PARAMS or x.Name in noise_filter.PARAMS:
                 tuning[x.Name] = x.Value        # the tuning settings the drone flew with
+            if x.Name in ("INS_LOG_BAT_OPT", "INS_LOG_BAT_MASK", "INS_HNTCH_ENABLE", "INS_HNTCH_FREQ", "INS_HNTCH_BW", "INS_GYRO_FILTER"):
+                settings[x.Name] = x.Value
+        elif t == "ISBH":
+            # A batch of raw gyro readings, for the motor noise. Kept only from the first gyro, while flying
+            batch = None
+            if x.type == GYRO and x.instance == 0 and flying and len(batches) < MOST_BATCHES:
+                batch = {"at": x.SampleUS / 1e6, "mul": x.mul, "rate": x.smp_rate, "throttle": thr[-1], "xyz": ([], [], [])}
+                batches.append(batch)
+        elif t == "ISBD":
+            if batch is not None:
+                for axis, values in zip(batch["xyz"], (x.x, x.y, x.z)):
+                    axis.extend(values)
+        elif t == "PSCN":
+            north = x.TPN - x.PN
+        elif t == "PSCE":
+            if flying and mode == "Loiter" and north is not None:
+                hold.append((s, math.hypot(north, x.TPE - x.PE)))
         elif t == "BAT" and getattr(x, "Inst", 0) == 0 and flying:
             volts.append(x.Volt)
         elif t == "MSG":
@@ -105,13 +132,101 @@ def analyse(path):
             began = None
         last = s
     per_second = len(rates) / seconds if seconds else 0
+    rates = slowed(rates)
+    # The longest unbroken stay in Loiter, and how far it was from where it meant to be
+    stays, start = [], None
+    for i, (s, _) in enumerate(hold):
+        if start is None or s - hold[i - 1][0] > 1:
+            start = i
+            stays.append([i, i])
+        stays[-1][1] = i
+    stay = max(stays, key=lambda z: hold[z[1]][0] - hold[z[0]][0]) if stays else None
+    held = [e for _, e in hold[stay[0]:stay[1] + 1]] if stay else []
     out = {"airSeconds": round(seconds), "steadySeconds": round(steady), "flights": hops,
            "shakeRoll": rms([r for _, r, _, _ in rates]), "shakePitch": rms([p for _, _, p, _ in rates]), "shakeYaw": rms([y for _, _, _, y in rates]),
            "leanError": rms([math.hypot(r, p) for _, r, p, _, _ in att]),
            "hoverThrottle": statistics.median(thr) if thr else None, "vibration": statistics.mean(vibe) if vibe else None, "clipping": clips,
            "lowestVolts": min(volts) if volts else None, "errors": sorted(set(errors)), "modes": list(dict.fromkeys(modes)),
-           "ratePerSecond": round(per_second), "firmware": next((t for t in texts if t.startswith("ArduCopter")), None)}
+           "ratePerSecond": round(per_second), "firmware": next((t for t in texts if t.startswith("ArduCopter")), None),
+           "loiterSeconds": round(hold[stay[1]][0] - hold[stay[0]][0]) if stay else 0, "loiterError": rms(held)}
+    out["noise"] = noise(batches, settings) if seconds else None
     return dict({k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}, tuning=tuning)
+
+
+def slowed(rates):
+    """Turn-rate errors averaged over short spans, so that fast logging measures the same shaking as slow logging does: wobble
+    you can see, not the motors' buzz."""
+    out, span = [], []
+    for r in rates:
+        if span and r[0] - span[0][0] >= SPAN:
+            out.append(tuple(sum(v[i] for v in span) / len(span) for i in range(4)))
+            span = []
+        span.append(r)
+    return out
+
+
+def spectrum(values):
+    """The strength of each frequency in a run of readings whose length is a power of two (a plain FFT, Hann window)."""
+    n = len(values)
+    mean = sum(values) / n
+    a = [complex((v - mean) * (0.5 - 0.5 * math.cos(2 * math.pi * i / n))) for i, v in enumerate(values)]
+    j = 0
+    for i in range(1, n):
+        bit = n >> 1
+        while j & bit:
+            j ^= bit
+            bit >>= 1
+        j |= bit
+        if i < j:
+            a[i], a[j] = a[j], a[i]
+    size = 2
+    while size <= n:
+        step = cmath.exp(-2j * math.pi / size)
+        for start in range(0, n, size):
+            w = 1 + 0j
+            for k in range(start, start + size // 2):
+                u, v = a[k], a[k + size // 2] * w
+                a[k], a[k + size // 2] = u + v, u - v
+                w *= step
+        size *= 2
+    return [abs(v) * 4 / n for v in a[:n // 2]]
+
+
+def noise(batches, settings):
+    """Where the motors' noise sits in the gyro readings of a hover: {"freq": Hz, "level", "clear", "throttle", ...} or a reason
+    why it can't be told. Uses the batches flown near the usual throttle, so that take-off and landing don't smear the peak."""
+    if not batches:
+        return {"why": "off" if not settings.get("INS_LOG_BAT_MASK") else "none"}
+    usual = statistics.median(b["throttle"] for b in batches)
+    used = [b for b in batches if abs(b["throttle"] - usual) <= 0.15 * usual and len(b["xyz"][0]) >= 256]
+    if len(used) < FEWEST_BATCHES:
+        return {"why": "short", "batches": len(used)}
+    n = 1 << (min(len(b["xyz"][0]) for b in used).bit_length() - 1)
+    rate = used[0]["rate"]
+    power = [0.0] * (n // 2)
+    for b in used:
+        for axis in b["xyz"][:2]:              # roll and pitch: the two that the rate controller fights hardest over
+            for i, v in enumerate(spectrum([r / b["mul"] for r in axis[:n]])):
+                power[i] += v * v
+    strength = [math.sqrt(v / len(used)) for v in power]
+    hz = rate / n
+    lo, hi = int(LOWEST_NOISE / hz) + 1, int(0.45 * rate / hz)
+    band = strength[lo:hi]
+    if not band:
+        return {"why": "slow", "rate": round(rate)}
+    peak = max(range(lo, hi), key=lambda i: strength[i])
+    floor = statistics.median(band)
+    return {"freq": round(peak * hz), "level": round(math.degrees(strength[peak]), 2), "clear": round(strength[peak] / floor, 1) if floor else None,
+            "throttle": round(statistics.median(b["throttle"] for b in used), 3), "batches": len(used), "rate": round(rate),
+            "afterFilter": bool(int(settings.get("INS_LOG_BAT_OPT", 0)) & 2), "notch": settings.get("INS_HNTCH_FREQ") if settings.get("INS_HNTCH_ENABLE") else None}
+
+
+def noise_words(v):
+    if not v or v.get("why"):
+        return "not recorded" if (v or {}).get("why") == "off" else "too short to tell"
+    if v.get("afterFilter"):
+        return "after the filter: %.1f at %d Hz" % (v["level"], v["freq"])
+    return "%d Hz, %s (%.1f)" % (v["freq"], "clear" if (v.get("clear") or 0) >= noise_filter.CLEAR else "faint", v["level"])
 
 
 def words(a, before=None):
@@ -124,6 +239,8 @@ def words(a, before=None):
             "hoverThrottle": ("Throttle while flying", lambda v: "%d%%" % round(v * 100)),
             "vibration": ("Vibration", lambda v: "%s (%.0f)" % (level(v, VIBRATION), v)),
             "lowestVolts": ("Lowest battery voltage", lambda v: "%.1f V" % v),
+            "noise": ("Motor noise", noise_words),
+            "loiterSeconds": ("Holding its place in Loiter", lambda v: "–" if not v else "%d s" % v),
             "modes": ("Flight modes", lambda v: ", ".join(v) if v else "–"),
             "errors": ("Errors the drone logged", lambda v: ", ".join(v) if v else "none")}
     rows = [(name, "–" if a.get(k) is None else f(a[k]), "–" if not before or before.get(k) is None else f(before[k])) for k, (name, f) in show.items()]
@@ -151,13 +268,41 @@ def words(a, before=None):
         step = ("It is shaking a lot, which means the control settings are too strong or too weak for this drone. Don't fly it higher. "
                 "Next: open \"Starting values for tuning\" on this card. If it has them already, halve the roll and pitch gains there. "
                 "Either way you see the changes first and approve them.")
-    elif a["steadySeconds"] < LONG_ENOUGH:
-        step = ("It flew well enough to go on. Next: a level hover at about 1.5 m for %d seconds or more in calm air, in AltHold (mode switch "
-                "in the middle), so that the motor noise can be measured for the noise filter." % LONG_ENOUGH)
     else:
-        step = ("The hover was long and level enough to measure the motor noise. Next: set the noise filter from this log with ArduPilot's "
-                "Filter Review tool (https://firmware.ardupilot.org/Tools/WebTools/FilterReview/), then tune the gains.")
+        step = after_shaking(a)
     return rows, remarks, step
+
+
+def after_shaking(a):
+    """The next step for a flight with nothing wrong in it: the noise filter, then a Loiter hold, then the tune in the air."""
+    noise = a.get("noise") or {}
+    if not noise.get("notch"):
+        ok, why = noise_filter.usable(noise)
+        if ok:
+            return ("The motor noise shows clearly at %d Hz. Next: open \"Noise filter\" on this card to see the filter settings "
+                    "this gives, and approve them." % noise["freq"])
+        return ("It flew well enough to go on, but the motor noise can't be read yet: %s Next: a level hover at about 1.5 m for %d seconds "
+                "or more in calm air, in AltHold (mode switch in the middle)." % (why[0].lower() + why[1:], LONG_ENOUGH))
+    if holds(a):
+        return ("The noise filter is on and it held its place in Loiter for %d seconds, within %.1f m. Next: the tune in the air. Open "
+                "\"Tune in the air\" on this card." % (a["loiterSeconds"], a["loiterError"]))
+    if a.get("loiterSeconds"):
+        return ("It was in Loiter for %d seconds and wandered %.1f m from its spot. Next: try the Loiter hold again in calmer air, %d seconds "
+                "with your hands off the sticks. If it still wanders, check the compass calibration and the GPS count before any tuning in the air."
+                % (a["loiterSeconds"], a["loiterError"] or 0, HOLD_SECONDS))
+    return ("The noise filter is on. Next: at about 1.5 m, switch to Loiter (mode switch at the last position) and let it hold its place "
+            "for %d seconds with your hands off the sticks." % HOLD_SECONDS)
+
+
+def holds(a):
+    """Whether a flight shows a steady Loiter hold: long enough, and close enough to where it meant to be."""
+    return (a.get("loiterSeconds") or 0) >= HOLD_SECONDS and a.get("loiterError") is not None and a["loiterError"] <= HOLD_WITHIN
+
+
+def hovers(a):
+    """Whether a flight shows a good hover: level for long enough, not shaking a lot, no errors, no bad vibration."""
+    return (a.get("steadySeconds", 0) >= HOVER_SECONDS and not a.get("errors") and not a.get("clipping")
+            and level(max(a.get("shakeRoll") or 0, a.get("shakePitch") or 0), SHAKE) != "high" and level(a.get("vibration"), VIBRATION) != "high")
 
 
 def changed_since(tuning, params):
@@ -171,7 +316,7 @@ def now_differs(found, params):
     changed = changed_since(found.get("tuning"), params)
     if not changed or not found.get("rows"):
         return found
-    names = [starting_values.LABELS[p][0].lower() for p in changed]
+    names = [own_sets.LABELS[p][0].lower() for p in changed]
     said = ("%d tuning settings have been changed on the drone since this flight (%s%s), so the numbers above show how it flew before them."
             % (len(changed), ", ".join(names[:3]), " and others" if len(names) > 3 else "")) if len(changed) > 1 else (
             "The %s has been changed on the drone since this flight, so the numbers above show how it flew before that." % names[0])
@@ -260,7 +405,8 @@ def review(folder, name):
                 before = earlier
                 break
     rows, remarks, step = words(a, before)
-    return {"name": name, "rows": [list(r) for r in rows], "remarks": remarks, "next": step, "compared": bool(before), "tuning": a.get("tuning") or {}}
+    return {"name": name, "rows": [list(r) for r in rows], "remarks": remarks, "next": step, "compared": bool(before), "tuning": a.get("tuning") or {},
+            "noise": a.get("noise"), "hovers": hovers(a), "holds": holds(a), "filtered": bool((a.get("noise") or {}).get("notch"))}
 
 
 if __name__ == "__main__":

@@ -37,6 +37,8 @@ import drone_setup as ds
 import flight_log
 import range_walk
 import remote_check
+import noise_filter
+import own_sets
 import starting_values as sv
 import test_flight
 
@@ -315,11 +317,17 @@ class Bench:
                 known["putBack"] = dict(known.get("putBack") or {}, **{i: self.before_set(known, i)})
                 book.save()
         # A set that was taken off this drone is done with once the drone has its old values again
+        # (a setting the drone hides again because its switch went back off counts as back, and can't be asked for)
+        for old in ((known or {}).get("putBack") or {}).values():
+            for p in [p for p in old if ds.hidden(p, params)]:
+                del old[p]
         back = [i for i, old in ((known or {}).get("putBack") or {}).items() if all(p in params and ds.same(params[p], v) for p, v in old.items())]
         for i in back:
             known["putBack"].pop(i)
             (known.get("setUndo") or {}).pop(i, None)
         if back:
+            book.save()
+        if known and self.own_seen(known, params):
             book.save()
         wanted = ds.changes(params, self.profile.values(known), self.profile, board.firmware)
         clash = book.owner(board.sysid, other_than=board.id)
@@ -368,7 +376,7 @@ class Bench:
                            "goingBack": i in (known.get("putBack") or {}),
                            "canPutBack": i in (known.get("extras") or []) and bool(self.before_set(known, i))}
                           for i, e in self.profile.extras.items()] if known else [],
-                  tune=self.tune_state(known, params) if known else None,
+                  own=self.own_state(known, params) if known else None,
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
                   backups=self.backups(board.id), saved=saved, trouble=trouble)
 
@@ -376,7 +384,7 @@ class Bench:
         """What this drone had before one of its own sets was written to it, as far as HARIS knows: {setting: value}."""
         if (drone.get("setUndo") or {}).get(name):
             return drone["setUndo"][name]
-        if name == sv.NAME:
+        if name in own_sets.BY_NAME:
             return {}
         # A drone set up before that record was kept: what its last setup changed, if that was this set
         mine = self.profile.extras[name]["settings"]
@@ -384,16 +392,38 @@ class Bench:
         return old if any(v != mine[p]["value"] for p, v in old.items()) else {}
 
     def set_name(self, name):
-        return sv.TITLE if name == sv.NAME else self.profile.extras[name]["name"]
+        return own_sets.BY_NAME[name].TITLE if name in own_sets.BY_NAME else self.profile.extras[name]["name"]
 
-    def tune_state(self, known, params):
-        """The starting values on the card: what was chosen, whether the drone has them, and whether they can be taken off."""
-        t = known.get("tune") or {}
-        on = bool(t) and all(ds.same(params.get(p, float("nan")), v) for p, v in t["values"].items())
-        return {"chosen": {k: t[k] for k in ("props", "cells", "halved")} if t else None, "says": sv.says(t) if t else None,
-                "on": on, "when": t.get("when"), "from": t.get("beforeFrom"),
-                "goingBack": sv.NAME in (known.get("putBack") or {}), "canPutBack": bool(t) and bool(self.before_set(known, sv.NAME)),
-                "sizes": [{"id": i, "name": z["name"]} for i, z in sv.SIZES.items()]}
+    def own_state(self, known, params):
+        """The sets worked out for this drone alone, as the card shows them: {name: what was chosen, whether the drone has it,
+        and whether it can be taken off}."""
+        out = {}
+        for m in own_sets.ALL:
+            t = known.get(m.KEY) or {}
+            on = bool(t) and all(p in params and ds.same(params[p], v) for p, v in (t.get("all") or t["values"]).items())
+            out[m.NAME] = {"chosen": {k: v for k, v in t.items() if k not in ("values", "all", "when", "beforeFrom")} if t else None,
+                           "says": m.says(t) if t else None, "on": on, "when": t.get("when"), "from": t.get("beforeFrom"),
+                           "more": len(t.get("all") or {}) - len(t.get("values") or {}) if t else 0,
+                           "goingBack": m.NAME in (known.get("putBack") or {}),
+                           "canPutBack": bool(t) and bool(self.before_set(known, m.NAME))}
+        out[sv.NAME]["sizes"] = [{"id": i, "name": z["name"]} for i, z in sv.SIZES.items()]
+        noise = (known.get("log") or {}).get("noise")
+        ok, why = noise_filter.usable(noise)
+        out[noise_filter.NAME].update(measured=noise if ok else None, why=why,
+                                      would=noise_filter.says(noise_filter.choice({}, known)) if ok else None)
+        return out
+
+    @staticmethod
+    def own_seen(known, params):
+        """Some settings only show once another is switched on (the noise filter's, for one). Each look at the drone moves the
+        ones it shows now into what is agreed for it. Returns whether the record changed."""
+        changed = False
+        for m in own_sets.ALL:
+            t = known.get(m.KEY) or {}
+            seen = {p: v for p, v in (t.get("all") or {}).items() if p in params}
+            if t.get("all") and seen != t.get("values"):
+                t["values"], changed = seen, True
+        return changed
 
     def before_from_backups(self, board_id, values, params):
         """For a drone that already has every one of these values, written by another tool: what it had before, from the newest
@@ -410,38 +440,51 @@ class Bench:
                 return old, b["file"]
         return {}, None
 
-    def choose_tune(self, key, x):
-        """Keeps the starting values chosen for this drone, or takes them off. Like the sets above, it writes nothing: the card
-        then shows what would change and waits for the usual press."""
+    def choose_own(self, key, x):
+        """Keeps one of this drone's own sets (starting values, battery, noise filter), or takes it off. It writes nothing: the
+        card then shows what would change and waits for the usual press."""
+        m = own_sets.BY_NAME.get(x.get("set"))
+
         def work(board, book, params):
             known = book.drones.get(board.id)
-            if not known or board.id != x.get("board"):
+            if not known or board.id != x.get("board") or not m:
                 raise ds.Problem("This isn't the drone you were looking at, or it hasn't been set up yet. Check it again.")
             undo, back = dict(known.get("setUndo") or {}), dict(known.get("putBack") or {})
             if x.get("on") is False:
-                if known.get("tune") and self.before_set(known, sv.NAME):
-                    back[sv.NAME] = self.before_set(known, sv.NAME)
-                known.pop("tune", None)
+                if known.get(m.KEY) and self.before_set(known, m.NAME):
+                    back[m.NAME] = self.before_set(known, m.NAME)
+                known.pop(m.KEY, None)
                 known["putBack"] = back
                 book.save()
-                trail("Starting values taken off %s's record. Nothing was written" % known["name"])
+                trail("%s taken off %s's record. Nothing was written" % (m.TITLE, known["name"]))
                 return self.show(key, board, book, params)
-            c = sv.choice(x)
+            if x.get("keep") is True and known.get(m.KEY):
+                # The drone was changed on purpose somewhere else (an in-air tune, say): what it has now becomes what is agreed
+                t = known[m.KEY]
+                t["all"] = dict(t.get("all") or t["values"], **{p: params[p] for p in t["values"] if p in params})
+                t["values"] = {p: v for p, v in t["all"].items() if p in params}
+                t["kept"] = time.strftime("%Y-%m-%d %H:%M")
+                book.save()
+                trail("%s: what %s has now is kept as agreed. Nothing was written" % (m.TITLE, known["name"]))
+                return self.show(key, board, book, params)
+            c = m.choice(x, known)
             if not c:
-                raise ds.Problem("Choose the propeller size and the number of battery cells first.")
-            values = sv.values(c, params)
-            source = (known.get("tune") or {}).get("beforeFrom") if sv.NAME in undo else None
-            if sv.NAME not in undo:
+                raise ds.Problem(m.ASK)
+            everything = m.values(c, params)
+            values = {p: v for p, v in everything.items() if p in params}
+            source = (known.get(m.KEY) or {}).get("beforeFrom") if m.NAME in undo else None
+            if m.NAME not in undo:
                 # Values that are already on the drone were written before this record: its backups know what was there
                 old, source = self.before_from_backups(board.id, values, params)
                 if old:
-                    undo[sv.NAME] = old
-            back.pop(sv.NAME, None)
-            known.update(tune=dict(c, values=values, when=time.strftime("%Y-%m-%d %H:%M"), beforeFrom=source), setUndo=undo, putBack=back)
+                    undo[m.NAME] = old
+            back.pop(m.NAME, None)
+            known[m.KEY] = dict(c, values=values, all=everything, when=time.strftime("%Y-%m-%d %H:%M"), beforeFrom=source)
+            known.update(setUndo=undo, putBack=back)
             book.save()
-            trail("Starting values chosen for %s: %s. Nothing was written" % (known["name"], sv.says(c)))
+            trail("%s chosen for %s: %s. Nothing was written" % (m.TITLE, known["name"], m.says(c)))
             self.show(key, board, book, params)
-        self.on_board(key, work, "Reading the drone, to work out the starting values...")
+        self.on_board(key, work, "Reading the drone, to work out the changes...")
 
     def choose_set(self, key, x):
         """Ticks or unticks a set of settings for this drone only. It only notes the choice: the card then shows what would change,
@@ -530,7 +573,7 @@ class Bench:
             # What each of its own sets is about to change, kept so that the set can be taken off again
             was = dict(drone.get("setUndo") or {})
             sets = {i: self.profile.extras.get(i, {"settings": {}})["settings"] for i in drone.get("extras") or []}
-            sets[sv.NAME] = (drone.get("tune") or {}).get("values") or {}
+            sets.update({m.NAME: (drone.get(m.KEY) or {}).get("values") or {} for m in own_sets.ALL})
             for i, mine in sets.items():
                 # The first value seen for each setting is the one to go back to
                 old = dict({p: params[p] for p in mine if p in wanted}, **was.get(i, {}))
@@ -725,9 +768,9 @@ class Bench:
             wanted = ds.restore_changes(params, saved)
             if not go or board.id != x.get("board") or digest(wanted) != x.get("approve"):
                 self.show(key, board, book, params)
-                tuning = [p for p in wanted if p in sv.PARAMS]
+                tuning = [p for p in wanted if p in own_sets.PARAMS]
                 self.cards[key] = dict(self.cards[key], stage="restore", file=name, unsure=not owner, changes=self.rows(wanted, params),
-                                       approve=digest(wanted), tuning=len(tuning))
+                                       approve=digest(wanted), tuning=len(tuning), tuningOf=own_sets.title(tuning))
                 return
             ds.forget(book, board)
             after, stuck = ds.restore_all(board, saved, params)
@@ -833,7 +876,7 @@ class Fleet:
     def job(self, x):
         kind, key = x.get("type"), x.get("key")
         self.note = ""
-        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin", "remoteCheck", "readLog", "tune"):
+        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin", "remoteCheck", "readLog", "own"):
             if key not in self.bench.cards:
                 self.note = "That drone has been unplugged."
             elif kind == "check":
@@ -843,8 +886,8 @@ class Fleet:
                 self.bench.restore(key, x, False)
             elif kind == "readLog":
                 self.bench.read_log(key, x, self.tend)
-            elif kind == "tune":
-                self.bench.choose_tune(key, x)
+            elif kind == "own":
+                self.bench.choose_own(key, x)
             elif x.get("propsOff") is not True:
                 self.note = "Confirm that the props are off first."
             elif kind == "setup":

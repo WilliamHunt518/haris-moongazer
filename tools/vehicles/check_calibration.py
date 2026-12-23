@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import drone_setup as ds
 import fleet
 import mavlink_adapter
+import battery_values
 import starting_values as sv
 
 HERE = Path(__file__).resolve().parent
@@ -274,19 +275,19 @@ def starting(sim):
     check("starting values: the settings are ones this firmware has, and none is in everyone's set",
           set(as_found) == set(sv.PARAMS) and not set(sv.PARAMS) & set(sim.bench.profile.values({"number": 1})), sorted(set(sv.PARAMS) - set(as_found)))
     sim.bench.inspect(sim.key)
-    check("starting values: none chosen, so the page asks for none", sim.card["tune"]["chosen"] is None and not sim.card["changes"], sim.card["tune"])
+    check("starting values: none chosen, so the page asks for none", sim.card["own"][sv.NAME]["chosen"] is None and not sim.card["changes"], sim.card["own"][sv.NAME])
     # As the real Drone 1 is: the values were written by another tool, after this drone's last backup
     wrote = sv.values(choice, sim.params())
     sim.set(**wrote)
-    sim.bench.choose_tune(sim.key, dict(sim.pressed(), **choice))
-    t = sim.card["tune"]
+    sim.bench.choose_own(sim.key, dict(sim.pressed(), set=sv.NAME, **choice))
+    t = sim.card["own"][sv.NAME]
     check("starting values: values already on the drone are recognised, with nothing to write", sim.card["stage"] == "right" and t["on"]
           and t["chosen"] == choice and "halved" in t["says"], sim.card)
     check("starting values: what the drone had before them is found in its own backup", t["canPutBack"] and t["from"], t)
     sim.set(ATC_RAT_RLL_P=0.2)
     sim.bench.inspect(sim.key)
     check("starting values: a tuning setting changed behind the page's back now shows as not matching",
-          [c["param"] for c in sim.card["changes"]] == ["ATC_RAT_RLL_P"] and not sim.card["tune"]["on"]
+          [c["param"] for c in sim.card["changes"]] == ["ATC_RAT_RLL_P"] and not sim.card["own"][sv.NAME]["on"]
           and not [r for r in sim.card["ready"] if r["done"] and "Settings" in r["what"]], sim.card["changes"])
     sim.set(ATC_RAT_RLL_P=wrote["ATC_RAT_RLL_P"])
     sim.bench.inspect(sim.key)
@@ -296,34 +297,34 @@ def starting(sim):
     check("starting values: comparing with a backup from before them warns that it would undo them",
           sim.card["stage"] == "restore" and sim.card["tuning"] == differ >= 15, (sim.card.get("tuning"), differ))
     sim.bench.inspect(sim.key)
-    sim.bench.choose_tune(sim.key, dict(sim.pressed(), on=False))
+    sim.bench.choose_own(sim.key, dict(sim.pressed(), set=sv.NAME, on=False))
     back = {c["param"] for c in sim.card["changes"]}
     check("starting values: taking them off shows the old values going back, and writes nothing", sim.card["stage"] == "differs"
-          and len(back) == differ and sim.card["tune"]["goingBack"] and sim.params()["INS_GYRO_FILTER"] == 80, sim.card["changes"])
+          and len(back) == differ and sim.card["own"][sv.NAME]["goingBack"] and sim.params()["INS_GYRO_FILTER"] == 80, sim.card["changes"])
     sim.bench.set_up(sim.key, sim.pressed())
     sim.back()
     now = sim.params()
     check("starting values: after the press the drone is as it was found", all(ds.same(now[p], v) for p, v in as_found.items())
-          and sim.card["stage"] == "right" and not sim.card["tune"]["goingBack"] and not sim.card["tune"]["chosen"],
+          and sim.card["stage"] == "right" and not sim.card["own"][sv.NAME]["goingBack"] and not sim.card["own"][sv.NAME]["chosen"],
           {p: (now[p], v) for p, v in as_found.items() if not ds.same(now[p], v)})
     # A drone that never had them: chosen, shown, written, then changed
     big = {"props": "10", "cells": 6, "halved": 0}
-    sim.bench.choose_tune(sim.key, dict(sim.pressed(), **big))
+    sim.bench.choose_own(sim.key, dict(sim.pressed(), set=sv.NAME, **big))
     offered = {c["param"]: c["to"] for c in sim.card["changes"]}
     check("starting values: choosing shows the changes in plain words, and writes nothing", sim.card["stage"] == "differs"
           and offered.get("INS_GYRO_FILTER") == "40 Hz" and offered.get("MOT_BAT_VOLT_MAX") == "25.2 V" and "ATC_RAT_RLL_P" not in offered
-          and not sim.card["tune"]["on"] and ds.same(sim.params()["INS_GYRO_FILTER"], as_found["INS_GYRO_FILTER"]), sim.card["changes"])
+          and not sim.card["own"][sv.NAME]["on"] and ds.same(sim.params()["INS_GYRO_FILTER"], as_found["INS_GYRO_FILTER"]), sim.card["changes"])
     sim.bench.set_up(sim.key, sim.pressed())
     sim.back()
     now = sim.params()
     check("starting values: after the press they are on the drone and can be taken off", now["INS_GYRO_FILTER"] == 40 and ds.same(now["MOT_BAT_VOLT_MIN"], 19.8)
-          and int(now["LOG_BITMASK"]) & 1 and sim.card["tune"]["on"] and sim.card["tune"]["canPutBack"] and sim.card["stage"] == "right", sim.card)
-    sim.bench.choose_tune(sim.key, dict(sim.pressed(), **dict(big, halved=2)))
+          and int(now["LOG_BITMASK"]) & 1 and sim.card["own"][sv.NAME]["on"] and sim.card["own"][sv.NAME]["canPutBack"] and sim.card["stage"] == "right", sim.card)
+    sim.bench.choose_own(sim.key, dict(sim.pressed(), set=sv.NAME, **dict(big, halved=2)))
     check("starting values: halving the gains twice asks for the six gains only", sorted(c["param"] for c in sim.card["changes"]) == sorted(
         "ATC_RAT_%s_%s" % (a, g) for a in ("RLL", "PIT") for g in "PID") and ds.same(sim.bench.profile.values(ds.Book(sim.bench.a.data).drones[sim.card["board"]])["ATC_RAT_PIT_D"], 0.0009), sim.card["changes"])
     sim.bench.set_up(sim.key, sim.pressed())
     sim.back()
-    sim.bench.choose_tune(sim.key, dict(sim.pressed(), on=False))
+    sim.bench.choose_own(sim.key, dict(sim.pressed(), set=sv.NAME, on=False))
     sim.bench.set_up(sim.key, sim.pressed())
     sim.back()
     now = sim.params()
@@ -331,6 +332,75 @@ def starting(sim):
           {p: (now[p], v) for p, v in as_found.items() if not ds.same(now[p], v)})
     check("starting values: a choice that makes no sense is refused", sv.choice({"props": "7", "cells": 4}) is None and sv.choice({"props": "5", "cells": 0}) is None
           and sv.choice({"props": "5", "cells": 4, "halved": 9}) is None)
+
+
+def battery_and_filter(sim):
+    """A drone's own battery settings and its noise filter: chosen per drone, shown first, written on the usual press."""
+    own = lambda name: sim.card["own"][name]
+    pick = lambda name, **more: sim.bench.choose_own(sim.key, dict(sim.pressed(), set=name, **more))
+    sim.bench.inspect(sim.key)
+    found = sim.params()
+    check("battery: not part of every drone's settings, and nothing is asked for until chosen",
+          not set(battery_values.PARAMS) & set(sim.bench.profile.values({"number": 2})) and own("battery")["chosen"] is None and not sim.card["changes"])
+    # As the real Drone 1 will be: the six values written by another tool
+    agreed = {"BATT_CAPACITY": 1000, "BATT_LOW_MAH": 350, "BATT_FS_VOLTSRC": 1, "BATT_LOW_VOLT": 14.4, "BATT_CRT_VOLT": 14.0, "BATT_ARM_VOLT": 16.0}
+    check("battery: 1000 mAh and 4 cells give the six values agreed for Drone 1",
+          all(ds.same(v, agreed[p]) for p, v in battery_values.values({"capacity": 1000, "cells": 4}, found).items()) and len(agreed) == len(battery_values.PARAMS))
+    sim.set(**agreed)
+    pick("battery", capacity=1000, cells=4)
+    check("battery: values already on the drone are recognised, with nothing to write", sim.card["stage"] == "right" and own("battery")["on"]
+          and own("battery")["says"] == "1000 mAh, 4 cells" and own("battery")["canPutBack"], own("battery"))
+    old = next(b["file"] for b in sim.card["backups"])
+    sim.bench.restore(sim.key, dict(sim.pressed(), file=old), False)
+    check("battery: comparing with a backup from before them warns that it would undo them", sim.card["stage"] == "restore"
+          and sim.card["tuning"] >= 5 and "battery" in sim.card["tuningOf"], (sim.card.get("tuning"), sim.card.get("tuningOf")))
+    sim.bench.inspect(sim.key)
+    pick("battery", capacity=2200, cells=3)
+    offered = {c["what"]: c["to"] for c in sim.card["changes"]}
+    check("battery: another pack shows its changes in plain words, and writes nothing", offered.get("Battery capacity") == "2200 mAh"
+          and offered.get("Voltage that counts as low") == "10.8 V" and offered.get("Capacity left that counts as low") == "770 mAh"
+          and ds.same(sim.params()["BATT_CAPACITY"], 1000), offered)
+    pick("battery", on=False)
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("battery: taken off, the drone is as it was found", all(ds.same(now[p], found[p]) for p in battery_values.PARAMS) and not own("battery")["chosen"],
+          {p: (now[p], found[p]) for p in battery_values.PARAMS})
+    check("battery: a pack that makes no sense is refused", battery_values.choice({"capacity": 5, "cells": 4}) is None and battery_values.choice({"capacity": "x"}) is None)
+
+    check("noise filter: nothing to aim at before a log is read", own("noise-filter")["measured"] is None and "No flight log" in own("noise-filter")["why"])
+    pick("noise-filter")
+    check("noise filter: asking for it without a measured hover is refused", sim.card["stage"] == "problem" and "no hover" in sim.card["message"], sim.card)
+    book = ds.Book(sim.bench.a.data)
+    book.drones[sim.card.get("board") or next(iter(book.drones))]["log"] = {"name": "2026-12-23 log 00007", "rows": [], "remarks": [], "next": "",
+        "noise": {"freq": 283, "level": 5.4, "clear": 5.9, "throttle": 0.365, "batches": 29, "rate": 1000, "afterFilter": False, "notch": None}}
+    book.save()
+    sim.bench.inspect(sim.key)
+    check("noise filter: a measured hover is offered", own("noise-filter")["measured"]["freq"] == 283 and "283 Hz" in own("noise-filter")["would"], own("noise-filter"))
+    pick("noise-filter")
+    first = {c["param"]: c["to"] for c in sim.card["changes"]}
+    check("noise filter: the drone hides most of its settings until the filter is on, so the first press is for two",
+          first == {"INS_HNTCH_ENABLE": "on (1)", "INS_LOG_BAT_OPT": "after filtering (2)"} and own("noise-filter")["more"] == 4
+          and sim.params()["INS_HNTCH_ENABLE"] == 0, (first, own("noise-filter")))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    second = {c["param"]: c["to"] for c in sim.card["changes"]}
+    check("noise filter: once it is on, the rest shows and waits for a second press", sim.card["stage"] == "differs" and second.get("INS_HNTCH_FREQ") == "283 Hz"
+          and second.get("INS_HNTCH_BW") == "142 Hz" and second.get("INS_HNTCH_REF") == "0.36"
+          and not own("noise-filter")["on"], (sim.card["stage"], second))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("noise filter: after the second press it is on the drone, aimed as measured", now["INS_HNTCH_FREQ"] == 283 and now["INS_HNTCH_MODE"] == 1
+          and ds.same(now["INS_HNTCH_REF"], 0.36) and int(now["INS_LOG_BAT_OPT"]) & 2 and own("noise-filter")["on"] and sim.card["stage"] == "right", sim.card)
+    pick("noise-filter", on=False)
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    book = ds.Book(sim.bench.a.data)
+    book.drones[sim.card["board"]].pop("log")           # the made-up log, so that the log checks start clean
+    book.save()
+    check("noise filter: taken off, it is off on the drone again", sim.params()["INS_HNTCH_ENABLE"] == 0 and not own("noise-filter")["chosen"]
+          and sim.card["stage"] == "right", sim.card)
 
 
 # A quad in Betaflight's motor order with every motor turning the other way to quad X. Output: [corner, clockwise?]
@@ -567,7 +637,7 @@ try:
             j.result()
     with ThreadPoolExecutor() as pool:
         for j in [pool.submit(lambda: (own_settings(sims[2]), motors(sims[2]))), pool.submit(remote_right, sims[3]), pool.submit(remote_wrong, sims[0]),
-                  pool.submit(starting, sims[1])]:
+                  pool.submit(lambda: (starting(sims[1]), battery_and_filter(sims[1])))]:
             j.result()
     flight_log_fetch(sims[1], sims[2])
 finally:
