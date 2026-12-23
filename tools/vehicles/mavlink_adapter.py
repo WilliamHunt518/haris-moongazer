@@ -692,7 +692,7 @@ class Adapter:
         print("@" + json.dumps({
             "heard": round(now - d.seen["HEARTBEAT"], 1) if d.ap else None, "board": d.board, "known": d.known, "name": d.name, "calibrate": d.calibrate, "open": d.open,
             "radio": now - d.radio_seen < 10, "radioLinked": None if now - d.signal_seen > 5 else not d.unlinked, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
-            "satellites": d.sats, "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
+            "satellites": d.sats, "fix": d.fix, "heading": d.heading, "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
             "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)
 
     def step(self):

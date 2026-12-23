@@ -89,3 +89,15 @@ summary { cursor: pointer; color: var(--mg-blue); }
 .fl-ready li.done > span:first-child { color: #1f5a08; }
 .fl-ready li.open { font-weight: 600; }
 .fl-byhand { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--mg-line); }
+
+.fl-alert { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--mg-radius-sm); background: var(--mg-orange-50); border: 2px solid var(--mg-orange-300); }
+.fl-alert button { margin-left: 12px; }
+.fl-trail { max-height: 320px; overflow: auto; margin: 8px 0 0; padding: 12px; border-radius: var(--mg-radius-sm); background: #0f2a43; color: #e8eef4;
+    font-family: var(--mg-mono); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wa-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 16px 0 0; }
+.wa-tiles > div { padding: 12px 14px; background: #fff; border: 1px solid var(--mg-line, #d8e0e6); border-radius: var(--mg-radius-sm); }
+.wa-tiles dt { font-size: 13px; color: var(--mg-muted); }
+.wa-tiles dd { margin: 2px 0 0; font-size: 30px; font-weight: 700; }
+.wa-tiles dd span { display: block; font-size: 13px; font-weight: 400; color: var(--mg-muted); }
+.wa-tiles .bad dd { color: #b3261e; }
+.wa-track { display: block; width: 100%; margin-top: 8px; background: #fff; border: 1px solid var(--mg-line, #d8e0e6); border-radius: var(--mg-radius-sm); }

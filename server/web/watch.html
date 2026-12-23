@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Drone · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/fleet.css">
+</head>
+<body>
+<header class="fl-top">
+    <img src="theme/hare.svg" alt="">
+    <div>
+        <h1 id="wa-name">Drone</h1>
+        <p>HARIS is only listening to this drone. It sends it nothing, and the pilot flies it with the remote.</p>
+    </div>
+    <a href="fleet.html">Drones</a>
+</header>
+<main class="fl-main">
+    <div class="fl-banner" id="wa-banner" role="status" hidden></div>
+    <section>
+        <dl id="wa-tiles" class="wa-tiles"></dl>
+    </section>
+    <section>
+        <h2>Where it has been since this page opened</h2>
+        <p class="fl-muted">Drawn in metres from where it was first seen, north at the top. There is no map behind it, so it works without the internet.</p>
+        <canvas id="wa-track" class="wa-track" role="img" aria-label="The drone's track, in metres from where it was first seen"></canvas>
+        <p id="wa-track-note" class="fl-small"></p>
+    </section>
+</main>
+<script src="app/fleet/watch.js"></script>
+</body>
+</html>

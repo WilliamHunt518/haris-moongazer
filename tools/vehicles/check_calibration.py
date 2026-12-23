@@ -445,9 +445,38 @@ def remote_wrong(sim):
     check("remote: so it fails, and stays open on the list", not card["remote"]["ok"] and not {x["what"]: x["done"] for x in card["ready"]}["Remote check"], card)
 
 
+def page_says():
+    """What the page is told about ports and about what the helper is doing. No drone needed."""
+    fleet.TRAIL.clear()
+    fleet.HIDDEN.append("s3cret-key")
+    fleet.trail("fence: 30 m round 51.123456, -0.654321 with key s3cret-key")
+    fleet.trail("Reading its settings: 400 of 1286")
+    fleet.trail("Reading its settings: 400 of 1286")
+    said = " | ".join(t[1] for t in fleet.TRAIL)
+    check("details: positions and the key are left out of what is shown", "51.12" not in said and "0.65" not in said and "s3cret" not in said and "(position)" in said, said)
+    check("details: a line that repeats is shown once, counted", len(fleet.TRAIL) == 2 and fleet.TRAIL[-1][2] == 2, list(fleet.TRAIL))
+    told = tmp / "ports.json"
+    remote = {"device": "COM12", "hwid": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\\7&2D0F&0&A0B1C2D3E4F5_C00000000", "description": "Standard Serial over Bluetooth link (COM12)"}
+    incoming = dict(remote, device="COM13", hwid="BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\8&1A2B&0&000000000000_00000004")
+    usb = {"device": "COM5", "hwid": "USB VID:PID=0483:5740", "description": "USB Serial Device (COM5)"}
+
+    def ports(listed, radio=None):
+        told.write_text(fleet.json.dumps({"ports": listed, "radio": radio}))
+        p = fleet.Ports(SimpleNamespace(fake_ports=str(told), data=tmp / "ports-data"))
+        p.look()
+        return p
+    p = ports([remote, incoming, usb], "on")
+    check("ports: a Bluetooth port that is there is known as one", p.about("COM12") == {"present": True, "bluetooth": True, "radio": None} and not p.about("COM5")["bluetooth"], p.about("COM12"))
+    check("ports: the remote's outgoing port is offered, the incoming one and USB ones are not", [x["port"] for x in p.offers({"COM5"})] == ["COM12"] and not p.offers({"COM12"}), p.offers(set()))
+    p = ports([usb], "off")
+    check("ports: with the laptop's Bluetooth off the port has gone, and is still known as the Bluetooth one", p.about("COM12") == {"present": False, "bluetooth": True, "radio": "off"}, p.about("COM12"))
+    check("ports: network addresses are not ports", p.about("udpin:0.0.0.0:14550") is None and p.about("tcp:127.0.0.1:5760") is None)
+
+
 sims = []
 try:
     copied()
+    page_says()
     with ThreadPoolExecutor() as pool:
         sims = list(pool.map(Sim, (5, 6, 7, 8)))
     with ThreadPoolExecutor() as pool:

@@ -19,6 +19,7 @@
 </header>
 <main class="fl-main">
     <div class="fl-banner" id="fl-banner" role="status" hidden></div>
+    <div id="fl-alerts" role="alert"></div>
     <section>
         <h2>Plugged in by USB</h2>
         <div id="fl-bench"></div>
@@ -31,12 +32,20 @@
         <h2>Radio links</h2>
         <p class="fl-muted">HARIS listens on each of these for one drone. When a drone you've set up is switched on, it joins the running mission by itself.</p>
         <div id="fl-links"></div>
+        <div id="fl-bluetooth"></div>
         <p id="fl-phone" class="fl-muted"></p>
         <form id="fl-add">
             <label for="fl-address">Add a radio</label>
             <input id="fl-address" placeholder="COM5 or udpin:0.0.0.0:14550" autocomplete="off" spellcheck="false">
             <button type="submit">Add</button>
         </form>
+    </section>
+    <section>
+        <details id="fl-details">
+            <summary>Details: what HARIS is doing, line by line</summary>
+            <p class="fl-muted">The helper's own record, newest at the bottom. Positions and keys are left out.</p>
+            <pre id="fl-trail" class="fl-trail" tabindex="0"></pre>
+        </details>
     </section>
 </main>
 <script src="app/fleet/fleet.js"></script>

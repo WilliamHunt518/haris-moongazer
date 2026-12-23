@@ -18,6 +18,7 @@ Needs pymavlink and pyserial (pip install pymavlink pyserial). Start HARIS, then
 The list of drones, the backups, the range walks and the list of links stay on this computer, in local-data/drones (ignored by git).
 """
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -45,6 +46,96 @@ MOTOR_POWER = [6, 9, 12]        # percent of the motor range; the next one only 
 MOTOR_SECONDS = 2.0
 RETRIES = 3             # for a USB port that isn't ready yet
 
+# What the helper has been doing, line by line, for the page's "Details" panel: [when, what, how many times running]
+TRAIL = collections.deque(maxlen=300)
+HIDDEN = []                                                         # words that must never be shown, such as the server's key
+POSITION = re.compile(r"-?\d{1,3}\.\d{4,}\s*[,; ]\s*-?\d{1,3}\.\d{4,}")   # a latitude and longitude: where the drones fly stays private
+
+
+def trail(text, busy=False):
+    text = POSITION.sub("(position)", str(text).strip())
+    for word in HIDDEN:
+        text = text.replace(word, "(hidden)")
+    if TRAIL and TRAIL[-1][1] == text:
+        TRAIL[-1][0], TRAIL[-1][2] = time.strftime("%H:%M:%S"), TRAIL[-1][2] + 1
+    elif text:
+        TRAIL.append([time.strftime("%H:%M:%S"), text, 1])
+        print("%s  %s" % (TRAIL[-1][0], text), flush=True)
+
+
+class Ports:
+    """What the serial ports of this computer are doing, so that the page can say why a radio isn't there. On Windows a
+    Bluetooth serial port disappears when the laptop's Bluetooth is switched off, which looks like nothing at all happening."""
+
+    RADIO = ("Add-Type -AssemblyName System.Runtime.WindowsRuntime;"
+             "$m=[System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and "
+             "$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'}|select -First 1;"
+             "[Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime]|Out-Null;"
+             "$t=$m.MakeGenericMethod([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]).Invoke($null,"
+             "@([Windows.Devices.Radios.Radio]::GetRadiosAsync()));$t.Wait(4000)|Out-Null;"
+             "$t.Result|?{$_.Kind -eq 'Bluetooth'}|%{$_.State}")
+
+    def __init__(self, a):
+        self.fake, self.file = a.fake_ports, Path(a.data) / "bluetooth-ports.json"
+        self.windows = os.name == "nt" or bool(self.fake)
+        self.bluetooth = set(json.loads(self.file.read_text(encoding="utf-8"))) if self.file.exists() else set()
+        self.now, self.radio, self.looked, self.asked, self.asking = {}, None, 0.0, 0.0, False
+
+    @staticmethod
+    def name(address):
+        return address.split(",")[0].upper() if address.upper().startswith("COM") else address.split(",")[0]
+
+    def look(self):
+        if time.time() - self.looked < 2:
+            return
+        self.looked = time.time()
+        try:
+            if self.fake:
+                told = json.loads(Path(self.fake).read_text(encoding="utf-8"))
+                ports, self.radio = told.get("ports", []), told.get("radio")
+            else:
+                from serial.tools import list_ports
+                ports = [{"device": p.device, "hwid": p.hwid or "", "description": p.description or ""} for p in list_ports.comports()]
+        except (OSError, ValueError, ImportError):
+            return
+        self.now = {self.name(p["device"]): p for p in ports}
+        seen = {d for d, p in self.now.items() if "BTHENUM" in p["hwid"].upper()}
+        if seen - self.bluetooth:                                   # remembered, so that it is still known once it has gone
+            self.bluetooth |= seen
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            self.file.write_text(json.dumps(sorted(self.bluetooth)), encoding="utf-8")
+
+    def ask_radio(self):
+        """Whether the laptop's Bluetooth is switched on, asked of Windows itself, in the background: on, off or None (can't tell)."""
+        if self.fake or os.name != "nt" or self.asking or time.time() - self.asked < 6:
+            return
+        self.asking, self.asked = True, time.time()
+
+        def ask():
+            try:
+                out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", self.RADIO], capture_output=True,
+                                     text=True, timeout=12, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.split()
+                self.radio = "on" if "On" in out else "off" if out and set(out) <= {"Off", "Disabled"} else None
+            except (OSError, subprocess.SubprocessError):
+                self.radio = None
+            finally:
+                self.asking = False
+        threading.Thread(target=ask, daemon=True).start()
+
+    def about(self, address):
+        """For a link on a serial port: is the port there, is it a Bluetooth one, and is the laptop's Bluetooth on."""
+        if re.match(r"(tcp|udp)", address):
+            return None
+        there, name = self.name(address) in self.now, self.name(address)
+        if not there:
+            self.ask_radio()
+        return {"present": there, "bluetooth": name in self.bluetooth, "radio": None if there else self.radio}
+
+    def offers(self, taken):
+        """Bluetooth serial ports that could be the remote: the outgoing ones, which carry the other device's address."""
+        return [{"port": p["device"], "name": p["description"]} for d, p in sorted(self.now.items())
+                if "BTHENUM" in p["hwid"].upper() and "&000000000000_" not in p["hwid"] and d not in taken]
+
 
 def digest(changes):
     """Names exactly the changes that were shown, so that the button can't approve different ones."""
@@ -56,7 +147,7 @@ class Link:
 
     def __init__(self, address, a):
         self.address, self.a = address, a
-        self.p, self.state, self.log, self.next_start = None, {}, [], 0.0
+        self.p, self.state, self.log, self.next_start, self.quiet = None, {}, [], 0.0, False
 
     def tend(self, keep=False):
         """Starts the adapter, and starts it again if it stopped or if its drone has gone for good (unless keep)."""
@@ -70,6 +161,9 @@ class Link:
         if now < self.next_start:
             return
         self.next_start = now + 5
+        if not self.quiet:                          # said once, not at every try of a port that isn't there
+            trail("[%s] Starting the adapter that listens on this link; it is tried again every 5 seconds until it answers" % self.address)
+        self.quiet = True
         self.p = subprocess.Popen([sys.executable, "-u", str(HERE / "mavlink_adapter.py"), "--fleet", "--connect", self.address,
                                    "--server", self.a.server, "--data", str(self.a.data), *(["--key", self.a.key] if self.a.key else [])],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -81,9 +175,11 @@ class Link:
             line = line.rstrip()
             if line.startswith("@{"):
                 if p is self.p:
-                    self.state = json.loads(line[1:])
+                    self.state, self.quiet = json.loads(line[1:]), False
             elif line:
                 self.log = (self.log + [line])[-30:]
+                if not re.match(r"\s|Traceback|\^", line):        # of a Python error, the last line says what went wrong
+                    trail("[%s] %s" % (self.address, line))
 
     def type(self, line):
         if self.p and self.p.poll() is None:
@@ -99,8 +195,9 @@ class Link:
             except (OSError, subprocess.TimeoutExpired):
                 p.kill()
 
-    def view(self):
-        return dict(self.state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:])
+    def view(self, ports=None):
+        return dict(self.state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:],
+                    port=ports.about(self.address) if ports else None)
 
 
 class Session:
@@ -139,6 +236,15 @@ class Bench:
         self.restarting = {}                                        # key: (when we restarted it, what to say once it is back)
         self.calibrating, self.signals = None, queue.Queue()        # what the page presses during a calibration
         self.motor, self.stop_motor = {}, threading.Event()         # key: a motor check under way; set to end a spin early
+        self.doing = None                                           # the card whose drone is being talked to now
+        ds.Board.note = staticmethod(self.note)
+
+    def note(self, text, busy=False):
+        """From the cable (drone_setup.Board): goes on the list of what was done, and on the card while it is still going on."""
+        trail(text)
+        card = self.cards.get(self.doing)
+        if busy and card and card.get("stage") == "busy" and not card.get("spinning"):
+            self.cards[self.doing] = dict(card, message=text + "...")
 
     def look(self):
         boards, _ = ds.flight_controllers()
@@ -171,6 +277,8 @@ class Bench:
         """Opens the drone, reads it, and runs work(board, book, params). Problems end up on the card."""
         port = self.cards[key]["port"]
         self.card(key, stage="busy", message=busy)
+        self.doing = key
+        trail(busy.rstrip("."))
         board = None
         try:
             board = ds.Board(port, self.a.baud)
@@ -179,8 +287,10 @@ class Bench:
                 raise ds.Problem("The drone is ARMED. Disarm it, take the props off, and plug it in again.")
             work(board, ds.Book(self.a.data), board.read_all())
         except (ds.Problem, OSError, ValueError) as e:
+            trail("Stopped: %s" % e)
             self.card(key, stage="problem", message=str(e), noPort=isinstance(e, ds.NoPort))
         finally:
+            self.doing = None
             if board:
                 board.close()
 
@@ -284,6 +394,7 @@ class Bench:
         def work(board, book, params):
             known = book.drones.get(board.id)
             f = ds.backup(self.a.data, board, known["name"] if known else "New drone", params)
+            trail("Saved a backup of all %d settings: %s" % (len(params), f.name))
             if known:
                 ds.remember(book, board, {k: v for k, v in known.items() if k != "calibration"}, params)
             elif book.drones:
@@ -521,6 +632,8 @@ class Fleet:
         saved = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else []
         self.links = [Link(x, a) for x in dict.fromkeys([*saved, *a.link])]
         self.jobs, self.note = queue.Queue(), ""
+        self.ports = Ports(a)
+        HIDDEN.extend([a.key] if a.key else [])
         self.range = range_walk.Recorder(Path(a.data) / "range-walks")
         self.session = Session(Path(a.data) / "sessions")
 
@@ -530,9 +643,12 @@ class Fleet:
 
     def view(self):
         book = ds.Book(self.a.data)
-        links = [x.view() for x in self.links]
+        links = [x.view(self.ports) for x in self.links]
         by_board = {x["board"]: x for x in links if x.get("board") and x.get("heard") is not None and x["heard"] < 10}
         return {"bench": list(self.bench.cards.values()), "links": links, "profile": self.bench.profile.name, "note": self.note,
+                "trail": ["%s  %s%s" % (t, text, "  (%d times)" % n if n > 1 else "") for t, text, n in list(TRAIL)[-120:]],
+                "windows": self.ports.windows,
+                "bluetoothPorts": self.ports.offers({Ports.name(x.address) for x in self.links}),
                 "addresses": self.addresses, "range": self.range.view(self.links),
                 "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
                             "undoable": bool(d.get("undo")), "calibrate": ds.needs(d),
@@ -569,6 +685,20 @@ class Fleet:
             self.bench.signal(x)
         elif x.get("type") == "motorStop":
             self.bench.stop_motor.set()
+        elif x.get("type") == "bluetoothSettings":
+            trail("Opening Windows' Bluetooth settings")
+            if os.name == "nt":
+                os.startfile("ms-settings:bluetooth")
+            else:
+                self.note = "Bluetooth settings can only be opened from here on Windows."
+        elif x.get("type") == "retryLink":
+            for link in [y for y in self.links if y.address == x.get("address")]:
+                if link.state.get("armed"):
+                    self.note = "%s is armed, so its link is left alone." % (link.state.get("name") or "The drone")
+                else:
+                    trail("[%s] Trying this link again" % link.address)
+                    link.stop()
+                    link.next_start = 0.0
         elif str(x.get("type")) in range_walk.ACTIONS:
             self.range.act(x, self.links)
         else:
@@ -633,6 +763,7 @@ class Fleet:
                     link.stop()
 
     def tend(self):
+        self.ports.look()
         for link in self.links:
             link.tend(keep=self.range.recording(link.address))      # losing the drone is what a range walk is for
 
@@ -676,6 +807,7 @@ def main():
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--profile", default=HERE / "drone_profile.json", help="the agreed settings")
     ap.add_argument("--data", default=ds.DATA, help="where backups and the lists of drones and links are kept")
+    ap.add_argument("--fake-ports", help=argparse.SUPPRESS)     # for the checks: a JSON file standing in for this computer's serial ports
     a = ap.parse_args()
     a.server = a.server.rstrip("/")
     Fleet(a).run()

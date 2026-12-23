@@ -164,10 +164,15 @@ class NoPort(Problem):
 class Board:
     """One drone on one cable."""
 
+    # Told what is being done on the cable, step by step (fleet.py shows it on the Drones page). busy: it is still going on
+    note = staticmethod(lambda text, busy=False: None)
+
     def __init__(self, address, baud=115200):
+        self.note("Opening %s at %d baud" % (address, baud), True)
         try:
             self.m = mavutil.mavlink_connection(address, baud=baud, source_system=255, source_component=190)
         except OSError as e:                        # pyserial's own error is an OSError
+            self.note("Can't open %s: %s" % (address, e))
             raise NoPort("Can't open %s (%s). Is Mission Planner, QGroundControl or the HARIS adapter using it?" % (address, e))
         self.sysid = self.armed = None
         self.beat = 0.0
@@ -176,6 +181,7 @@ class Board:
 
     def close(self):
         self.m.close()
+        self.note("Closed the port")
 
     def listen(self, seconds, until=lambda: False):
         """Takes in messages until something is true. Returns whether it became true."""
@@ -213,7 +219,9 @@ class Board:
 
     def meet(self):
         self.count, self.got, self.fresh, self.version = None, set(), set(), None
+        self.note("Waiting for the flight controller to answer", True)
         if not self.listen(12, lambda: self.sysid is not None):
+            self.note("No heartbeat from a flight controller in 12 seconds")
             raise NoPort("No answer from the flight controller.")
         for _ in range(5):
             self.command(M.MAV_CMD_REQUEST_MESSAGE, M.MAVLINK_MSG_ID_AUTOPILOT_VERSION)
@@ -224,6 +232,7 @@ class Board:
             raise Problem("The drone didn't give its board ID, so I can't tell which one it is. I've left it alone.")
         v = self.version.flight_sw_version
         self.firmware = "ArduCopter %d.%d.%d" % (v >> 24 & 255, v >> 16 & 255, v >> 8 & 255)
+        self.note("It answered: %s, board %s, calls itself number %d, %s" % (self.firmware, self.id, self.sysid, "ARMED" if self.armed else "disarmed"))
 
     def command(self, cmd, *params):
         self.m.mav.command_long_send(self.sysid, 1, cmd, 0, *(list(params) + [0] * (7 - len(params))))
@@ -232,16 +241,20 @@ class Board:
         """Every setting, or a Problem: an incomplete list must never pass for a backup."""
         self.params, self.count, self.got = {}, None, set()
         self.m.mav.param_request_list_send(self.sysid, 1)
+        self.note("Asking the drone for all its settings", True)
         quiet = 0
         while quiet < 8:
             before = len(self.got)
             self.listen(1.5, lambda: self.count and len(self.got) >= self.count)
             if self.count and len(self.got) >= self.count:
+                self.note("All %d settings read" % self.count)
                 return dict(self.params)
             if len(self.got) > before:
+                self.note("Reading its settings: %d of %d" % (len(self.got), self.count), True)
                 quiet = 0
                 continue
             quiet += 1
+            self.note("Some settings didn't arrive; asking again for the %s missing" % (self.count - len(self.got) if self.count else "ones"))
             if self.count is None:
                 self.m.mav.param_request_list_send(self.sysid, 1)
             else:
@@ -261,7 +274,9 @@ class Board:
             self.fresh.discard(param)
             self.m.mav.param_request_read_send(self.sysid, 1, param.encode(), -1)
             if self.listen(1, lambda: param in self.fresh) and same(self.params[param], value):
+                self.note("Wrote %s = %g and read it back" % (param, value), True)
                 return True
+            self.note("%s = %g didn't take; trying again" % (param, value))
             if param == SYSID:
                 self.listen(1.5)                    # hear its new number before asking again
         return False
@@ -279,11 +294,13 @@ class Board:
             pass                                # its port goes away as it restarts
         finally:
             self.also = before
+        self.note("Asked the drone to restart: %s" % ("it agreed" if answers[:1] == [M.MAV_RESULT_ACCEPTED] else "no answer, or it refused"))
         return answers[:1] == [M.MAV_RESULT_ACCEPTED]
 
     def spin(self, seq, percent, seconds=2.0, stop=lambda: False):
         """ArduPilot's motor test: one motor (seq 1 to 4, in its test order), at this percent, for this long. It then stops by itself.
         Only ever with the props off, and never on an armed drone. A Problem if the drone refuses."""
+        self.note("Motor test: motor %d in the test order, at %g%% for %g seconds" % (seq, percent, seconds))
         if self.armed:
             raise Problem("The drone is ARMED. I don't test motors on an armed drone.")
         answers, before, self.texts = [], self.also, []
