@@ -202,6 +202,22 @@
         return el("details", {open: under || (!!c.trouble && /motor/i.test(c.trouble))}, el("summary", {}, "Motor check"), body);
     }
 
+    /** The drone's own log of its last flight, measured (flight_log.py): this flight beside the one before, and one next step. */
+    function afterFlight(c, ask) {
+        var g = c.log, body = [el("p", {class: "fl-small"}, "The drone keeps its own record of each flight, far more detailed than the radio link carries. Reading it takes about a minute for a short flight and changes nothing on the drone. Do it with the props off or the battery out.")];
+        if (g) {
+            body.push(el("p", {class: "fl-small"}, "Read " + g.when + " · " + g.file));
+            if (g.rows.length) {
+                body.push(el("div", {class: "fl-scroll"}, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, "This flight"), el("th", {}, g.compared ? "The flight before" : ""))),
+                    el("tbody", {}, g.rows.map(function (r) { return el("tr", {}, el("td", {}, r[0]), el("td", {}, r[1]), el("td", {}, g.compared ? r[2] : "")); })))));
+            }
+            g.remarks.forEach(function (t) { body.push(el("p", {}, t)); });
+            body.push(el("p", {class: "fl-turn you"}, el("strong", {}, "One next step"), g.next));
+        }
+        body.push(el("div", {class: "fl-actions"}, el("button", {type: "button", class: g ? "" : "main", onclick: function () { act(ask("readLog")); }}, g ? "Read the newest log again" : "Read the newest flight log")));
+        return el("details", {open: !!(c.done && /flight log/.test(c.done))}, el("summary", {}, "After a flight"), body);
+    }
+
     /** Whose move it is: the person's, or HARIS's while the person waits. */
     function turn(yours, text) {
         return el("p", {class: "fl-turn " + (yours ? "you" : "haris"), role: "status"},
@@ -300,7 +316,8 @@
         }
         parts.push(list("For you to do before it flies", c.todo));
         parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));
-        if (c.stage !== "busy") {
+if (c.stage === "right" || c.stage === "differs") parts.push(afterFlight(c, ask));
+                if (c.stage !== "busy") {
             parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("check"), this); }}, "Check again")));
         }
         if (c.motorCheck && (c.stage === "right" || c.stage === "differs")) parts.push(motorCheck(c, ask));
@@ -383,21 +400,23 @@
         return [/^(udp|tcp)/.test(k.address) ? "Nothing has arrived at this address yet." : "Nothing is arriving on this port. Is it the right one, and is the radio switched on?"];
     }
 
-    /** For a link on a serial port that isn't working: [short name, what to tell the person, offer Bluetooth settings?], or null. */
+    /** For a link on a serial port that isn't working: [short name, what to tell the person, offer Bluetooth settings?,
+     *  only worth an alarm if no other link has a drone?], or null. */
     function portTrouble(k, windows) {
         var p = k.port;
         if (!p || (k.running && p.present)) return null;
+        if (!p.present && p.usb) return ["Unplugged", k.address + " is a radio on a USB cable, and it isn't plugged in. Plug it in if you want to use it; HARIS then connects by itself.", false, true];
         var settings = windows ? " Turn it on in Windows' Bluetooth settings; HARIS then connects by itself within a few seconds." : "";
         if (!p.present && p.radio === "off") return ["Bluetooth is off", "Your laptop's Bluetooth is off, so HARIS can't hear the remote on " + k.address + "." + settings, true];
         if (!p.present && p.bluetooth) return ["Port gone", k.address + " is the remote's Bluetooth port, and it has gone from this laptop. The laptop's Bluetooth is probably off, or the remote is no longer paired." + settings, true];
-        if (!p.present) return ["Port missing", k.address + " isn't on this computer right now. Is the radio's cable plugged in? If it is a Bluetooth port, check that the laptop's Bluetooth is on.", windows];
+        if (!p.present) return ["Port missing", k.address + " isn't on this computer right now. Is the radio's cable plugged in? If it is a Bluetooth port, check that the laptop's Bluetooth is on.", windows && p.radio !== "on", p.radio === "on"];
         if (p.bluetooth) return ["Can't reach the remote", "The laptop's Bluetooth is on, but " + k.address + " won't open. Is the remote switched on and within a few metres? Is another program (Mission Planner, QGroundControl) using the port?", false];
         return null;
     }
 
     function linkState(k, windows) {
         var t = portTrouble(k, windows);
-        if (t) return [t[0], "bad"];
+        if (t) return [t[0], t[3] ? "" : "bad"];
         if (!k.running) return ["Can't open it", "bad"];
         if (k.heard == null || k.heard > 10) return [k.radio ? "Radio on, no drone yet" : k.heard == null ? "Listening" : "Silent", ""];
         if (k.board && !k.known) return ["Not set up", "warn"];
@@ -413,7 +432,7 @@
         var again = el("button", {type: "button", onclick: function () { act({type: "retryLink", address: k.address}, this); }}, "Try again now");
         if (t) {
             return el("article", {class: "fl-card"},
-                el("div", {class: "fl-head"}, el("h3", {}, k.address + (k.port.bluetooth ? " · the remote, by Bluetooth" : "")), el("span", {class: "fl-pill bad"}, t[0]),
+                el("div", {class: "fl-head"}, el("h3", {}, k.address + (k.port.bluetooth ? " · the remote, by Bluetooth" : "")), el("span", {class: "fl-pill " + (t[3] ? "" : "bad")}, t[0]),
                     el("button", {type: "button", onclick: function () { act({type: "removeLink", address: k.address}, this); }}, "Remove")),
                 el("p", {class: "fl-turn you"}, el("strong", {}, "Your turn"), t[1]),
                 el("div", {class: "fl-actions"}, t[2] ? bluetoothButton() : null, again),
@@ -455,7 +474,9 @@
                 log: k.running ? [] : k.log};
         });
         // Said at the top too: outdoors, a radio that isn't there must not look like nothing happening
-        var alerts = on ? links.map(function (k) { return portTrouble(k, s.windows); }).filter(Boolean) : [];
+        // A spare radio that is unplugged is no alarm while another link has a drone
+        var live = links.some(function (k) { return k.heard === 0; });
+        var alerts = on ? links.map(function (k) { return portTrouble(k, s.windows); }).filter(function (t) { return t && !(t[3] && live); }) : [];
         redraw("fl-alerts", alerts, function () {
             return alerts.map(function (t) { return el("p", {class: "fl-alert"}, el("strong", {}, t[0] + ". "), t[1], t[2] ? bluetoothButton() : null); });
         });

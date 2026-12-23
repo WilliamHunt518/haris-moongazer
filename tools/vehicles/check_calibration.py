@@ -445,6 +445,19 @@ def remote_wrong(sim):
     check("remote: so it fails, and stays open on the list", not card["remote"]["ok"] and not {x["what"]: x["done"] for x in card["ready"]}["Remote check"], card)
 
 
+def flight_log_fetch(never_armed, motors_tested):
+    """The drone's own log, fetched as the page does. These simulators never fly, so no log has a flight in it."""
+    sim = never_armed
+    sim.bench.read_log(sim.key, sim.pressed())
+    check("log: a drone with no log is told so", "no flight log to read" in str(sim.card.get("trouble")) and not sim.card.get("log"), sim.card)
+    sim = motors_tested
+    sim.bench.read_log(sim.key, sim.pressed())
+    kept = {f.stat().st_size: f for f in Path(sim.bench.a.data, "logs").rglob("*.bin")}
+    whole = [f for f in sim.dir.rglob("*.BIN") if f.stat().st_size in kept and f.read_bytes() == kept[f.stat().st_size].read_bytes()]
+    check("log: fetched from the drone whole, byte for byte", len(whole) >= 1, (kept, list(sim.dir.rglob("*.BIN"))))
+    check("log: a drone that hasn't flown is told so, and nothing is made up", "has a flight in it" in str(sim.card.get("trouble")) and not sim.card.get("log"), sim.card)
+
+
 def page_says():
     """What the page is told about ports and about what the helper is doing. No drone needed."""
     fleet.TRAIL.clear()
@@ -466,10 +479,12 @@ def page_says():
         p.look()
         return p
     p = ports([remote, incoming, usb], "on")
-    check("ports: a Bluetooth port that is there is known as one", p.about("COM12") == {"present": True, "bluetooth": True, "radio": None} and not p.about("COM5")["bluetooth"], p.about("COM12"))
+    check("ports: a Bluetooth port that is there is known as one", p.about("COM12") == {"present": True, "bluetooth": True, "usb": False, "radio": None} and not p.about("COM5")["bluetooth"], p.about("COM12"))
     check("ports: the remote's outgoing port is offered, the incoming one and USB ones are not", [x["port"] for x in p.offers({"COM5"})] == ["COM12"] and not p.offers({"COM12"}), p.offers(set()))
     p = ports([usb], "off")
-    check("ports: with the laptop's Bluetooth off the port has gone, and is still known as the Bluetooth one", p.about("COM12") == {"present": False, "bluetooth": True, "radio": "off"}, p.about("COM12"))
+    check("ports: with the laptop's Bluetooth off the port has gone, and is still known as the Bluetooth one", p.about("COM12") == {"present": False, "bluetooth": True, "usb": False, "radio": "off"}, p.about("COM12"))
+    p = ports([remote], "on")
+    check("ports: an unplugged USB radio is known as that, and Bluetooth isn't brought into it", p.about("COM5") == {"present": False, "bluetooth": False, "usb": True, "radio": None}, p.about("COM5"))
     check("ports: network addresses are not ports", p.about("udpin:0.0.0.0:14550") is None and p.about("tcp:127.0.0.1:5760") is None)
 
 
@@ -486,6 +501,7 @@ try:
     with ThreadPoolExecutor() as pool:
         for j in [pool.submit(lambda: (own_settings(sims[2]), motors(sims[2]))), pool.submit(remote_right, sims[3]), pool.submit(remote_wrong, sims[0])]:
             j.result()
+    flight_log_fetch(sims[1], sims[2])
 finally:
     for s in sims:
         s.p.kill()

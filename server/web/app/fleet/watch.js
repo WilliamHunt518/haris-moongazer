@@ -23,6 +23,102 @@
         return [box];
     }
 
+    function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        [].slice.call(arguments, 3).forEach(function (c) { if (c) e.append(c); });
+        return e;
+    }
+
+    function clock(seconds) {
+        return seconds == null ? "–" : Math.floor(seconds / 60) + ":" + ("0" + Math.round(seconds % 60)).slice(-2);
+    }
+
+    var shown = {};
+    function once(id, data, make) {
+        var key = JSON.stringify(data);
+        if (shown[id] === key) return;
+        shown[id] = key;
+        $(id).replaceChildren.apply($(id), [].concat(make()));
+    }
+
+    /** The list for the ground, the line for the air, and what flew before. All worked out by the helper (test_flight.py). */
+    function testFlight(d, k) {
+        var t = d.testFlight || {}, armed = !!(k && k.armed);
+        $("wa-before").hidden = armed;
+        once("wa-go", t.go, function () {
+            return (t.go || []).map(function (r) {
+                var li = el("li", r.ok === false ? "open" : r.ok ? "done" : "", null, el("span", "", r.ok === false ? "○" : r.ok ? "✓" : "·"), el("strong", "", r.what));
+                if (r.note) li.append(el("span", "", " " + r.note));
+                return li;
+            });
+        });
+        var mine = $("wa-weather").checked && $("wa-stop").checked;
+        $("wa-wait").textContent = t.wait || (mine ? "Nothing that HARIS can see is in the way. You arm and fly it with the remote; HARIS only watches."
+            : "Nothing that HARIS can see is in the way. Tick the two boxes above when they are true.");
+        $("wa-wait").className = t.wait ? "fl-trouble" : "fl-done";
+        if (document.activeElement !== $("wa-goal") && $("wa-goal").value !== (t.goal || "") && !$("wa-goal").dataset.typed) $("wa-goal").value = t.goal || "";
+        $("wa-said").hidden = !t.said;
+        if (t.said) { $("wa-said").textContent = t.said[0]; $("wa-said").className = "wa-said " + t.said[1]; }
+        once("wa-earlier", t.earlier, function () {
+            if (!(t.earlier || []).length) return el("p", "fl-small", "None yet.");
+            var table = el("table", "wa-flights"), head = el("tr");
+            ["When", "For", "In the air", "Highest", "Most tilt", "Farthest", "Battery used", "Mostly"].forEach(function (h) { head.append(el("th", "", h)); });
+            table.append(head);
+            t.earlier.forEach(function (f) {
+                var tr = el("tr");
+                [f.began.slice(0, 16), f.goal || "–", clock(f.airSeconds), f.highest == null ? "–" : f.highest.toFixed(1) + " m", f.mostTilt == null ? "–" : Math.round(f.mostTilt) + "°",
+                    f.farthest == null ? "–" : f.farthest.toFixed(1) + " m", f.batteryUsed == null ? "–" : f.batteryUsed + "%", f.mostlySaid || "stayed on the ground"].forEach(function (v) { tr.append(el("td", "", v)); });
+                table.append(tr);
+            });
+            return table;
+        });
+    }
+
+    var camera = {src: null, pc: null};
+
+    /** The drone's camera, if an address is kept for it. With none, the whole panel is left out. */
+    function showCamera(src) {
+        src = src ? String(src).split("${host}").join(location.hostname) : null;
+        if (document.activeElement !== $("wa-camera-src") && !$("wa-camera-src").dataset.typed) $("wa-camera-src").value = src || "";
+        if (src === camera.src) return;
+        if (camera.pc) try { camera.pc.close(); } catch (e) { /* closed */ }
+        camera = {src: src, pc: null};
+        $("wa-camera").hidden = !src;
+        $("wa-video").replaceChildren();
+        if (!src) return;
+        if (!/whep|\.(mp4|webm|m3u8)(\?|$)/i.test(src)) {              // an MJPEG stream plays as a picture
+            var img = el("img");
+            img.src = src; img.alt = "The drone's camera";
+            return $("wa-video").append(img);
+        }
+        var v = el("video");
+        v.muted = true; v.autoplay = true; v.playsInline = true; v.controls = true;
+        $("wa-video").append(v);
+        if (/whep/i.test(src)) whep(v, src); else v.src = src;
+    }
+
+    /** WebRTC by WHEP, as HARIS's drone screen does it: one offer, one answer, and again after two seconds if it drops. */
+    function whep(video, src) {
+        if (camera.src !== src) return;
+        var pc = camera.pc = new RTCPeerConnection();
+        pc.addTransceiver("video", {direction: "recvonly"});
+        pc.ontrack = function (e) { if (e.streams && e.streams[0]) video.srcObject = e.streams[0]; };
+        var retry = function () {
+            if (camera.src !== src || camera.pc !== pc) return;
+            try { pc.close(); } catch (e) { /* closed */ }
+            setTimeout(function () { whep(video, src); }, 2000);
+        };
+        pc.onconnectionstatechange = function () { if (pc.connectionState === "failed" || pc.connectionState === "disconnected") retry(); };
+        pc.createOffer().then(function (o) { return pc.setLocalDescription(o); })
+            .then(function () { return new Promise(function (res) { setTimeout(res, 1000); }); })
+            .then(function () { return fetch(src, {method: "POST", headers: {"Content-Type": "application/sdp"}, body: pc.localDescription.sdp}); })
+            .then(function (r) { if (!r.ok) throw new Error("WHEP " + r.status); return r.text(); })
+            .then(function (sdp) { return pc.setRemoteDescription({type: "answer", sdp: sdp}); })
+            .catch(retry);
+    }
+
     function banner(text) {
         $("wa-banner").textContent = text || "";
         $("wa-banner").hidden = !text;
@@ -65,14 +161,18 @@
         var s = r.state || {};
         var d = (s.drones || []).filter(function (x) { return x.board === board; })[0];
         var k = (s.links || []).filter(function (x) { return x.board === board; })[0];
-        if (d) { $("wa-name").textContent = d.name; document.title = d.name + " · HARIS"; }
+        if (d) { $("wa-name").textContent = d.name; document.title = d.name + " · test flight · HARIS"; }
         if (!r.running) return banner("The drone helper isn't running on this computer, so nothing is arriving. Start it, then this page carries on.");
         if (!board || !d) return banner("This drone isn't on this computer's list. Open it from the Drones page.");
         var quiet = !k || k.heard == null || k.heard > 5;
         banner(!k ? "Nothing has been heard from " + d.name + " on any radio link since the helper started. Is it switched on, and is its radio link listed on the Drones page?"
             : quiet ? "Nothing heard from " + d.name + " for " + Math.round(k.heard || 0) + " seconds. What is shown below is the last that arrived." : "");
+        testFlight(d, k);
+        showCamera(d.camera);
+        $("wa-who").textContent = k && k.control === "haris" ? "HARIS is flying this drone in a mission. Move the mode switch on the remote to take it back."
+            : "HARIS is only listening to this drone. It sends it nothing, and the pilot flies it with the remote.";
         if (!k) return;
-        var pos = k.signal && k.signal.position, key = JSON.stringify([k.alt, k.mode, k.armed, k.battery, k.fix, k.satellites, k.heading, Math.round(k.heard || 0), k.control]);
+        var pos = k.signal && k.signal.position, key = JSON.stringify([k.alt, k.mode, k.armed, k.battery, k.fix, k.satellites, k.heading, Math.round(k.heard || 0), k.control, k.steady, k.drift, k.flying]);
         if (pos) {
             origin = origin || pos;
             var m = metres(pos), last = track[track.length - 1];
@@ -81,17 +181,20 @@
         }
         if (key !== drawn) {
             drawn = key;
-            var away = pos ? Math.round(Math.hypot.apply(null, metres(pos))) : null;
+            var st = k.steady || {};
             $("wa-tiles").replaceChildren.apply($("wa-tiles"), [].concat(
                 tile("Height", k.alt == null ? "–" : (Math.round(k.alt * 10) / 10) + " m", "above where it took off"),
+                tile("Tilt", st.tilt == null ? "–" : Math.round(st.tilt) + "°", st.tiltMost == null ? "not arriving" : "most in the last 5 s: " + Math.round(st.tiltMost) + "°", st.tiltMost > 30),
                 tile("Mode", k.mode || "?", k.armed ? "armed" : "disarmed", false),
                 tile("Battery", k.battery == null ? "–" : Math.round(k.battery * 100) + "%", "", k.battery != null && k.battery < 0.3),
-                tile("GPS", String(k.satellites || 0), "satellites, " + (FIXES[k.fix] || "no position yet"), !(k.fix >= 3)),
+                tile("GPS", String(k.satellites || 0), "satellites, " + (FIXES[k.fix] || "no position yet") + (k.hdop != null && k.hdop < 50 ? ", spread " + k.hdop.toFixed(1) + (k.hdop <= 1.5 ? " (good)" : " (poor)") : ""), !(k.fix >= 3)),
                 tile("Heading", k.heading == null ? "–" : Math.round(k.heading) + "°", "0° is north"),
-                tile("From the start", away == null ? "–" : away + " m", "since this page opened"),
+                tile("Drift", k.drift == null ? "–" : k.drift.toFixed(1) + " m", "from where it was armed"),
+                tile("Flying for", clock(k.flying), k.armed ? "since it was armed" : "not armed"),
                 tile("Last heard", quiet ? Math.round(k.heard || 0) + " s ago" : "now", "on " + k.address, quiet),
                 tile("Who is flying", k.control === "haris" ? "HARIS" : "The pilot", k.control === "haris" ? "the mode switch takes it back" : "with the remote")));
         }
+        $("wa-position").textContent = pos ? "Position now: " + pos[0].toFixed(6) + ", " + pos[1].toFixed(6) + ". Shown on this screen only: it isn't kept with the flight or in the details lines." : "";
         $("wa-track-note").textContent = pos ? "" : "No position yet: the track starts when the drone has a 3D GPS position.";
         draw(k.heading);
     }
@@ -102,4 +205,15 @@
         }).then(function () { setTimeout(poll, 700); });
     })();
     window.addEventListener("resize", function () { draw(); });
+    $("wa-goal").addEventListener("input", function () { $("wa-goal").dataset.typed = "1"; });
+    $("wa-camera-src").addEventListener("input", function () { $("wa-camera-src").dataset.typed = "1"; });
+    $("wa-camera-src").addEventListener("change", function () {
+        delete $("wa-camera-src").dataset.typed;
+        fetch("fleet/action", {method: "POST", headers: {"Content-Type": "application/json", "X-HARIS-Fleet": "1"},
+            body: JSON.stringify({type: "camera", board: board, src: $("wa-camera-src").value.trim()})});
+    });
+    $("wa-goal").addEventListener("change", function () {
+        fetch("fleet/action", {method: "POST", headers: {"Content-Type": "application/json", "X-HARIS-Fleet": "1"},
+            body: JSON.stringify({type: "flightGoal", board: board, goal: $("wa-goal").value})});
+    });
 })();

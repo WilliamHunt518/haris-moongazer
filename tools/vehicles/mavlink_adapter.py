@@ -171,6 +171,9 @@ class Drone:
         self.mode, self.armed, self.flying_mode_by_us = None, False, False
         self.pos = self.alt = self.heading = self.battery = None
         self.fix, self.sats, self.hdop, self.ekf = 0, 0, 99.0, None
+        # For the test flight screen: tilt and height over the last few seconds, what the drone's own checks said, and the flight
+        self.tilts, self.heights = collections.deque(maxlen=200), collections.deque(maxlen=200)     # (when, roll, pitch), (when, m)
+        self.prearm, self.armed_at, self.armed_pos = {}, None, None
         self.seen = {"HEARTBEAT": 0.0, "GLOBAL_POSITION_INT": 0.0}
         self.radio_seen = 0.0
         self.any_seen = 0.0                 # anything at all from the drone
@@ -241,6 +244,8 @@ class Drone:
             armed = bool(x.base_mode & M.MAV_MODE_FLAG_SAFETY_ARMED)
             if armed != self.armed:
                 self.log("armed" if armed else "disarmed")
+                self.armed_at, self.armed_pos = (now, self.pos if self.fresh() else None) if armed else (None, None)
+                self.prearm = {}
             self.armed = armed
             if x.custom_mode != self.mode:
                 old, self.mode = self.mode, x.custom_mode
@@ -255,8 +260,11 @@ class Drone:
             if x.lat or x.lon:
                 self.seen[t] = now
                 self.pos, self.alt = (x.lat / 1e7, x.lon / 1e7), x.relative_alt / 1000.0
+                self.heights.append((now, self.alt))
             if x.hdg != 65535:
                 self.heading = x.hdg / 100.0
+        elif t == "ATTITUDE":
+            self.tilts.append((now, math.degrees(x.roll), math.degrees(x.pitch)))
         elif t == "SYS_STATUS":
             self.battery = x.battery_remaining / 100.0 if x.battery_remaining >= 0 else None
         elif t == "GPS_RAW_INT":
@@ -272,6 +280,8 @@ class Drone:
         elif t == "STATUSTEXT":
             self.last_text = x.text
             self.log("drone says:", x.text)
+            if x.text.lower().startswith("prearm:"):
+                self.prearm[x.text.split(":", 1)[1].strip()] = now
 
     def count(self, seq, now):
         """Messages are numbered 0 to 255, so a jump in the numbers shows how many were lost on the way."""
@@ -285,6 +295,37 @@ class Drone:
             self.arrivals.popleft()
         n = len(self.arrivals)
         return round(100 * n / (n + sum(missed for _, missed in self.arrivals))) if n else None
+
+    def steadiness(self, now, over=5.0):
+        """How it has been flying over the last few seconds, as far as a slow radio link shows: degrees and metres.
+        rate is how many tilt readings arrive a second; below about 2 nothing can be said about rocking."""
+        tilts = [(r, p) for t, r, p in self.tilts if now - t <= over]
+        heights = [h for t, h in self.heights if now - t <= over]
+        swing = lambda values: round(max(values) - min(values), 1) if values else None
+
+        def turns(values, least=2.0):
+            """How often it changed direction by more than a little: rocking does, leaning into a move doesn't."""
+            n, way, edge = 0, 0, values[0] if values else 0.0
+            for v in values:
+                if way >= 0 and v < edge - least:
+                    n, way, edge = n + (way > 0), -1, v
+                elif way <= 0 and v > edge + least:
+                    n, way, edge = n + (way < 0), 1, v
+                elif (way > 0 and v > edge) or (way < 0 and v < edge):
+                    edge = v
+            return n
+        return {"rate": round(len(tilts) / over, 1), "rollTurns": turns([r for r, _ in tilts]), "pitchTurns": turns([p for _, p in tilts]),
+                "climb": round(heights[-1] - heights[0], 1) if heights else None, "tilt": round(math.hypot(*tilts[-1]), 1) if tilts else None,
+                "tiltMost": round(max(math.hypot(r, p) for r, p in tilts), 1) if tilts else None,
+                "roll": swing([r for r, _ in tilts]), "pitch": swing([p for _, p in tilts]), "height": swing(heights)}
+
+    def drift(self):
+        """Metres from where it was armed, or None. A distance, so that where that is doesn't have to be passed on."""
+        if not (self.armed_pos and self.pos and self.fresh()):
+            return None
+        north = (self.pos[0] - self.armed_pos[0]) * 111320.0
+        east = (self.pos[1] - self.armed_pos[1]) * 111320.0 * math.cos(math.radians(self.pos[0]))
+        return round(math.hypot(north, east), 1)
 
     def link_report(self, now):
         """How well the radio is doing, for the signal page (range.html)."""
@@ -329,7 +370,7 @@ class Drone:
         if now - self.last_ask > (30 if self.fresh() else 3):
             self.last_ask = now
             for msg, hz in ((M.MAVLINK_MSG_ID_GLOBAL_POSITION_INT, 4), (M.MAVLINK_MSG_ID_SYS_STATUS, 0.5),
-                            (M.MAVLINK_MSG_ID_GPS_RAW_INT, 1),
+                            (M.MAVLINK_MSG_ID_GPS_RAW_INT, 1), (M.MAVLINK_MSG_ID_ATTITUDE, 4),
                             (M.MAVLINK_MSG_ID_ESTIMATOR_STATUS if self.ap.name == "PX4" else M.MAVLINK_MSG_ID_EKF_STATUS_REPORT, 1)):
                 self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, msg, 1e6 / hz)
         # PX4 goes on hearing targets for as long as it is in OFFBOARD and armed, even if a height check or a stale
@@ -692,7 +733,9 @@ class Adapter:
         print("@" + json.dumps({
             "heard": round(now - d.seen["HEARTBEAT"], 1) if d.ap else None, "board": d.board, "known": d.known, "name": d.name, "calibrate": d.calibrate, "open": d.open,
             "radio": now - d.radio_seen < 10, "radioLinked": None if now - d.signal_seen > 5 else not d.unlinked, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
-            "satellites": d.sats, "fix": d.fix, "heading": d.heading, "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
+            "satellites": d.sats, "fix": d.fix, "heading": d.heading, "hdop": d.hdop,
+            "steady": d.steadiness(now), "drift": d.drift(), "flying": round(now - d.armed_at) if d.armed_at else None,
+            "prearm": sorted(text for text, when in d.prearm.items() if now - when < 45), "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
             "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)
 
     def step(self):
