@@ -202,5 +202,22 @@ class VehicleGatewayTest {
         sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
         assertNull(sim.getState().getAgent(id).getTask());
         assertNull(g.telemetry(id, token, low).get("command"));
+        // landed and re-armed on the same pack: still left alone, until a fresh pack is reported
+        Map<String, Object> again = flying("haris", 0.3, 50.9295);
+        assertNull(g.telemetry(id, token, again).get("command"));
+        assertEquals(true, ((Map<?, ?>) listed(g, id).get("battery")).get("low"));
+    }
+
+    @Test
+    void aWarningComesBeforeTheLandingCharge(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(flying("pilot", 0.6, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        assertEquals(false, ((Map<?, ?>) listed(g, id).get("battery")).get("soon"));
+        g.telemetry(id, token, flying("pilot", 0.44, 50.9294));
+        Map<?, ?> b = (Map<?, ?>) listed(g, id).get("battery");
+        assertEquals(true, b.get("soon"));                    // no flight time given: the usual 35 % is assumed
+        assertEquals(35L, b.get("soonAt"));
     }
 }

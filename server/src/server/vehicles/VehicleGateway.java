@@ -561,6 +561,12 @@ public class VehicleGateway {
             left = l.lowBattery ? 0 : (double) Math.round(Math.max(0, left));
         }
         m.put("left", left);
+        // Before the drone's own landing: within ten points of the charge it lands at, or under 20 s by the clock
+        double landsAt = pack != null ? pack[1] : FieldMission.DEFAULT_LANDS_AT;
+        boolean soon = !l.lowBattery && inAir(l.agent.getFlightState())
+                && ((l.chargeSeen && charge <= landsAt + LOW_SOON) || (left != null && left <= LOW_SOON_S));
+        m.put("soon", soon);
+        if (soon) m.put("soonAt", Math.round(landsAt * 100));
         Double needs = null;
         List<Coordinate> route;
         synchronized (l.agent.getRoute()) {
@@ -606,6 +612,8 @@ public class VehicleGateway {
         LOGGER.info(String.format("%s; VBATT; Low battery, vehicle is landing by itself (id); %s;", time(), link.id));
         note(link, "VBATT", "Low battery: landing by itself. HARIS has let go of it");
     }
+
+    static final double LOW_SOON = 0.10, LOW_SOON_S = 20;
 
     private void freshPack(Link link) {
         link.flownMs = 0;

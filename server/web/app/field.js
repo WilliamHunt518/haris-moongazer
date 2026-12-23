@@ -470,7 +470,7 @@
         var mine = up.filter(function (v) { return v.control !== "haris"; });
         var ready = mine.filter(function (v) { var k = linkFor(v); return k && !k.notReady; });
         var out = [];
-        if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below.", "Or fly on by remote: nothing moves until you hand over."));
+        if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below.", "Leave the throttle stick in the middle from now on: with it down, the drone drops when you take it back. Or fly on by remote: nothing moves until you hand over."));
         else if (!count("allocation") && !count("tempAllocation") && up.length > mine.length)
             out.push(turn(true, (editing ? "" : "Press Task Edit, then ") + "Press Run Auto Allocation to share out the tasks.".replace(/^Press/, editing ? "Press" : "press")));
         else if (!count("allocation") && count("tempAllocation")) out.push(turn(true, "Check the lines on the map, then press Confirm Allocation."));
@@ -479,7 +479,7 @@
             out.push(turn(true, k ? "Get " + mine[0].name + " ready to hand over: " + k.notReady + "." : "Switch " + mine[0].name + " to HARIS control on its own remote or app."));
         }
         var flown = up.length - mine.length;
-        if (flown) out.push(turn(false, "HARIS is flying " + flown + " drone" + (flown > 1 ? "s" : "") + ".", "Keep the remote in your hand. Moving its mode switch takes the drone back at once."));
+        if (flown) out.push(turn(false, "HARIS is flying " + flown + " drone" + (flown > 1 ? "s" : "") + ".", "Keep the remote in your hand and the throttle stick in the middle. To take a drone back, move its mode switch to the middle, hold it for a beat, then move it back."));
         return out;
     }
 
@@ -597,7 +597,9 @@
     function packWords(b, name) {
         if (!b) return null;
         var charge = b.charge != null ? Math.round(b.charge * 100) + "% charge" : null;
-        if (b.low) return {text: "Low battery: " + name + " is landing by itself. HARIS has let go of it and freed its tasks.", bad: true};
+        if (b.low) return {text: "Low battery: " + name + " has started its own landing, or needs landing now. HARIS has let go of it and freed its tasks, and will not take it again until a fresh pack is fitted.", bad: true};
+        if (b.soon) return {text: "Bring " + name + " back now: " + (charge ? charge + ", and it lands itself at " + b.soonAt + "%" : "about " + b.left + " s of flying left")
+            + (charge && b.left != null ? " (about " + b.left + " s of flying left)" : "") + ". Take over with the mode switch and land.", bad: true};
         if (b.left == null) return {text: (charge ? charge + ". " : "") + "Say below how long it flies on a pack, and HARIS will check each task against it.", bad: false};
         var left = "about " + b.left + " s of flying left" + (charge ? " (" + charge + ")" : "");
         if (b.note) return {text: b.note + ". " + left.charAt(0).toUpperCase() + left.slice(1) + ".", bad: true};
@@ -642,7 +644,7 @@
             var k = linkFor(v);
             return {id: v.id, name: v.name, link: v.link, control: v.control, air: inAir(v), state: v.flightState, notReady: k ? k.notReady || null : undefined,
                 address: k && k.address, board: k && k.board, message: v.message || null, again: !!v.needsHandover,
-                waiting: waitingFor(v), pack: packWords(v.battery, v.name), low: !!(v.battery && v.battery.low),
+                waiting: waitingFor(v), pack: packWords(v.battery, v.name), low: !!(v.battery && v.battery.low), soon: !!(v.battery && v.battery.soon),
                 height: mission.limits && mission.limits.layerSpacing && v.flyingHeight != null ? v.flyingHeight : null};
         });
         var others = links.filter(function (k) { return !k.id; }).map(function (k) {
@@ -652,7 +654,7 @@
         redraw("fm-drones-body", [rows, others, helper, !!mission.limits], function () {
             var out = [];
             rows.forEach(function (r) {
-                var state = r.link === "lost" ? ["Link lost", "bad"] : r.low ? ["Low battery: landing itself", "bad"] : r.again ? ["It came back: hand over again", "warn"]
+                var state = r.link === "lost" ? ["Link lost", "bad"] : r.low ? [r.air ? "Low battery: HARIS has let go" : "Low battery: fit a fresh pack", "bad"] : r.soon ? ["Battery nearly at its landing charge", "bad"] : r.again ? ["It came back: hand over again", "warn"]
                     : r.waiting ? ["Waiting for the hand-over", "warn"] : r.control === "haris" ? ["HARIS is flying it", "ok"] : r.air ? ["You are flying it", "warn"] : ["On the ground", ""];
                 out.push(el("div", {class: "fm-drone"},
                     el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill " + state[1]}, state[0]),
