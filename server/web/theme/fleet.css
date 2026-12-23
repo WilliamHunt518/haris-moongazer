@@ -101,3 +101,11 @@ summary { cursor: pointer; color: var(--mg-blue); }
 .wa-tiles dd span { display: block; font-size: 13px; font-weight: 400; color: var(--mg-muted); }
 .wa-tiles .bad dd { color: #b3261e; }
 .wa-track { display: block; width: 100%; margin-top: 8px; background: #fff; border: 1px solid var(--mg-line, #d8e0e6); border-radius: var(--mg-radius-sm); }
+.wa-said { margin: 16px 0 0; padding: 14px 18px; border-radius: var(--mg-radius-sm); font-size: 24px; font-weight: 700; background: #e3f1e0; }
+.wa-said.warn { background: var(--mg-orange-50); }
+.wa-said.bad { background: #f9dedc; color: #8c1d18; }
+.wa-goal { display: block; margin-top: 14px; }
+.wa-goal input { display: block; width: 100%; max-width: 560px; margin-top: 4px; }
+.wa-flights { border-collapse: collapse; width: 100%; background: #fff; }
+.wa-flights th, .wa-flights td { text-align: left; padding: 6px 10px; border-top: 1px solid var(--mg-line, #d8e0e6); font-size: 14px; }
+.wa-video img, .wa-video video { display: block; width: 100%; max-width: 860px; margin-top: 8px; background: #000; border-radius: var(--mg-radius-sm); }

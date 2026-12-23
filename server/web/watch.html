@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Drone · HARIS</title>
+    <title>Test flight · HARIS</title>
     <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
     <link rel="stylesheet" href="theme/tokens.css">
     <link rel="stylesheet" href="theme/fleet.css">
@@ -13,20 +13,49 @@
     <img src="theme/hare.svg" alt="">
     <div>
         <h1 id="wa-name">Drone</h1>
-        <p>HARIS is only listening to this drone. It sends it nothing, and the pilot flies it with the remote.</p>
+        <p id="wa-who">HARIS is only listening to this drone. It sends it nothing, and the pilot flies it with the remote.</p>
     </div>
     <a href="fleet.html">Drones</a>
 </header>
 <main class="fl-main">
     <div class="fl-banner" id="wa-banner" role="status" hidden></div>
+    <section id="wa-before" hidden>
+        <h2>Before the flight</h2>
+        <p class="fl-muted">What HARIS can see is filled in. The last two are yours.</p>
+        <ul id="wa-go" class="fl-ready"></ul>
+        <label class="fl-check"><input type="checkbox" id="wa-weather"> Daylight, light wind, and nobody within 10 m</label>
+        <label class="fl-check"><input type="checkbox" id="wa-stop"> I know which switch stops the motors</label>
+        <p id="wa-wait" class="fl-trouble" role="status"></p>
+        <label class="wa-goal" for="wa-goal">What is this flight for? It is kept with the flight.
+            <input id="wa-goal" maxlength="200" placeholder="Hover for 30 seconds at 1 m, in AltHold" autocomplete="off"></label>
+    </section>
     <section>
+        <p id="wa-said" class="wa-said" role="status" hidden></p>
         <dl id="wa-tiles" class="wa-tiles"></dl>
+        <p class="fl-small">The radio link brings these a few times a second. That shows drifting and slow rocking. Fast shaking doesn't show at that rate: only the drone's own log has it.</p>
+    </section>
+    <section id="wa-camera" hidden>
+        <h2>Camera</h2>
+        <div id="wa-video" class="wa-video"></div>
     </section>
     <section>
         <h2>Where it has been since this page opened</h2>
         <p class="fl-muted">Drawn in metres from where it was first seen, north at the top. There is no map behind it, so it works without the internet.</p>
         <canvas id="wa-track" class="wa-track" role="img" aria-label="The drone's track, in metres from where it was first seen"></canvas>
         <p id="wa-track-note" class="fl-small"></p>
+        <p id="wa-position" class="fl-small"></p>
+    </section>
+    <section>
+        <h2>Flights so far</h2>
+        <p class="fl-muted">Every time this drone is armed while HARIS hears it, the flight is kept on this laptop, without positions.</p>
+        <div id="wa-earlier"></div>
+    </section>
+    <section>
+        <details>
+            <summary>This drone's camera</summary>
+            <label class="wa-goal" for="wa-camera-src">If the drone sends video somewhere a browser can play it (a WebRTC/WHEP, MJPEG or video address), put the address here. HARIS doesn't handle the video; this page plays it. Leave it empty for no camera.
+                <input id="wa-camera-src" maxlength="300" placeholder="http://192.168.4.1:8889/cam/whep" autocomplete="off" spellcheck="false"></label>
+        </details>
     </section>
 </main>
 <script src="app/fleet/watch.js"></script>

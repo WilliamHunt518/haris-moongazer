@@ -34,8 +34,10 @@ from pathlib import Path
 
 import calibrate
 import drone_setup as ds
+import flight_log
 import range_walk
 import remote_check
+import test_flight
 
 HERE = Path(__file__).resolve().parent
 LINK_ADDRESS = re.compile(r"(COM\d{1,3}|/dev/[\w./-]{1,60}|(tcp|udp|udpin|udpout):[\w.-]{1,60}:\d{1,5})$")
@@ -76,9 +78,13 @@ class Ports:
              "$t.Result|?{$_.Kind -eq 'Bluetooth'}|%{$_.State}")
 
     def __init__(self, a):
-        self.fake, self.file = a.fake_ports, Path(a.data) / "bluetooth-ports.json"
+        self.fake, self.file = a.fake_ports, Path(a.data) / "port-kinds.json"
         self.windows = os.name == "nt" or bool(self.fake)
-        self.bluetooth = set(json.loads(self.file.read_text(encoding="utf-8"))) if self.file.exists() else set()
+        # What each port was when it was last seen, "bluetooth" or "usb": a port that has gone can't be asked
+        self.kinds = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else {}
+        old = Path(a.data) / "bluetooth-ports.json"
+        if old.exists():
+            self.kinds.update({p: "bluetooth" for p in json.loads(old.read_text(encoding="utf-8")) if p not in self.kinds})
         self.now, self.radio, self.looked, self.asked, self.asking = {}, None, 0.0, 0.0, False
 
     @staticmethod
@@ -99,11 +105,12 @@ class Ports:
         except (OSError, ValueError, ImportError):
             return
         self.now = {self.name(p["device"]): p for p in ports}
-        seen = {d for d, p in self.now.items() if "BTHENUM" in p["hwid"].upper()}
-        if seen - self.bluetooth:                                   # remembered, so that it is still known once it has gone
-            self.bluetooth |= seen
+        seen = {d: "bluetooth" if "BTHENUM" in p["hwid"].upper() else "usb" for d, p in self.now.items()
+                if "BTHENUM" in p["hwid"].upper() or "USB" in p["hwid"].upper()}
+        if any(self.kinds.get(d) != kind for d, kind in seen.items()):     # remembered, so that it is still known once it has gone
+            self.kinds.update(seen)
             self.file.parent.mkdir(parents=True, exist_ok=True)
-            self.file.write_text(json.dumps(sorted(self.bluetooth)), encoding="utf-8")
+            self.file.write_text(json.dumps(self.kinds, indent=1, sort_keys=True), encoding="utf-8")
 
     def ask_radio(self):
         """Whether the laptop's Bluetooth is switched on, asked of Windows itself, in the background: on, off or None (can't tell)."""
@@ -123,13 +130,14 @@ class Ports:
         threading.Thread(target=ask, daemon=True).start()
 
     def about(self, address):
-        """For a link on a serial port: is the port there, is it a Bluetooth one, and is the laptop's Bluetooth on."""
+        """For a link on a serial port: is the port there, is it a Bluetooth or a USB one, and is the laptop's Bluetooth on."""
         if re.match(r"(tcp|udp)", address):
             return None
         there, name = self.name(address) in self.now, self.name(address)
-        if not there:
+        kind = self.kinds.get(name)
+        if not there and kind != "usb":
             self.ask_radio()
-        return {"present": there, "bluetooth": name in self.bluetooth, "radio": None if there else self.radio}
+        return {"present": there, "bluetooth": kind == "bluetooth", "usb": kind == "usb", "radio": None if there or kind == "usb" else self.radio}
 
     def offers(self, taken):
         """Bluetooth serial ports that could be the remote: the outgoing ones, which carry the other device's address."""
@@ -178,8 +186,10 @@ class Link:
                     self.state, self.quiet = json.loads(line[1:]), False
             elif line:
                 self.log = (self.log + [line])[-30:]
-                if not re.match(r"\s|Traceback|\^", line):        # of a Python error, the last line says what went wrong
-                    trail("[%s] %s" % (self.address, line))
+                # Of a Python error the last line says what went wrong; of an answer from HARIS, the first. The adapter's own
+                # clock is left out, so that the same thing said again is counted, not listed again
+                if not re.match(r"\s|Traceback|\^|[{}\"]", line):
+                    trail("[%s] %s" % (self.address, re.sub(r"^\[ *[\d.]+\] ", "", line).rstrip(" {")))
 
     def type(self, line):
         if self.p and self.p.poll() is None:
@@ -351,6 +361,7 @@ class Bench:
                   motors=dict(known.get("motors") or {}, current=self.motors_ok(known, params)) if known else None,
                   remote=dict(known.get("remote") or {}, current=self.remote_ok(known, params)) if known else None,
                   ready=self.ready(known, params, wanted, due) if known else None,
+                  log=known.get("log") if known else None,
                   motorCheck=self.motor_state(key, params) if known else None,
                   extras=[{"id": i, "name": e["name"], "why": e.get("why"), "on": i in (known.get("extras") or []),
                            "goingBack": i in (known.get("putBack") or {}),
@@ -385,6 +396,40 @@ class Bench:
         elif name in chosen and self.before_set(drone, name):
             back[name] = self.before_set(drone, name)
         drone.update(extras=sorted(chosen | {name} if on else chosen - {name}), putBack=back)
+
+    def read_log(self, key, x, meanwhile=lambda: None):
+        """After a flight: fetches the drone's newest log, measures it, and puts it beside the flight before. Changes nothing on the drone."""
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            if not known or board.id != x.get("board"):
+                raise ds.Problem("This isn't the drone you were looking at, or it hasn't been set up yet. Check it again.")
+            folder = Path(self.a.data) / "logs" / re.sub(r"[^\w-]", "_", board.id)
+            logs = flight_log.newest(board, meanwhile)
+            if not logs:
+                return self.show(key, board, book, params, trouble="The drone has no flight log to read. Is there a memory card in the flight controller?")
+            def progress(done, of):
+                meanwhile()
+                self.card(key, stage="busy", name=known["name"], number=known["number"],
+                          message="Reading the flight log from the drone: %d of %d KB (%d%%). Leave it plugged in..." % (done // 1024, of // 1024, 100 * done // of))
+            # The newest log with a flight in it. Plugging the drone in can start a new, empty log, so look a few back
+            for number, size, written in logs[::-1][:4]:
+                name = "%s log %05d" % (time.strftime("%Y-%m-%d", time.gmtime(written)) if written else "undated", number)
+                if not ((folder / (name + ".bin")).exists() and (folder / (name + ".bin")).stat().st_size == size):
+                    flight_log.fetch(board, (number, size, written), folder / (name + ".bin"), progress)
+                else:
+                    trail("Log %d is already on this computer" % number)
+                self.card(key, stage="busy", name=known["name"], number=known["number"], message="Measuring the flight in log %d..." % number)
+                found = dict(flight_log.review(folder, name), when=time.strftime("%Y-%m-%d %H:%M"), number=number, file=name + ".bin")
+                trail("Log %d measured: %s" % (number, found["next"] if found["rows"] else "no flight in it"))
+                if found["rows"]:
+                    break
+            else:
+                return self.show(key, board, book, params, trouble="None of the drone's last %d logs has a flight in it." % min(4, len(logs)))
+            known["log"] = found
+            book.save()
+            self.show(key, board, book, params, done="The flight log (number %d) is read and measured: see \"After a flight\" below." % number)
+        self.cards[key].pop("done", None)
+        self.on_board(key, work, "Asking the drone which flight logs it has...")
 
     def rows(self, wanted, params):
         return [{"param": p, "what": self.profile.label(p), "from": self.profile.show(p, params[p]), "to": self.profile.show(p, v)}
@@ -636,6 +681,7 @@ class Fleet:
         HIDDEN.extend([a.key] if a.key else [])
         self.range = range_walk.Recorder(Path(a.data) / "range-walks")
         self.session = Session(Path(a.data) / "sessions")
+        self.flights = test_flight.Flights(Path(a.data) / "flights")
 
     def save_links(self):
         self.file.parent.mkdir(parents=True, exist_ok=True)
@@ -651,8 +697,10 @@ class Fleet:
                 "bluetoothPorts": self.ports.offers({Ports.name(x.address) for x in self.links}),
                 "addresses": self.addresses, "range": self.range.view(self.links),
                 "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
-                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d),
-                            "open": d.get("open", ["It hasn't been through the ready-to-fly list"]), "link": by_board.get(i)}
+                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "camera": d.get("camera"),
+                            "open": d.get("open", ["It hasn't been through the ready-to-fly list"]), "link": by_board.get(i),
+                            "testFlight": self.flights.view(by_board.get(i), dict(d, board=i, calibrate=ds.needs(d),
+                                                                                   open=d.get("open", ["It hasn't been through the ready-to-fly list"])))}
                            for i, d in sorted(book.drones.items(), key=lambda x: x[1]["number"])]}
 
     def talk(self):
@@ -685,6 +733,16 @@ class Fleet:
             self.bench.signal(x)
         elif x.get("type") == "motorStop":
             self.bench.stop_motor.set()
+        elif x.get("type") == "camera":
+            # Where this drone's camera can be watched, if it has one: kept with the drone, played by the browser only
+            book, src = ds.Book(self.a.data), str(x.get("src") or "").strip()
+            if x.get("board") in book.drones and (not src or re.fullmatch(r"https?://[^\s<>\"']{1,300}", src)):
+                book.drones[x["board"]]["camera"] = src or None
+                book.save()
+            else:
+                self.note = "A camera address starts with http:// or https://"
+        elif x.get("type") == "flightGoal":
+            self.flights.goal(str(x.get("board")), x.get("goal"))
         elif x.get("type") == "bluetoothSettings":
             trail("Opening Windows' Bluetooth settings")
             if os.name == "nt":
@@ -707,7 +765,7 @@ class Fleet:
     def job(self, x):
         kind, key = x.get("type"), x.get("key")
         self.note = ""
-        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin", "remoteCheck"):
+        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin", "remoteCheck", "readLog"):
             if key not in self.bench.cards:
                 self.note = "That drone has been unplugged."
             elif kind == "check":
@@ -715,6 +773,8 @@ class Fleet:
                 self.bench.inspect(key)
             elif kind == "compare":
                 self.bench.restore(key, x, False)
+            elif kind == "readLog":
+                self.bench.read_log(key, x, self.tend)
             elif x.get("propsOff") is not True:
                 self.note = "Confirm that the props are off first."
             elif kind == "setup":
@@ -772,6 +832,7 @@ class Fleet:
             try:
                 self.range.sample(self.links)
                 self.session.sample(self.links)
+                self.flights.sample([x.view() for x in self.links])
             except OSError as e:
                 print("Can't write the range walk down: %s" % e, flush=True)
 
