@@ -216,16 +216,20 @@ def noise(batches, settings):
         return {"why": "slow", "rate": round(rate)}
     peak = max(range(lo, hi), key=lambda i: strength[i])
     floor = statistics.median(band)
+    aim = settings.get("INS_HNTCH_FREQ") if settings.get("INS_HNTCH_ENABLE") else None
+    near = [strength[i] for i in range(lo, hi) if aim and 0.85 * aim <= i * hz <= 1.15 * aim]
     return {"freq": round(peak * hz), "level": round(math.degrees(strength[peak]), 2), "clear": round(strength[peak] / floor, 1) if floor else None,
             "throttle": round(statistics.median(b["throttle"] for b in used), 3), "batches": len(used), "rate": round(rate),
-            "afterFilter": bool(int(settings.get("INS_LOG_BAT_OPT", 0)) & 2), "notch": settings.get("INS_HNTCH_FREQ") if settings.get("INS_HNTCH_ENABLE") else None}
+            "afterFilter": bool(int(settings.get("INS_LOG_BAT_OPT", 0)) & 2), "notch": aim, "left": round(math.degrees(max(near)), 2) if near else None}
 
 
 def noise_words(v):
     if not v or v.get("why"):
         return "not recorded" if (v or {}).get("why") == "off" else "too short to tell"
+    if v.get("afterFilter") and v.get("left") is not None:
+        return "after the filter: %.1f left at %d Hz" % (v["left"], v["notch"])
     if v.get("afterFilter"):
-        return "after the filter: %.1f at %d Hz" % (v["level"], v["freq"])
+        return "after filtering: %.1f at %d Hz" % (v["level"], v["freq"])
     return "%d Hz, %s (%.1f)" % (v["freq"], "clear" if (v.get("clear") or 0) >= noise_filter.CLEAR else "faint", v["level"])
 
 

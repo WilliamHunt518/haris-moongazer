@@ -19,6 +19,7 @@ import drone_setup as ds
 import fleet
 import mavlink_adapter
 import battery_values
+import quicktune
 import starting_values as sv
 
 HERE = Path(__file__).resolve().parent
@@ -403,6 +404,83 @@ def battery_and_filter(sim):
           and sim.card["stage"] == "right", sim.card)
 
 
+def tune_in_the_air(sim):
+    """Setting up ArduPilot's QuikTune: locked until the logs allow it, the script copied to the drone, the settings on the usual press."""
+    own = lambda: sim.card["own"][quicktune.NAME]
+    pick = lambda name=quicktune.NAME, **more: sim.bench.choose_own(sim.key, dict(sim.pressed(), set=name, **more))
+    sim.bench.inspect(sim.key)
+    found = sim.params()
+    check("tune in the air: locked on a drone whose logs don't show a hover and a Loiter hold", not own()["unlocked"] and len(own()["lines"]) == 2
+          and not any(r["done"] for r in own()["lines"]), own())
+    pick(channel=9, axes=1)
+    check("tune in the air: locked means the settings are refused, not just greyed out", sim.card["stage"] == "problem" and "stays locked" in sim.card["message"], sim.card)
+    sim.bench.inspect(sim.key)
+    sim.bench.tune_script(sim.key, sim.pressed())
+    check("tune in the air: locked means the script isn't copied either", sim.card["stage"] == "problem" and not (sim.dir / "scripts" / quicktune.SCRIPT).exists(), sim.card)
+    book = ds.Book(sim.bench.a.data)
+    book.drones[next(iter(book.drones))]["passed"] = {"hover": "2026-12-23 log 00007", "hold": "2026-12-24 log 00009"}
+    book.save()
+    sim.bench.inspect(sim.key)
+    check("tune in the air: a good hover and a filtered Loiter hold on record open it", own()["unlocked"] and not own()["scriptOn"] and 9 in own()["free"] and 7 not in own()["free"], own())
+    # The script comes from ArduPilot. Where this checkout sits beside one, its copy stands in for the download
+    local = DEFAULTS.parents[3] / "libraries" / "AP_Scripting" / "applets" / quicktune.SCRIPT
+    kept = sim.bench.a.data / "scripts" / ("Copter-%s %s" % (quicktune.version(sim.card["firmware"]), quicktune.SCRIPT))
+    if local.exists():
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_bytes(local.read_bytes())
+    sim.bench.tune_script(sim.key, sim.pressed())
+    sim.back()
+    on_drone = sim.dir / "scripts" / quicktune.SCRIPT
+    check("tune in the air: the script for this firmware is copied to the drone and reads back the same", on_drone.exists() and kept.exists()
+          and on_drone.read_bytes() == kept.read_bytes() and own()["script"]["fingerprint"] == quicktune.fingerprint(kept) and "memory card" in (sim.card.get("done") or ""), sim.card)
+    check("tune in the air: copying the script switches nothing on", sim.params()["SCR_ENABLE"] == found["SCR_ENABLE"] == 0 and not sim.card["changes"])
+    pick(channel=7, axes=1)
+    check("tune in the air: a switch channel that already does something is refused", sim.card["stage"] == "problem" and "already" in sim.card["message"], sim.card)
+    sim.bench.inspect(sim.key)
+    pick(channel=9, axes=1)
+    first = {c["param"]: c["to"] for c in sim.card["changes"]}
+    check("tune in the air: the first press is for scripts and the switch", first == {"SCR_ENABLE": "on (1)", "RC9_OPTION": "starts and saves the tune (300)"}
+          and own()["more"] == 4 and sim.params()["RC9_OPTION"] == 0, (first, own()))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    def started():                          # the script starts a few seconds after the drone
+        end = time.time() + 40
+        while time.time() < end and not sim.card["own"][quicktune.NAME]["scriptOn"]:
+            time.sleep(2)
+            sim.bench.inspect(sim.key)
+    started()
+    second = {c["param"]: c["to"] for c in sim.card["changes"]}
+    check("tune in the air: with the script running, its own settings show and wait for a second press", own()["scriptOn"]
+          and second == {"QUIK_ENABLE": "on (1)", "QUIK_AXES": "roll only (1)"}, (own(), second))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    started()
+    now = sim.params()
+    check("tune in the air: after the second press it is set up, for roll only", now["QUIK_ENABLE"] == 1 and now["QUIK_AXES"] == 1 and now["RC9_OPTION"] == 300
+          and own()["on"] and sim.card["stage"] == "right", sim.card)
+    pick(channel=9, axes=2)
+    check("tune in the air: the next part is one change", [c["to"] for c in sim.card["changes"]] == ["pitch only (2)"], sim.card["changes"])
+    pick(channel=9, axes=1)
+    # After a tune the drone has gains of its own. The page must not offer to undo them
+    pick(sv.NAME, props="5", cells=4, halved=1)
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    sim.set(ATC_RAT_RLL_P=0.11, ATC_RAT_RLL_I=0.11, ATC_RAT_RLL_D=0.004)
+    sim.bench.inspect(sim.key)
+    check("tune in the air: gains that changed on the drone show as not matching the starting values", len(sim.card["changes"]) == 3
+          and not sim.card["own"][sv.NAME]["on"], sim.card["changes"])
+    pick(sv.NAME, keep=True)
+    now = sim.params()
+    check("tune in the air: keeping what the drone has now writes nothing and ends the mismatch", sim.card["stage"] == "right" and not sim.card["changes"]
+          and sim.card["own"][sv.NAME]["on"] and ds.same(now["ATC_RAT_RLL_P"], 0.11) and ds.same(now["ATC_RAT_PIT_P"], 0.0675), sim.card["changes"])
+    pick(on=False)
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("tune in the air: taken off, scripts are off and the switch is free again", now["SCR_ENABLE"] == 0 and now["RC9_OPTION"] == 0
+          and sim.card["stage"] == "right" and ds.same(now["ATC_RAT_RLL_P"], 0.11), {p: now.get(p) for p in ("SCR_ENABLE", "RC9_OPTION", "QUIK_ENABLE")})
+
+
 # A quad in Betaflight's motor order with every motor turning the other way to quad X. Output: [corner, clockwise?]
 REVERSED = {1: ["rear right", False], 2: ["front right", True], 3: ["rear left", True], 4: ["front left", False]}
 # As the real Drone 1 is: a standard quad X in Betaflight's motor order, which its outputs 36/33/34/35 already allow for
@@ -637,7 +715,7 @@ try:
             j.result()
     with ThreadPoolExecutor() as pool:
         for j in [pool.submit(lambda: (own_settings(sims[2]), motors(sims[2]))), pool.submit(remote_right, sims[3]), pool.submit(remote_wrong, sims[0]),
-                  pool.submit(lambda: (starting(sims[1]), battery_and_filter(sims[1])))]:
+                  pool.submit(lambda: (starting(sims[1]), battery_and_filter(sims[1]), tune_in_the_air(sims[1])))]:
             j.result()
     flight_log_fetch(sims[1], sims[2])
 finally:

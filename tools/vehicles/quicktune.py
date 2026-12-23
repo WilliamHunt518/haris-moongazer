@@ -36,10 +36,48 @@ PARAMS = tuple(LABELS)
 MEANS = dict({"SCR_ENABLE": {1: "on"}, "QUIK_ENABLE": {1: "on"}, "QUIK_AXES": AXES,
               "QUIK_OPTIONS": {0: "three positions", 1: "two positions"}}, **{"RC%d_OPTION" % n: {SWITCH: "starts and saves the tune"} for n in CHANNELS})
 
-# Seconds in the air that one part of the tune took in the simulator with the script's usual pace (a gain doubles every 10 s),
-# with a margin. A real drone can differ either way: the page says so. Used only to say what fits on one battery.
-TAKES = {1: 45, 2: 45, 4: 50}
+# Seconds one part took in the simulator with the script's usual pace (a gain doubles every 10 s), from two tunes: one starting
+# at ArduCopter's usual gains (roll and pitch about 5 s each, yaw 51 s) and one starting at a quarter of them (roll 93 s, pitch
+# 41 s). A real drone can differ either way. Used only to say what fits on one battery.
+QUICKEST = {1: 40, 2: 40, 4: 50}
+SLOWEST = {1: 95, 2: 95, 4: 55}
 BEFORE_AND_AFTER = 20       # seconds to take off, settle in Loiter, and land with something in hand
+AGAIN = 15                  # seconds a later flight spends finding again the gain that the flight before had finished
+LEAST = 30                  # with less room than this in Loiter, a flight gets nothing finished
+
+
+def batteries(seconds, takes):
+    """How many batteries one part needs if it takes this long and a battery gives this many seconds in the air. A part that
+    doesn't finish is carried on in the next flight, which first finds the finished gain again."""
+    room = seconds - BEFORE_AND_AFTER
+    return 1 if takes <= room else 1 + -(-(takes - room) // (room - AGAIN))
+
+
+def plan(seconds):
+    """How the tune fits on a battery that gives this many seconds in the air: (what to choose for each flight in turn, fewest
+    batteries, most batteries), or None if not even a part of a part fits."""
+    if seconds - BEFORE_AND_AFTER < LEAST:
+        return None
+    if seconds - BEFORE_AND_AFTER >= sum(SLOWEST.values()):
+        return [7], 1, 1
+    return [1, 2, 4], sum(batteries(seconds, QUICKEST[a]) for a in (1, 2, 4)), sum(batteries(seconds, SLOWEST[a]) for a in (1, 2, 4))
+
+
+def plan_words(seconds):
+    fit = plan(seconds)
+    if not fit:
+        return ("With about %d seconds in the air there is too little time in Loiter for the tune to get anything finished: it needs at "
+                "least %d seconds besides take-off and landing. What fits instead: a bigger battery for the tuning flights, or going on "
+                "by hand, which means changing the gains under \"Starting values for tuning\" and reading the log after each flight."
+                % (seconds, LEAST))
+    parts, fewest, most = fit
+    if parts == [7]:
+        return "With about %d seconds in the air, the whole tune should fit on one battery: choose roll, pitch and yaw." % seconds
+    return ("With about %d seconds in the air, it won't fit on one battery. Do one part a flight: roll, then pitch, then yaw. Expect %s "
+            "batteries in all, because one part can outlast a battery. When the battery says land, put the switch high first: that "
+            "saves what is finished, and the next flight with the same part carries on from there. Move on to the next part only when "
+            "the remote or the log shows the part done."
+            % (seconds, "about %d" % fewest if fewest == most else "between %d and %d" % (fewest, most)))
 
 
 def unlocked(known):
@@ -60,6 +98,14 @@ def choice(x, known=None):
     return {"channel": channel, "axes": axes, "positions": positions}
 
 
+def refuse(c, params):
+    """Why this choice can't be used on this drone, or None."""
+    now = params.get("RC%d_OPTION" % c["channel"])
+    if now not in (0, SWITCH):
+        return "Channel %d already does something on this drone (option %d). Choose a switch that does nothing else." % (c["channel"], now)
+    return None
+
+
 def values(c, params):
     two = c["positions"] == 2
     return {"SCR_ENABLE": 1.0, "RC%d_OPTION" % c["channel"]: float(SWITCH), "QUIK_ENABLE": 1.0, "QUIK_AXES": float(c["axes"]),
@@ -68,31 +114,6 @@ def values(c, params):
 
 def says(c):
     return "%s, on the %d-position switch of channel %d" % (AXES[c["axes"]].capitalize(), c["positions"], c["channel"])
-
-
-def plan(seconds):
-    """How the tune fits on a battery that gives this many seconds in the air: a list of flights, each a set of axes, or [] if
-    not even one part fits."""
-    room = seconds - BEFORE_AND_AFTER
-    if room >= sum(TAKES.values()):
-        return [7]
-    if room >= TAKES[1] + TAKES[2]:
-        return [3, 4]
-    return [1, 2, 4] if room >= max(TAKES.values()) else []
-
-
-def plan_words(seconds):
-    flights = plan(seconds)
-    if not flights:
-        return ("With about %d seconds in the air, not even one part of the tune fits on a battery (the longest needs about %d seconds "
-                "plus take-off and landing). Halving the gains by hand under \"Starting values for tuning\" and reading the log after each "
-                "flight does the same job more slowly. A bigger battery, even only for tuning, is the other way."
-                % (seconds, max(TAKES.values())))
-    if flights == [7]:
-        return "With about %d seconds in the air, the whole tune should fit on one battery: choose roll, pitch and yaw." % seconds
-    return ("With about %d seconds in the air, split it over %d batteries: %s. On each, switch high to save before you land, then come "
-            "back here and choose the next part. A part that didn't finish is not lost: saving keeps what was done, and the next flight "
-            "carries on." % (seconds, len(flights), ", then ".join(AXES[a] for a in flights)))
 
 
 def version(firmware):

@@ -39,6 +39,7 @@ import range_walk
 import remote_check
 import noise_filter
 import own_sets
+import quicktune
 import starting_values as sv
 import test_flight
 
@@ -411,7 +412,37 @@ class Bench:
         ok, why = noise_filter.usable(noise)
         out[noise_filter.NAME].update(measured=noise if ok else None, why=why,
                                       would=noise_filter.says(noise_filter.choice({}, known)) if ok else None)
+        open_, lines = quicktune.unlocked(known)
+        out[quicktune.NAME].update(unlocked=open_, lines=[{"what": w, "done": d} for w, d in lines], scriptOn="QUIK_ENABLE" in params,
+                                   scripts=params.get("SCR_ENABLE") == 1, script=known.get("quikScript"),
+                                   axes=[{"id": i, "name": n} for i, n in quicktune.AXES.items()], channels=list(quicktune.CHANNELS),
+                                   free=[n for n in quicktune.CHANNELS if params.get("RC%d_OPTION" % n) == 0],
+                                   plans=[{"seconds": n, "says": quicktune.plan_words(n)} for n in (60, 70, 90, 120, 180, 300)])
         return out
+
+    def tune_script(self, key, x):
+        """Fetches ArduPilot's tuning script for this drone's firmware and puts it on the drone's memory card, then restarts the
+        drone so that it loads. The script does nothing until its own switch setting is written, which is a separate press."""
+        def work(board, book, params):
+            known = book.drones.get(board.id)
+            if not known or board.id != x.get("board"):
+                raise ds.Problem("This isn't the drone you were looking at, or it hasn't been set up yet. Check it again.")
+            if not quicktune.unlocked(known)[0]:
+                raise ds.Problem(quicktune.ASK)
+            try:
+                path = quicktune.fetch(Path(self.a.data) / "scripts", board.firmware)
+                trail("Tuning script for %s: %s, fingerprint %s" % (board.firmware, path.name, quicktune.fingerprint(path)))
+                self.card(key, stage="busy", name=known["name"], number=known["number"], message="Copying the tuning script to the drone's memory card and reading it back...")
+                where = quicktune.put(board, path)
+            except (ValueError, OSError) as e:
+                raise ds.Problem("The tuning script isn't on the drone: %s" % e)
+            trail("The script is on the drone at %s and reads back the same" % where)
+            known["quikScript"] = {"file": path.name, "fingerprint": quicktune.fingerprint(path), "where": where, "when": time.strftime("%Y-%m-%d %H:%M")}
+            book.save()
+            self.show(key, board, book, params, replug=params.get("SCR_ENABLE") == 1,
+                      done="The tuning script is on the drone's memory card (%s). It does nothing until its settings below are written." % where)
+        self.cards[key].pop("done", None)
+        self.on_board(key, work, "Fetching ArduPilot's tuning script for this firmware...")
 
     @staticmethod
     def own_seen(known, params):
@@ -470,6 +501,8 @@ class Bench:
             c = m.choice(x, known)
             if not c:
                 raise ds.Problem(m.ASK)
+            if getattr(m, "refuse", None) and m.refuse(c, params):
+                raise ds.Problem(m.refuse(c, params))
             everything = m.values(c, params)
             values = {p: v for p, v in everything.items() if p in params}
             source = (known.get(m.KEY) or {}).get("beforeFrom") if m.NAME in undo else None
@@ -532,7 +565,18 @@ class Bench:
                     break
             else:
                 return self.show(key, board, book, params, trouble="None of the drone's last %d logs has a flight in it." % min(4, len(logs)))
+            aimed, heard = known.get(noise_filter.KEY) or {}, found.get("noise") or {}
+            if heard.get("left") is not None and aimed.get("level") and aimed.get("freq") == heard.get("notch"):
+                found["remarks"] = found["remarks"] + ["The noise filter took the motor noise at %d Hz from %.1f down to %.1f."
+                                                       % (aimed["freq"], aimed["level"], heard["left"])]
             known["log"] = found
+            # What unlocks the tune in the air: a good hover, and a steady Loiter hold flown with the noise filter on
+            passed = dict(known.get("passed") or {})
+            if found.get("hovers"):
+                passed["hover"] = name
+            if found.get("holds") and found.get("filtered"):
+                passed["hold"] = name
+            known["passed"] = passed
             book.save()
             self.show(key, board, book, params, done="The flight log (number %d) is read and measured: see \"After a flight\" below." % number)
         self.cards[key].pop("done", None)
@@ -876,7 +920,7 @@ class Fleet:
     def job(self, x):
         kind, key = x.get("type"), x.get("key")
         self.note = ""
-        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin", "remoteCheck", "readLog", "own"):
+        if kind in ("check", "setup", "compare", "restore", "calibrate", "motorSpin", "remoteCheck", "readLog", "own", "tuneScript"):
             if key not in self.bench.cards:
                 self.note = "That drone has been unplugged."
             elif kind == "check":
@@ -888,6 +932,8 @@ class Fleet:
                 self.bench.read_log(key, x, self.tend)
             elif kind == "own":
                 self.bench.choose_own(key, x)
+            elif kind == "tuneScript":
+                self.bench.tune_script(key, x)
             elif x.get("propsOff") is not True:
                 self.note = "Confirm that the props are off first."
             elif kind == "setup":
