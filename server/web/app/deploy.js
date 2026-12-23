@@ -79,8 +79,9 @@
         var rows = ((mission && mission.drones) || []).map(function (d) {
             var v = real[d.id];
             var state = d.simulated ? (d.message ? "holding: its way is blocked" : d.working ? "on a task" : "waiting")
-                : !v ? "" : v.link === "lost" ? "link lost" : v.control === "haris" ? "HARIS flying" : "you are flying";
-            return {simulated: d.simulated, name: v && v.name && v.name !== d.id ? v.name + " (" + d.id + ")" : d.id, state: state, altitude: d.altitude, flies: mission.limits && mission.limits.layerSpacing ? d.flyingHeight : null, lost: (!!v && v.link === "lost") || !!d.message, why: d.message || null};
+                : !v ? "" : v.link === "lost" ? "link lost" : v.battery && v.battery.low ? "its own landing" : v.control === "haris" ? "HARIS flying" : "you are flying";
+            return {simulated: d.simulated, name: v && v.name && v.name !== d.id ? v.name + " (" + d.id + ")" : d.id, state: state, altitude: d.altitude, pack: v && v.battery && v.battery.low ? "low battery, HARIS has let go" : v && v.battery && v.battery.soon ? "battery nearly at its landing charge" : v && v.battery && v.battery.left != null ? "about " + v.battery.left + " s left" : null,
+                flies: mission.limits && mission.limits.layerSpacing ? d.flyingHeight : null, lost: (!!v && v.link === "lost") || !!d.message || !!(v && v.battery && (v.battery.low || v.battery.soon || v.battery.fits === false)), why: d.message || null};
         });
         var key = JSON.stringify([rows, !!(mission && mission.hub), !!(mission && mission.active)]);
         if (key === drawn) return;
@@ -88,7 +89,7 @@
         $("dp-drones").replaceChildren.apply($("dp-drones"), rows.length ? rows.map(function (r) {
             return el("span", {class: "dp-drone" + (r.lost ? " lost" : ""), title: r.why},
                 el("span", {class: r.simulated ? "dp-sim" : "dp-real"}, r.simulated ? "SIMULATED" : "REAL"),
-                r.name + (r.state ? " · " + r.state : "") + " · " + Math.round(r.altitude) + " m" + (r.flies != null ? " (flies at " + r.flies + " m)" : ""));
+                r.name + (r.state ? " · " + r.state : "") + " · " + Math.round(r.altitude) + " m" + (r.flies != null ? " (flies at " + r.flies + " m)" : "") + (r.pack ? " · " + r.pack : ""));
         }) : [el("span", {class: "dp-none"}, mission && mission.active ? "None yet. Drones can join once the fence is set." : "No mission yet.")]);
         // like a real drone, a simulated one joins only once the fence is in force
         $("dp-add").hidden = !(mission && mission.hub && mission.limits);

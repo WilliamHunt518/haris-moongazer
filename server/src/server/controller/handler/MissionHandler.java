@@ -23,6 +23,8 @@ import java.util.Map;
  *       suggested no-fly areas; nothing is put in force</li>
  *   <li>{@code POST /mission/mapped} JSON {centre, reach}: what OpenStreetMap has mapped there, asked by this server</li>
  *   <li>{@code POST /mission/simulated} add a simulated drone beside the hub, once the fence is in force</li>
+ *   <li>{@code POST /mission/pack} JSON {name, flightSeconds, landsAt, newPack}: how long that drone flies on a full
+ *       pack and the charge (percent) at which it lands itself; newPack says a fresh one has been fitted</li>
  *   <li>{@code POST /mission/restore} load the mission last saved on this computer</li>
  * </ul>
  * These set where real drones may fly, so they answer only to this computer and only to our own page (as /fleet does):
@@ -65,6 +67,7 @@ public class MissionHandler extends RestHandler {
                 case "/start" -> mission().start();
                 case "/hub" -> mission().setHub(m);
                 case "/limits" -> mission().setLimits(m);
+                case "/pack" -> mission().setPack(m);
                 case "/simulated" -> {
                     FleetHandler.sendJson(resp, 200, Map.of("ok", true, "id", mission().addSimulated()));
                     return;

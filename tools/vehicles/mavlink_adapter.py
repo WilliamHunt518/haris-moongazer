@@ -190,6 +190,14 @@ class Drone:
         # mode. A drone found already in that mode, when this program starts or after a long silence, is not HARIS's
         # to fly: the pilot switches out and hands it over again.
         self.taken = False
+        # The drone has announced a low or critical battery. That stands, through landings and re-arming, until the
+        # drone has been switched off and on (as it is when a pack is changed) and no longer reports the same charge.
+        # ArduPilot counts the charge used from zero after every start, so it cannot tell a fresh pack from the old one
+        # put back; its own voltage check before arming is what catches that.
+        self.low_battery = False
+        self.low_charge = None              # the charge it reported then, if it reports one
+        self.maybe_fresh = False            # it has been off since: the next charge reading decides
+        self.boot_ms = None                 # the drone's own clock, which starts again when it is switched on
         self.handovers = 0                  # how often that has happened; HARIS is told, in case one falls between reports
         self.on_mode = lambda old, new: None
         # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
@@ -211,7 +219,7 @@ class Drone:
 
     @property
     def haris_control(self):
-        return (not self.watch and self.ap is not None and self.mode == self.ap.haris and self.taken and self.airborne
+        return (not self.watch and self.ap is not None and self.mode == self.ap.haris and self.taken and not self.low_battery and self.airborne
                 and self.fresh() and self.fresh("HEARTBEAT", 5))
 
     def mode_name(self):
@@ -246,7 +254,14 @@ class Drone:
             return
         now = time.time()
         self.count(x.get_seq(), now)
+        boot = getattr(x, "time_boot_ms", None)
+        if boot is not None:
+            if self.low_battery and self.boot_ms is not None and boot + 2000 < self.boot_ms:
+                self.maybe_fresh, self.battery = True, None         # its clock started again: it has been off and on
+            self.boot_ms = boot
         if t == "HEARTBEAT":
+            if self.low_battery and not self.armed and now - self.seen.get(t, now) > 8:
+                self.maybe_fresh, self.battery = True, None
             self.seen[t] = now
             armed = bool(x.base_mode & M.MAV_MODE_FLAG_SAFETY_ARMED)
             if armed != self.armed:
@@ -278,6 +293,13 @@ class Drone:
             self.tilts.append((now, math.degrees(x.roll), math.degrees(x.pitch)))
         elif t == "SYS_STATUS":
             self.battery = x.battery_remaining / 100.0 if x.battery_remaining >= 0 else None
+            if self.maybe_fresh:
+                self.maybe_fresh = False
+                if self.battery is None or self.low_charge is None or self.battery > self.low_charge + 0.05:
+                    self.low_battery = False
+                    self.log("switched off and on since the battery failsafe%s: taken as a fresh pack" % ("" if self.battery is None else ", now %d%%" % round(self.battery * 100)))
+                else:
+                    self.log("switched off and on, but the charge is still %d%%: the battery failsafe stands" % round(self.battery * 100))
         elif t == "GPS_RAW_INT":
             self.fix, self.sats, self.hdop = x.fix_type, x.satellites_visible, x.eph / 100.0 if x.eph != 65535 else 99.0
         elif t in ("EKF_STATUS_REPORT", "ESTIMATOR_STATUS"):     # ArduPilot, PX4: the same flag bits
@@ -291,6 +313,15 @@ class Drone:
         elif t == "STATUSTEXT":
             self.last_text = x.text
             self.log("drone says:", x.text)
+            # ArduPilot: "Battery 1 is low 10.4V used 650 mAh", then it carries out BATT_FS_LOW_ACT. PX4: "Low battery
+            # level! ...", "Critical battery level! ...". From then on the drone is looking after itself.
+            said = x.text.lower()
+            if self.armed and "battery" in said and any(w in said for w in (" is low", " is critical", "low battery", "critical battery", "battery failsafe")):
+                if not self.low_battery:
+                    self.log("LOW BATTERY: the drone is acting by itself; HARIS lets go of it until a fresh pack is fitted")
+                    self.low_charge = self.battery
+                self.low_battery, self.maybe_fresh = True, False
+                self.legs, self.vel = [], None
             if x.text.lower().startswith("prearm:"):
                 self.prearm[x.text.split(":", 1)[1].strip()] = now
 
@@ -507,6 +538,7 @@ class Drone:
         good_ekf = self.ekf is not None and self.ekf & M.EKF_POS_HORIZ_ABS and not self.ekf & M.EKF_CONST_POS_MODE
         for bad, why in ((self.watch, "this is --watch"), (self.calibrate, "calibrate its %s first" % " and ".join(self.calibrate)),
                          (self.open, "not ready to fly (%s): plug it in and open the Drones page" % "; ".join(self.open).lower()), (not self.fresh(), "no recent position from the drone"),
+                         (self.low_battery, "its battery failsafe has gone off: land, fit a fresh pack and switch the drone on again"),
                          (not self.armed, "not armed: the pilot arms and takes off"),
                          (not self.airborne, "not in the air: the pilot takes off first (at least %g m)" % AIRBORNE),
                          (self.fix < 3 or self.sats < 8 or self.hdop > 1.5,
@@ -785,12 +817,17 @@ class Adapter:
                      "control": "haris" if d.haris_control or (returning and d.armed) else "pilot",
                      "flightState": "landed" if not d.armed else "returning" if d.mode == d.ap.rtl else "flying" if d.airborne else "on the ground",
                      "handovers": d.handovers,
-                     "message": self.message or ("HARIS is flying" if d.haris_control else
+                     "message": self.message or (("Low battery: the drone is landing by itself, or land it now. HARIS will not fly it on this pack" if d.airborne else "Low battery: fit a fresh pack before the next flight") if d.low_battery else
+                                                 "HARIS is flying" if d.haris_control else
                                                  "Came back in %s: switch out of it, then hand over again" % d.mode_name()
                                                  if d.mode == d.ap.haris and not d.taken and d.airborne else
                                                  "Pilot is flying (%s)" % d.mode_name())}
             if d.board:
                 state["board"] = d.board
+            if d.low_battery:
+                state["lowBattery"] = True
+                if d.airborne:
+                    state["flightState"] = "landing"
             if d.heading is not None:
                 state["heading"] = d.heading
             if d.battery is not None:

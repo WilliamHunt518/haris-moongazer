@@ -98,6 +98,7 @@ class FakeDrone:
         self.alt = 0.0
         self.heading = 0.0
         self.battery = 1.0
+        self.low = False                    # it has started its own low-battery landing
         self.flight = "landed"
         self.control = "haris"
         self.cmd = None            # command being run
@@ -139,6 +140,8 @@ class FakeDrone:
         body = {"position": {"lat": self.pos[0], "lng": self.pos[1], "alt": round(self.alt, 1)},
                 "heading": round(self.heading, 1), "battery": round(self.battery, 3),
                 "control": self.control, "flightState": self.flight}
+        if self.low:
+            body["lowBattery"] = True
         if self.cmd_status:
             body["command"] = {"id": self.cmd_status[0], "status": self.cmd_status[1], "reason": self.cmd_status[2]}
         if self.message:
@@ -188,12 +191,12 @@ class FakeDrone:
         el = now - self.t0
         a = self.a
         # the pilot takes off (HARIS never does)
-        if self.flight == "landed" and el > 2 and not (self.cmd and self.cmd.get("type") == "rth"):
+        if self.flight == "landed" and el > 2 and not self.low and not (self.cmd and self.cmd.get("type") == "rth"):
             self.flight = "flying"
             self.log("pilot took off")
         # the pilot takes over for a while
         pilot = a.pilot_at is not None and a.pilot_at <= el < a.pilot_at + a.pilot_for
-        new_control = "pilot" if pilot else "haris"
+        new_control = "pilot" if pilot or self.low else "haris"
         if new_control != self.control:
             self.control = new_control
             self.log("control:", new_control)
@@ -228,7 +231,12 @@ class FakeDrone:
                             self.flight = "landing"
                         self.cmd_status = (self.cmd["id"], "done", "")
                         self.log("command", self.cmd["id"], "done")
-            self.battery = max(0.0, self.battery - dt / 1500)
+            # --pack-seconds: a full pack lasts that long in the air before the drone lands itself at --lands-at
+            self.battery = max(0.0, self.battery - (dt * (1 - a.lands_at) / a.pack_seconds if a.pack_seconds else dt / 1500))
+            if a.pack_seconds and self.battery <= a.lands_at and not self.low:
+                self.low, self.flight, self.waypoints, self.vel = True, "landing", [], None
+                self.message = "Low battery: the drone is landing by itself"
+                self.log("low battery: landing by itself")
             if self.flight == "landing":
                 self.target_alt = None
         elif self.flight == "landing":
@@ -320,6 +328,8 @@ def main():
     ap.add_argument("--drop-link-at", type=float, help="seconds after start when the radio goes quiet")
     ap.add_argument("--drop-link-for", type=float, default=20)
     ap.add_argument("--duration", type=float, help="leave after this many seconds")
+    ap.add_argument("--pack-seconds", type=float, help="seconds in the air on a full pack before it lands itself")
+    ap.add_argument("--lands-at", type=float, default=0.35, help="--pack-seconds: the charge (0 to 1) at which it lands itself")
     a = ap.parse_args()
     a.server = a.server.rstrip("/")
     start = (a.lat, a.lng) if a.lat is not None and a.lng is not None else start_position(a.server)

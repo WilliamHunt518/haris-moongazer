@@ -414,7 +414,7 @@
                 el("div", {id: "fm-fence-tools"}),
                 el("div", {id: "fm-areas"}),
                 el("div", {id: "fm-fence-go"})),
-            el("details", {id: "fm-drones", class: "fm-card", open: true}, el("summary", {}, "3. Drones"), el("div", {id: "fm-drones-body"})),
+            el("details", {id: "fm-drones", class: "fm-card", open: true}, el("summary", {}, "3. Drones"), el("div", {id: "fm-drones-body"}), el("div", {id: "fm-packs"})),
             el("div", {id: "fm-foot", class: "fm-foot"}));
         var control = $("control"), brand = control.querySelector(".mg-panel-brand");
         if (brand) brand.after(panel); else control.prepend(panel);
@@ -470,7 +470,7 @@
         var mine = up.filter(function (v) { return v.control !== "haris"; });
         var ready = mine.filter(function (v) { var k = linkFor(v); return k && !k.notReady; });
         var out = [];
-        if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below.", "Or fly on by remote: nothing moves until you hand over."));
+        if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below.", "Leave the throttle stick in the middle from now on: with it down, the drone drops when you take it back. Or fly on by remote: nothing moves until you hand over."));
         else if (!count("allocation") && !count("tempAllocation") && up.length > mine.length)
             out.push(turn(true, (editing ? "" : "Press Task Edit, then ") + "Press Run Auto Allocation to share out the tasks.".replace(/^Press/, editing ? "Press" : "press")));
         else if (!count("allocation") && count("tempAllocation")) out.push(turn(true, "Check the lines on the map, then press Confirm Allocation."));
@@ -479,7 +479,7 @@
             out.push(turn(true, k ? "Get " + mine[0].name + " ready to hand over: " + k.notReady + "." : "Switch " + mine[0].name + " to HARIS control on its own remote or app."));
         }
         var flown = up.length - mine.length;
-        if (flown) out.push(turn(false, "HARIS is flying " + flown + " drone" + (flown > 1 ? "s" : "") + ".", "Keep the remote in your hand. Moving its mode switch takes the drone back at once."));
+        if (flown) out.push(turn(false, "HARIS is flying " + flown + " drone" + (flown > 1 ? "s" : "") + ".", "Keep the remote in your hand and the throttle stick in the middle. To take a drone back, move its mode switch to the middle, hold it for a beat, then move it back."));
         return out;
     }
 
@@ -593,12 +593,58 @@
         ["fm-radius", "fm-top", "fm-cruise", "fm-spacing", "fm-speed"].forEach(function (id) { $(id).disabled = locked || !has; });
     }
 
+    // The pack, in plain words: {text, bad}. b is the vehicle's "battery" from GET /vehicles.
+    function packWords(b, name) {
+        if (!b) return null;
+        var charge = b.charge != null ? Math.round(b.charge * 100) + "% charge" : null;
+        if (b.low) return {text: "Low battery: " + name + " has started its own landing, or needs landing now. HARIS has let go of it and freed its tasks, and will not take it again until a fresh pack is fitted.", bad: true};
+        if (b.soon) return {text: "Bring " + name + " back now: " + (charge ? charge + ", and it lands itself at " + b.soonAt + "%" : "about " + b.left + " s of flying left")
+            + (charge && b.left != null ? " (about " + b.left + " s of flying left)" : "") + ". Take over with the mode switch and land.", bad: true};
+        if (b.left == null) return {text: (charge ? charge + ". " : "") + "Say below how long it flies on a pack, and HARIS will check each task against it.", bad: false};
+        var left = "about " + b.left + " s of flying left" + (charge ? " (" + charge + ")" : "");
+        if (b.note) return {text: b.note + ". " + left.charAt(0).toUpperCase() + left.slice(1) + ".", bad: true};
+        if (b.needs == null) return {text: left.charAt(0).toUpperCase() + left.slice(1) + ".", bad: b.left <= 0};
+        if (b.fits) return {text: b.task + " needs about " + b.needs + " s there and back; " + left + ".", bad: false};
+        return {text: b.task + " needs about " + b.needs + " s there and back, and " + name + " has " + left
+            + ". It won't fit: choose a nearer task or fit a fresh pack. HARIS will not send it.", bad: true};
+    }
+
+    function setPack(name, body, button) {
+        button.disabled = true;
+        post("mission/pack", Object.assign({name: name}, body)).then(function () { say(null); return refresh(); })
+            .catch(function (e) { say(e.message); }).then(function () { button.disabled = false; });
+    }
+
+    // Each drone's pack figures. Drawn apart from the live rows, so that typing isn't interrupted by a fresh reading.
+    function packParts() {
+        var packs = vehicles.map(function (v) {
+            var b = v.battery || {};
+            return {name: v.name, seconds: b.flightSeconds || null, landsAt: b.landsAt != null ? Math.round(b.landsAt * 100) : 35, air: inAir(v)};
+        });
+        redraw("fm-packs", [packs], function () {
+            if (!packs.length) return [];
+            return el("details", {class: "fm-packs", open: packs.some(function (k) { return !k.seconds; })}, el("summary", {}, "Battery packs"),
+                packs.map(function (k, i) {
+                    var a = "fm-pack-s-" + i, c = "fm-pack-l-" + i;
+                    return el("div", {class: "fm-pack"}, el("b", {}, k.name),
+                        el("label", {}, "flies for ", el("input", {id: a, type: "number", min: 20, max: 3600, step: 5, value: k.seconds, placeholder: "?", "aria-label": k.name + ": seconds of flying on a full pack"}), " s on a full pack,"),
+                        el("label", {}, "lands itself at ", el("input", {id: c, type: "number", min: 0, max: 80, step: 5, value: k.landsAt, "aria-label": k.name + ": the charge at which it lands itself, percent"}), " %"),
+                        el("div", {class: "fm-buttons"},
+                            el("button", {type: "button", onclick: function () {
+                                setPack(k.name, {flightSeconds: Number($(a).value) || 0, landsAt: Number($(c).value)}, this);
+                            }}, "Save"),
+                            el("button", {type: "button", disabled: k.air, onclick: function () { setPack(k.name, {newPack: true}, this); }}, "Fresh pack fitted")));
+                }),
+                el("p", {class: "fm-small"}, "The flight time is yours to judge, from a hover or a past flight: HARIS only counts down from it. Time is counted from take-off, and from the charge the drone reports if it reports one. Estimates add a quarter. Press Fresh pack fitted after changing a pack."));
+        });
+    }
+
     function droneParts() {
         var rows = vehicles.map(function (v) {
             var k = linkFor(v);
             return {id: v.id, name: v.name, link: v.link, control: v.control, air: inAir(v), state: v.flightState, notReady: k ? k.notReady || null : undefined,
                 address: k && k.address, board: k && k.board, message: v.message || null, again: !!v.needsHandover,
-                waiting: waitingFor(v),
+                waiting: waitingFor(v), pack: packWords(v.battery, v.name), low: !!(v.battery && v.battery.low), soon: !!(v.battery && v.battery.soon),
                 height: mission.limits && mission.limits.layerSpacing && v.flyingHeight != null ? v.flyingHeight : null};
         });
         var others = links.filter(function (k) { return !k.id; }).map(function (k) {
@@ -608,7 +654,7 @@
         redraw("fm-drones-body", [rows, others, helper, !!mission.limits], function () {
             var out = [];
             rows.forEach(function (r) {
-                var state = r.link === "lost" ? ["Link lost", "bad"] : r.again ? ["It came back: hand over again", "warn"]
+                var state = r.link === "lost" ? ["Link lost", "bad"] : r.low ? [r.air ? "Low battery: HARIS has let go" : "Low battery: fit a fresh pack", "bad"] : r.soon ? ["Battery nearly at its landing charge", "bad"] : r.again ? ["It came back: hand over again", "warn"]
                     : r.waiting ? ["Waiting for the hand-over", "warn"] : r.control === "haris" ? ["HARIS is flying it", "ok"] : r.air ? ["You are flying it", "warn"] : ["On the ground", ""];
                 out.push(el("div", {class: "fm-drone"},
                     el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill " + state[1]}, state[0]),
@@ -619,8 +665,9 @@
                             ? el("button", {type: "button", onclick: function () { handOver(r, "hold", this); }}, "Hold still")
                             : el("button", {type: "button", class: "main", disabled: !!r.notReady, onclick: function () { handOver(r, "handover", this); }}, "Hand over to HARIS")) : null,
                     r.address && r.notReady && r.control !== "haris" ? el("p", {class: "fm-small"}, "Can't hand over yet: " + r.notReady) : null,
-                    r.message ? el("p", {class: "fm-small"}, r.message) : null,
-                    r.address === undefined && r.control !== "haris" ? el("p", {class: "fm-small"}, "Hand this one over on its own remote or app.") : null));
+                    r.pack ? el("p", {class: "fm-small" + (r.pack.bad ? " fm-bad" : "")}, r.pack.text) : null,
+                    r.message && !r.low ? el("p", {class: "fm-small"}, r.message) : null,
+                    r.address === undefined && r.control !== "haris" && !r.low ? el("p", {class: "fm-small"}, "Hand this one over on its own remote or app.") : null));
             });
             others.forEach(function (o) {
                 var why = !o.running ? "the radio link can't be opened"
@@ -656,6 +703,7 @@
         whereButtons();
         fenceParts();
         droneParts();
+        packParts();
         colour();
     }
 

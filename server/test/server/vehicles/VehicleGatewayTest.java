@@ -126,4 +126,106 @@ class VehicleGatewayTest {
         assertEquals(List.of(8.0), ((List<?>) ((Map<?, ?>) answer.get("command")).get("waypoints")).stream()
                 .map(w -> ((Map<?, ?>) w).get("alt")).toList());
     }
+
+    private static Map<String, Object> flying(String control, double battery, double lat) {
+        Map<String, Object> m = report("Drone 1", "36002900", control, 1);
+        m.put("position", Map.of("lat", lat, "lng", -1.4080, "alt", 8.0));
+        m.put("battery", battery);
+        return m;
+    }
+
+    @Test
+    void aTaskThatThePackCannotFinishIsNotSentAndIsFreed(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        FieldMission mission = sim.getFieldMission();
+        assertEquals(400, assertThrows(VehicleGateway.Refused.class,
+                () -> mission.setPack(Map.of("name", "Drone 1", "flightSeconds", 5))).status);
+        mission.setPack(Map.of("name", "Drone 1", "flightSeconds", 70, "landsAt", 35));
+        Map<String, Object> r = g.register(flying("haris", 1.0, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        Map<?, ?> b = (Map<?, ?>) listed(g, id).get("battery");
+        assertEquals(70.0, b.get("left"));
+        assertNull(b.get("needs"));
+
+        // 44 m out and 44 m back at 2 m/s, plus the descent, plus a quarter: about 65 s. It fits a full pack...
+        sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.9298, -1.4080);
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        b = (Map<?, ?>) listed(g, id).get("battery");
+        assertEquals(true, b.get("fits"));
+        assertTrue((Double) b.get("needs") > 55 && (Double) b.get("needs") < 75, String.valueOf(b.get("needs")));
+
+        // ...but not one that reports 60 percent: (0.60 - 0.35) / 0.65 of 70 s is 27 s
+        Map<String, Object> answer = g.telemetry(id, token, flying("haris", 0.60, 50.9294));
+        assertEquals("hold", ((Map<?, ?>) answer.get("command")).get("type"));
+        assertNull(sim.getState().getAgent(id).getTask());               // freed for another drone
+        b = (Map<?, ?>) listed(g, id).get("battery");
+        assertEquals(27.0, b.get("left"));
+        assertTrue(String.valueOf(b.get("note")).contains("was not sent"));
+
+        // a fresh pack, said by the person: the same task now goes
+        g.telemetry(id, token, flying("pilot", 0.60, 50.9294)).size();
+        Map<String, Object> landed = flying("pilot", 0.60, 50.9294);
+        landed.put("flightState", "landed");
+        g.telemetry(id, token, landed);
+        mission.setPack(Map.of("name", "Drone 1", "newPack", true));
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        answer = g.telemetry(id, token, flying("haris", 1.0, 50.9294));
+        g.allocateForLateHandover();
+        answer = g.telemetry(id, token, flying("haris", 1.0, 50.9294));
+        assertEquals("mission", ((Map<?, ?>) answer.get("command")).get("type"));
+    }
+
+    @Test
+    void aDroneLandingOnLowBatteryIsLeftAloneAndItsTaskFreed(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(flying("haris", 0.9, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.9296, -1.4080);
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        assertEquals("mission", ((Map<?, ?>) g.telemetry(id, token, flying("haris", 0.9, 50.9294)).get("command")).get("type"));
+
+        Map<String, Object> low = flying("pilot", 0.36, 50.9295);
+        low.put("lowBattery", true);
+        low.put("flightState", "landing");
+        assertNull(g.telemetry(id, token, low).get("command"));          // nothing is sent
+        assertEquals(true, ((Map<?, ?>) listed(g, id).get("battery")).get("low"));
+        assertNull(sim.getState().getAgent(id).getTask());
+        // the allocator passes it over, even if a report claimed HARIS had it
+        low.put("control", "haris");
+        g.telemetry(id, token, low);
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        assertNull(sim.getState().getAgent(id).getTask());
+        assertNull(g.telemetry(id, token, low).get("command"));
+        // landed and re-armed on the same pack: still left alone, until a fresh pack is reported
+        Map<String, Object> again = flying("haris", 0.3, 50.9295);
+        assertNull(g.telemetry(id, token, again).get("command"));
+        assertEquals(true, ((Map<?, ?>) listed(g, id).get("battery")).get("low"));
+        // on the ground, switched off and on: the adapter stops reporting it and HARIS takes the drone again
+        Map<String, Object> ground = flying("pilot", 0.3, 50.9295);
+        ground.put("flightState", "landed");
+        ground.put("lowBattery", true);
+        g.telemetry(id, token, ground);
+        ground.remove("lowBattery");
+        g.telemetry(id, token, ground);
+        assertEquals(false, ((Map<?, ?>) listed(g, id).get("battery")).get("low"));
+    }
+
+    @Test
+    void aWarningComesBeforeTheLandingCharge(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(flying("pilot", 0.6, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        assertEquals(false, ((Map<?, ?>) listed(g, id).get("battery")).get("soon"));
+        g.telemetry(id, token, flying("pilot", 0.44, 50.9294));
+        Map<?, ?> b = (Map<?, ?>) listed(g, id).get("battery");
+        assertEquals(true, b.get("soon"));                    // no flight time given: the usual 35 % is assumed
+        assertEquals(35L, b.get("soonAt"));
+    }
 }
