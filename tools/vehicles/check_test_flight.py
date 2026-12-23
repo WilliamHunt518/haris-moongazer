@@ -67,7 +67,7 @@ check("during: a link that went quiet in the air", tf.verdict(air(heard=12))[1] 
 
 tmp = Path(tempfile.mkdtemp(prefix="test-flight-check-"))
 flights = tf.Flights(tmp)
-flights.goal("B1", "Hover for 30 seconds at 1 m")
+flights.goal("B1", "Hover for 30 seconds at about 1.5 m")
 flights.sample([link()])
 check("record: nothing is kept while it is disarmed", not flights.now and not list(tmp.rglob("*.json")))
 flights.sample([link(armed=True)])
@@ -80,7 +80,7 @@ kept = json.loads(files[0].read_text())
 s = kept["summary"]
 check("record: one file for the flight, closed when it disarms", len(files) == 1 and not flights.now, files)
 check("record: goal, time in the air, highest, most tilt, farthest, battery used and what was mostly said",
-      s["goal"] == "Hover for 30 seconds at 1 m" and s["airSeconds"] == 12 and abs(s["highest"] - 2.1) < 1e-6 and s["mostTilt"] == 16.0
+      s["goal"] == "Hover for 30 seconds at about 1.5 m" and s["airSeconds"] == 12 and abs(s["highest"] - 2.1) < 1e-6 and s["mostTilt"] == 16.0
       and abs(s["farthest"] - 2.2) < 1e-6 and s["batteryUsed"] == 11 and s["mostlySaid"] == "Holding height. Rocking gently side to side.", s)
 check("record: no position is kept", "position" not in files[0].read_text() and "lat" not in files[0].read_text())
 view = flights.view(link(), drone)

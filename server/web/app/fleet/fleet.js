@@ -298,7 +298,8 @@
                 : t.script && t.scripts ? el("p", {}, "Copied to the drone " + t.script.when + ". Scripts are on, and it takes a few seconds after a restart to begin: press “Check again” below if this line doesn't change.")
                 : t.script ? el("p", {}, "Copied to the drone " + t.script.when + " (" + t.script.where + "). It starts once scripts are switched on, which is part of step 3.")
                 : el("p", {}, "The script isn't on this drone yet. HARIS fetches the one that belongs to its firmware from ArduPilot and copies it to the memory card. Needs the internet once."),
-            approval(t.script ? "Copy the script again" : "Put the tuning script on the drone", function () { return ask("tuneScript"); }));
+            approval(t.script ? "Copy the script again" : "Put the tuning script on the drone", function () { return ask("tuneScript"); }),
+            el("p", {class: "fl-small"}, "This is done here, with the drone plugged in by USB. Don't copy the script over the radio link: it is too slow for files and a dropped piece can leave a broken script on the card."));
         var channel = el("select", {}, el("option", {value: ""}, "Choose"), t.channels.map(function (n) {
             var free = t.free.indexOf(n) >= 0 || n === was.channel;
             return el("option", {value: n, selected: n === was.channel, disabled: !free}, "Channel " + n + (free ? "" : " (in use)"));
