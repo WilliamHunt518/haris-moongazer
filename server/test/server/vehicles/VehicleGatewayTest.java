@@ -206,6 +206,14 @@ class VehicleGatewayTest {
         Map<String, Object> again = flying("haris", 0.3, 50.9295);
         assertNull(g.telemetry(id, token, again).get("command"));
         assertEquals(true, ((Map<?, ?>) listed(g, id).get("battery")).get("low"));
+        // on the ground, switched off and on: the adapter stops reporting it and HARIS takes the drone again
+        Map<String, Object> ground = flying("pilot", 0.3, 50.9295);
+        ground.put("flightState", "landed");
+        ground.put("lowBattery", true);
+        g.telemetry(id, token, ground);
+        ground.remove("lowBattery");
+        g.telemetry(id, token, ground);
+        assertEquals(false, ((Map<?, ?>) listed(g, id).get("battery")).get("low"));
     }
 
     @Test

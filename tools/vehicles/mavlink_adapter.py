@@ -191,10 +191,13 @@ class Drone:
         # to fly: the pilot switches out and hands it over again.
         self.taken = False
         # The drone has announced a low or critical battery. That stands, through landings and re-arming, until the
-        # drone has been switched off and on (as it is when a pack is changed) and no longer reports about the same charge.
+        # drone has been switched off and on (as it is when a pack is changed) and no longer reports the same charge.
+        # ArduPilot counts the charge used from zero after every start, so it cannot tell a fresh pack from the old one
+        # put back; its own voltage check before arming is what catches that.
         self.low_battery = False
         self.low_charge = None              # the charge it reported then, if it reports one
         self.maybe_fresh = False            # it has been off since: the next charge reading decides
+        self.boot_ms = None                 # the drone's own clock, which starts again when it is switched on
         self.handovers = 0                  # how often that has happened; HARIS is told, in case one falls between reports
         self.on_mode = lambda old, new: None
         # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
@@ -251,6 +254,11 @@ class Drone:
             return
         now = time.time()
         self.count(x.get_seq(), now)
+        boot = getattr(x, "time_boot_ms", None)
+        if boot is not None:
+            if self.low_battery and self.boot_ms is not None and boot + 2000 < self.boot_ms:
+                self.maybe_fresh, self.battery = True, None         # its clock started again: it has been off and on
+            self.boot_ms = boot
         if t == "HEARTBEAT":
             if self.low_battery and not self.armed and now - self.seen.get(t, now) > 8:
                 self.maybe_fresh, self.battery = True, None
@@ -285,9 +293,9 @@ class Drone:
             self.tilts.append((now, math.degrees(x.roll), math.degrees(x.pitch)))
         elif t == "SYS_STATUS":
             self.battery = x.battery_remaining / 100.0 if x.battery_remaining >= 0 else None
-            if self.maybe_fresh and not self.armed:
+            if self.maybe_fresh:
                 self.maybe_fresh = False
-                if self.battery is None or self.low_charge is None or self.battery >= self.low_charge + 0.2:
+                if self.battery is None or self.low_charge is None or self.battery > self.low_charge + 0.05:
                     self.low_battery = False
                     self.log("switched off and on since the battery failsafe%s: taken as a fresh pack" % ("" if self.battery is None else ", now %d%%" % round(self.battery * 100)))
                 else:

@@ -89,6 +89,7 @@ public class VehicleGateway {
         long flownAt;                        // when flownMs was last brought up to date; 0 on the ground
         boolean chargeSeen;                  // the drone reports a charge
         double lastCharge = -1;
+        boolean lowReported;                 // its last report still said so
         boolean lowBattery;                  // it has started its own low-battery landing: HARIS leaves it alone
         String fitTask = "";                 // the task last checked against the pack and sent
         String batteryNote = "";             // why a task was not sent
@@ -615,6 +616,14 @@ public class VehicleGateway {
 
     static final double LOW_SOON = 0.10, LOW_SOON_S = 20;
 
+    private void backFromLow(Link link) {
+        link.lowBattery = false;
+        link.agent.setManuallyControlled("pilot".equals(link.agent.getControl()) || link.needsHandover);
+        link.commandSignature = "";
+        LOGGER.info(String.format("%s; VBATT; No longer reported low (id); %s;", time(), link.id));
+        note(link, "VBATT", "The drone no longer reports a low battery");
+    }
+
     private void freshPack(Link link) {
         link.flownMs = 0;
         link.fitTask = "";
@@ -755,7 +764,13 @@ public class VehicleGateway {
         } else {
             link.flownAt = 0;
         }
-        if (Boolean.TRUE.equals(body.get("lowBattery")) && !link.lowBattery) lowBattery(link);
+        boolean saysLow = Boolean.TRUE.equals(body.get("lowBattery"));
+        if (saysLow && !link.lowBattery) lowBattery(link);
+        // The adapter drops its report once the drone has been switched off and on; a restarted adapter has none.
+        // On the ground that ends HARIS's refusal too. The time flown on the pack is only reset by a jump in the
+        // charge or by the Fresh pack button.
+        else if (!saysLow && link.lowBattery && link.lowReported && !inAir(link.agent.getFlightState())) backFromLow(link);
+        link.lowReported = saysLow;
         if (link.lowBattery) link.agent.setManuallyControlled(true);
         if (!fs.equals(link.agent.getFlightState())) {
             link.agent.setFlightState(fs);
