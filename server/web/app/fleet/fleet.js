@@ -9,6 +9,7 @@
     "use strict";
 
     var $ = function (id) { return document.getElementById(id); };
+    var FIXES = {2: "2D position only", 3: "3D position", 4: "3D position (DGPS)", 5: "3D position (RTK float)", 6: "3D position (RTK)"};
     var drawn = {};
 
     /** el("p", {class: "x"}, "text", child...): all text goes in as text, because names come from people and drones. */
@@ -345,8 +346,12 @@
             fact("Mode", (k.mode || "?") + (k.armed ? ", armed" : ", disarmed"));
             fact("Height", k.alt == null ? "–" : k.alt + " m");
             fact("Battery", k.battery == null ? "–" : k.battery + "%");
-            fact("Satellites", String(k.satellites));
+            fact("GPS", (FIXES[k.fix] || "No position yet") + ", " + k.satellites + " satellites");
         }
+        // Its own screen needs the drone to be in HARIS; when it isn't, say what is missing
+        var noView = k ? null : "Opens once the drone is switched on and heard on a radio link.";
+        // In a mission it has HARIS's full drone screen. Otherwise a screen that only listens: no mission and no hand-over needed
+        var view = k && k.id ? "drone.html?id=" + encodeURIComponent(k.id) : "watch.html?board=" + encodeURIComponent(d.board);
         var ask = function (type) { return function () { act({type: type, address: k.address, board: d.board}, this); }; };
         return el("article", {class: "fl-card"},
             el("div", {class: "fl-head"}, el("span", {class: "fl-num"}, String(d.number)), el("h3", {}, d.name), el("span", {class: "fl-pill " + pill[1]}, pill[0])),
@@ -356,10 +361,11 @@
             due ? el("p", {class: "fl-turn you"}, el("strong", {}, "Your turn"), "Its " + d.calibrate.join(" and ") + (d.calibrate.length > 1 ? " need" : " needs") + " calibrating. Plug it in by USB to do it. HARIS won't fly it until then.") : null,
             !due && open.length ? el("p", {class: "fl-turn you"}, el("strong", {}, "Your turn"), "Still to do before HARIS may fly it: " + open.join("; ").toLowerCase() + ". Plug it in by USB.") : null,
             k && k.problem ? el("p", {}, k.problem) : null,
-            k && k.id ? el("div", {class: "fl-actions"},
-                k.control === "haris" ? el("button", {type: "button", onclick: ask("hold")}, "Hold still")
+            el("div", {class: "fl-actions"},
+                !(k && k.id) ? null : k.control === "haris" ? el("button", {type: "button", onclick: ask("hold")}, "Hold still")
                     : el("button", {type: "button", class: "main", disabled: !!k.notReady, onclick: ask("handover")}, "Hand over to HARIS"),
-                el("a", {href: "drone.html?id=" + encodeURIComponent(k.id), target: "haris-drone-" + k.id}, "Open drone screen")) : null,
+                el("button", {type: "button", disabled: !!noView, onclick: function () { window.open(view, "haris-drone-" + d.board); }}, "Open its map and live data")),
+            noView ? el("p", {class: "fl-small"}, noView) : null,
             k && k.id && k.notReady && !due && k.control !== "haris" ? el("p", {class: "fl-small"}, "Can't hand over yet: " + k.notReady) : null,
             k && k.control === "haris" ? el("p", {class: "fl-small"}, "Move the mode switch on the remote to take it back.") : null);
     }
@@ -377,17 +383,44 @@
         return [/^(udp|tcp)/.test(k.address) ? "Nothing has arrived at this address yet." : "Nothing is arriving on this port. Is it the right one, and is the radio switched on?"];
     }
 
-    function linkState(k) {
+    /** For a link on a serial port that isn't working: [short name, what to tell the person, offer Bluetooth settings?], or null. */
+    function portTrouble(k, windows) {
+        var p = k.port;
+        if (!p || (k.running && p.present)) return null;
+        var settings = windows ? " Turn it on in Windows' Bluetooth settings; HARIS then connects by itself within a few seconds." : "";
+        if (!p.present && p.radio === "off") return ["Bluetooth is off", "Your laptop's Bluetooth is off, so HARIS can't hear the remote on " + k.address + "." + settings, true];
+        if (!p.present && p.bluetooth) return ["Port gone", k.address + " is the remote's Bluetooth port, and it has gone from this laptop. The laptop's Bluetooth is probably off, or the remote is no longer paired." + settings, true];
+        if (!p.present) return ["Port missing", k.address + " isn't on this computer right now. Is the radio's cable plugged in? If it is a Bluetooth port, check that the laptop's Bluetooth is on.", windows];
+        if (p.bluetooth) return ["Can't reach the remote", "The laptop's Bluetooth is on, but " + k.address + " won't open. Is the remote switched on and within a few metres? Is another program (Mission Planner, QGroundControl) using the port?", false];
+        return null;
+    }
+
+    function linkState(k, windows) {
+        var t = portTrouble(k, windows);
+        if (t) return [t[0], "bad"];
         if (!k.running) return ["Can't open it", "bad"];
         if (k.heard == null || k.heard > 10) return [k.radio ? "Radio on, no drone yet" : k.heard == null ? "Listening" : "Silent", ""];
         if (k.board && !k.known) return ["Not set up", "warn"];
         return [k.name || "Drone found", "ok"];
     }
 
-    function linkCard(k) {
-        var s = linkState(k);
+    function bluetoothButton() {
+        return el("button", {type: "button", onclick: function () { act({type: "bluetoothSettings"}, this); }}, "Open Bluetooth settings");
+    }
+
+    function linkCard(k, windows) {
+        var s = linkState(k, windows), t = portTrouble(k, windows);
+        var again = el("button", {type: "button", onclick: function () { act({type: "retryLink", address: k.address}, this); }}, "Try again now");
+        if (t) {
+            return el("article", {class: "fl-card"},
+                el("div", {class: "fl-head"}, el("h3", {}, k.address + (k.port.bluetooth ? " · the remote, by Bluetooth" : "")), el("span", {class: "fl-pill bad"}, t[0]),
+                    el("button", {type: "button", onclick: function () { act({type: "removeLink", address: k.address}, this); }}, "Remove")),
+                el("p", {class: "fl-turn you"}, el("strong", {}, "Your turn"), t[1]),
+                el("div", {class: "fl-actions"}, t[2] ? bluetoothButton() : null, again),
+                el("p", {class: "fl-small"}, "HARIS tries this link again by itself every few seconds."));
+        }
         return el("article", {class: "fl-card"},
-            el("div", {class: "fl-head"}, el("h3", {}, k.address), el("span", {class: "fl-pill " + s[1]}, s[0]),
+            el("div", {class: "fl-head"}, el("h3", {}, k.address + (k.port && k.port.bluetooth ? " · the remote, by Bluetooth" : "")), el("span", {class: "fl-pill " + s[1]}, s[0]),
                 el("button", {type: "button", onclick: function () { act({type: "removeLink", address: k.address}, this); }}, "Remove")),
             s[0] === "Not set up" ? el("p", {class: "fl-small"}, "This drone hasn't been set up on this computer, so it can't join. Plug it in by USB first.") : null,
             s[1] === "ok" || s[0] === "Not set up" ? null : el("ul", {class: "fl-why"}, whyNoDrone(k).map(function (t) { return el("li", {}, t); })),
@@ -411,18 +444,41 @@
         var drones = (s.drones || []).map(function (d) {
             var k = d.link;
             return Object.assign({}, d, {link: k && {address: k.address, id: k.id, mode: k.mode, armed: k.armed, control: k.control, problem: k.problem,
-                notReady: k.notReady, number: k.number, satellites: k.satellites,
+                notReady: k.notReady, number: k.number, satellites: k.satellites, fix: k.fix,
                 alt: k.alt == null ? null : Math.round(k.alt), battery: k.battery == null ? null : Math.round(k.battery * 100)}});
         });
         redraw("fl-drones", [on, drones], function () {
             return drones.length ? drones.map(droneCard) : empty(on ? "None yet. The first one you set up appears here." : "Shown when the helper is running.");
         });
         var links = (s.links || []).map(function (k) {
-            return {address: k.address, running: k.running, radio: k.radio, radioLinked: k.radioLinked, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
+            return {address: k.address, running: k.running, port: k.port, radio: k.radio, radioLinked: k.radioLinked, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
                 log: k.running ? [] : k.log};
         });
-        redraw("fl-links", [on, links], function () {
-            return links.length ? links.map(linkCard) : empty(on ? "None yet. Add the port your radio appears as." : "Shown when the helper is running.");
+        // Said at the top too: outdoors, a radio that isn't there must not look like nothing happening
+        var alerts = on ? links.map(function (k) { return portTrouble(k, s.windows); }).filter(Boolean) : [];
+        redraw("fl-alerts", alerts, function () {
+            return alerts.map(function (t) { return el("p", {class: "fl-alert"}, el("strong", {}, t[0] + ". "), t[1], t[2] ? bluetoothButton() : null); });
+        });
+        redraw("fl-bluetooth", [on, s.windows, s.bluetoothPorts], function () {
+            if (!on || !s.windows) return [];
+            var found = s.bluetoothPorts || [];
+            return el("details", {open: found.length > 0}, el("summary", {}, "Connect the remote by Bluetooth"),
+                found.length ? [el("p", {class: "fl-small"}, "Bluetooth serial ports on this laptop that aren't radio links yet. The remote's is usually named after its module."),
+                    found.map(function (b) {
+                        return el("div", {class: "fl-actions"}, el("button", {type: "button", class: "main", onclick: function () { act({type: "addLink", address: b.port}, this); }}, "Use " + b.port), el("span", {}, b.name));
+                    })]
+                    : el("p", {class: "fl-small"}, "No other Bluetooth serial port is on this laptop. Pairing happens in Windows: switch the remote on, pair it in Bluetooth settings, and its port then appears here. If the laptop's Bluetooth is off, nothing is listed."),
+                el("div", {class: "fl-actions"}, bluetoothButton()));
+        });
+        var lines = (on && s.trail) || [];
+        if (drawn["fl-trail"] !== lines.length + "/" + lines[lines.length - 1]) {
+            drawn["fl-trail"] = lines.length + "/" + lines[lines.length - 1];
+            var pre = $("fl-trail"), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+            pre.textContent = lines.join("\n") || "Nothing yet.";
+            if (atEnd) pre.scrollTop = pre.scrollHeight;
+        }
+        redraw("fl-links", [on, links, s.windows], function () {
+            return links.length ? links.map(function (k) { return linkCard(k, s.windows); }) : empty(on ? "None yet. Add the port your radio appears as." : "Shown when the helper is running.");
         });
         redraw("fl-phone", [on, s.addresses], function () {
             return ["See how strong each radio is, and record a range walk, on the ", el("a", {href: "range.html"}, "signal page"), "."].concat(
