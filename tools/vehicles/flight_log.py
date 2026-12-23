@@ -19,12 +19,14 @@ import time
 from pathlib import Path
 
 import drone_setup as ds
+import starting_values
 
 M = ds.M
 CHUNK = 90                              # bytes in one LOG_DATA message
 AIRBORNE = 0.12                         # throttle output above which the drone is taken to be flying
 SHAKE = (15.0, 40.0)                    # degrees a second of rate error (RMS): up to the first is low, over the second is high
 VIBRATION = (30.0, 60.0)
+SAME_HOP = 2.0                          # seconds on low throttle that still count as the same hop
 LONG_ENOUGH = 30                        # seconds of steady flight that the noise filter step needs
 ERRORS = {2: "lost the remote", 3: "a compass problem", 5: "a remote (throttle) failsafe", 6: "a battery failsafe", 8: "lost the laptop link (ground station failsafe)",
           9: "a geofence breach", 10: "couldn't change flight mode", 11: "a GPS problem", 12: "a crash was detected", 15: "a parachute problem",
@@ -45,9 +47,9 @@ def analyse(path):
     """Measures one log file. Returns a dict of plain numbers; "airSeconds" is 0 if the drone never left the ground."""
     m = ds.mavutil.mavlink_connection(str(path))
     air, t0, rates, att, thr, vibe, clips, errors, modes, volts, texts = [], None, [], [], [], [], 0, [], [], [], []
-    armed, flying, last_rate = False, False, None
+    armed, flying, mode, tuning = False, False, None, {}
     while True:
-        x = m.recv_match(type=["ARM", "CTUN", "RATE", "ATT", "VIBE", "ERR", "MODE", "BAT", "MSG"])
+        x = m.recv_match(type=["ARM", "CTUN", "RATE", "ATT", "VIBE", "ERR", "MODE", "BAT", "MSG", "PARM"])
         if x is None:
             break
         t, s = x.get_type(), getattr(x, "TimeUS", 0) / 1e6
@@ -57,6 +59,8 @@ def analyse(path):
             now = armed and x.ThO > AIRBORNE
             if now and not flying:
                 t0 = s
+                if mode:
+                    modes.append(mode)          # the mode it took off in, as well as any it changed to in the air
             if flying and not now and t0 is not None:
                 air.append((t0, s))
             flying = now
@@ -73,8 +77,13 @@ def analyse(path):
                 vibe.append(max(x.VibeX, x.VibeY, x.VibeZ))
         elif t == "ERR" and x.ECode:
             errors.append(ERRORS.get(x.Subsys, "error %d/%d" % (x.Subsys, x.ECode)))
-        elif t == "MODE" and flying:
-            modes.append(ds.mavutil.mode_mapping_acm.get(x.Mode, "mode %d" % x.Mode).replace("_", " ").title())
+        elif t == "MODE":
+            mode = ds.mavutil.mode_mapping_acm.get(x.Mode, "mode %d" % x.Mode).replace("_", " ").title()
+            if flying:
+                modes.append(mode)
+        elif t == "PARM":
+            if x.Name in starting_values.PARAMS:
+                tuning[x.Name] = x.Value        # the tuning settings the drone flew with
         elif t == "BAT" and getattr(x, "Inst", 0) == 0 and flying:
             volts.append(x.Volt)
         elif t == "MSG":
@@ -82,6 +91,8 @@ def analyse(path):
     if flying and t0 is not None:
         air.append((t0, s))
     seconds = sum(b - a for a, b in air)
+    # A throttle dip of a moment in the middle of a hop is not a landing
+    hops = sum(1 for i, (a, b) in enumerate(air) if i == 0 or a - air[i - 1][1] > SAME_HOP)
     # The longest stretch where it stayed within five degrees of level: what "a steady hover" means here
     steady, began, last = 0.0, None, None
     for s, _, _, roll, pitch in att:
@@ -94,13 +105,13 @@ def analyse(path):
             began = None
         last = s
     per_second = len(rates) / seconds if seconds else 0
-    out = {"airSeconds": round(seconds), "steadySeconds": round(steady), "flights": len(air),
+    out = {"airSeconds": round(seconds), "steadySeconds": round(steady), "flights": hops,
            "shakeRoll": rms([r for _, r, _, _ in rates]), "shakePitch": rms([p for _, _, p, _ in rates]), "shakeYaw": rms([y for _, _, _, y in rates]),
            "leanError": rms([math.hypot(r, p) for _, r, p, _, _ in att]),
            "hoverThrottle": statistics.median(thr) if thr else None, "vibration": statistics.mean(vibe) if vibe else None, "clipping": clips,
            "lowestVolts": min(volts) if volts else None, "errors": sorted(set(errors)), "modes": list(dict.fromkeys(modes)),
            "ratePerSecond": round(per_second), "firmware": next((t for t in texts if t.startswith("ArduCopter")), None)}
-    return {k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}
+    return dict({k: round(v, 2) if isinstance(v, float) else v for k, v in out.items()}, tuning=tuning)
 
 
 def words(a, before=None):
@@ -113,6 +124,7 @@ def words(a, before=None):
             "hoverThrottle": ("Throttle while flying", lambda v: "%d%%" % round(v * 100)),
             "vibration": ("Vibration", lambda v: "%s (%.0f)" % (level(v, VIBRATION), v)),
             "lowestVolts": ("Lowest battery voltage", lambda v: "%.1f V" % v),
+            "modes": ("Flight modes", lambda v: ", ".join(v) if v else "–"),
             "errors": ("Errors the drone logged", lambda v: ", ".join(v) if v else "none")}
     rows = [(name, "–" if a.get(k) is None else f(a[k]), "–" if not before or before.get(k) is None else f(before[k])) for k, (name, f) in show.items()]
     remarks = []
@@ -137,7 +149,8 @@ def words(a, before=None):
         step = "Deal with the vibration before any tuning: check the props for damage and balance, the motors for play, and that the flight controller sits on its soft mounts."
     elif level(shake, SHAKE) == "high":
         step = ("It is shaking a lot, which means the control settings are too strong or too weak for this drone. Don't fly it higher. "
-                "Next: the starting tune for its prop size, or halving the roll and pitch gains, shown as changes for you to approve.")
+                "Next: open \"Starting values for tuning\" on this card. If it has them already, halve the roll and pitch gains there. "
+                "Either way you see the changes first and approve them.")
     elif a["steadySeconds"] < LONG_ENOUGH:
         step = ("It flew well enough to go on. Next: one level hover of %d seconds or more in calm air, so that the motor noise can be "
                 "measured for the noise filter." % LONG_ENOUGH)
@@ -145,6 +158,25 @@ def words(a, before=None):
         step = ("The hover was long and level enough to measure the motor noise. Next: set the noise filter from this log with ArduPilot's "
                 "Filter Review tool (https://firmware.ardupilot.org/Tools/WebTools/FilterReview/), then tune the gains.")
     return rows, remarks, step
+
+
+def changed_since(tuning, params):
+    """The tuning settings that are different on the drone now from what it flew with in a log. Both are {setting: value}."""
+    return sorted(p for p, v in (tuning or {}).items() if p in params and not ds.same(params[p], v))
+
+
+def now_differs(found, params):
+    """A report as the page shows it, corrected for a drone whose tuning has been changed since the flight: its advice was about
+    the settings it flew with, so the next step is to fly again."""
+    changed = changed_since(found.get("tuning"), params)
+    if not changed or not found.get("rows"):
+        return found
+    names = [starting_values.LABELS[p][0].lower() for p in changed]
+    said = ("%d tuning settings have been changed on the drone since this flight (%s%s), so the numbers above show how it flew before them."
+            % (len(changed), ", ".join(names[:3]), " and others" if len(names) > 3 else "")) if len(changed) > 1 else (
+            "The %s has been changed on the drone since this flight, so the numbers above show how it flew before that." % names[0])
+    return dict(found, remarks=list(found.get("remarks") or []) + [said], changed=len(changed),
+                next="The settings have changed since this flight. Fly again, in Stabilize and low, to see the effect, then read the new log.")
 
 
 def newest(board, wait=lambda: None):
@@ -228,7 +260,7 @@ def review(folder, name):
                 before = earlier
                 break
     rows, remarks, step = words(a, before)
-    return {"name": name, "rows": [list(r) for r in rows], "remarks": remarks, "next": step, "compared": bool(before)}
+    return {"name": name, "rows": [list(r) for r in rows], "remarks": remarks, "next": step, "compared": bool(before), "tuning": a.get("tuning") or {}}
 
 
 if __name__ == "__main__":

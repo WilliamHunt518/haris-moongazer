@@ -99,6 +99,13 @@ check("log: vibration comes before tuning", fl.words(log(shakeRoll=140.0, vibrat
 check("log: an error the drone logged comes first, in words", fl.words(log(shakeRoll=140.0, vibration=70.0, errors=["a battery failsafe"]))[2].startswith("The drone logged a battery failsafe"))
 check("log: slow logging is pointed out, since quick shaking may be missed", "only 10 times a second" in " ".join(fl.words(log(ratePerSecond=10))[1]))
 check("log: compared with the flight before", "clearly less" in " ".join(fl.words(log(), log(shakeRoll=60.0))[1]) and fl.words(log(), log(shakeRoll=60.0))[0][2][2] == "high (60)")
+seen = {"name": "x", "rows": [["In the air", "43 s", ""]], "remarks": [], "next": "halve the gains", "tuning": {"ATC_RAT_RLL_P": 0.135, "INS_GYRO_FILTER": 20.0}}
+same_now, new_now = fl.now_differs(seen, {"ATC_RAT_RLL_P": 0.135, "INS_GYRO_FILTER": 20.0}), fl.now_differs(seen, {"ATC_RAT_RLL_P": 0.0675, "INS_GYRO_FILTER": 80.0})
+check("log: with the settings as it flew, the advice stands", same_now["next"] == "halve the gains" and not same_now["remarks"])
+check("log: with the tuning changed since the flight, the next step is to fly again", new_now["next"].startswith("The settings have changed since this flight")
+      and "2 tuning settings have been changed" in new_now["remarks"][0] and "roll gain p" in new_now["remarks"][0], new_now)
+check("log: a report from before the settings were kept is left alone", fl.now_differs(dict(seen, tuning=None), {"ATC_RAT_RLL_P": 1})["next"] == "halve the gains")
+check("log: the flight modes are a row of the report", ["Flight modes", "Alt Hold", "–"] in [list(r) for r in fl.words(log())[0]])
 check("log: a log with no flight says so", not fl.words(log(airSeconds=0))[0] and "no flight" in fl.words(log(airSeconds=0))[1][0])
 
 print("\n%s" % ("%d FAILED" % len(failed) if failed else "All passed"))
