@@ -190,6 +190,7 @@ class Drone:
         # mode. A drone found already in that mode, when this program starts or after a long silence, is not HARIS's
         # to fly: the pilot switches out and hands it over again.
         self.taken = False
+        self.low_battery = False            # the drone has announced a low or critical battery on this flight
         self.handovers = 0                  # how often that has happened; HARIS is told, in case one falls between reports
         self.on_mode = lambda old, new: None
         # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
@@ -211,7 +212,7 @@ class Drone:
 
     @property
     def haris_control(self):
-        return (not self.watch and self.ap is not None and self.mode == self.ap.haris and self.taken and self.airborne
+        return (not self.watch and self.ap is not None and self.mode == self.ap.haris and self.taken and not self.low_battery and self.airborne
                 and self.fresh() and self.fresh("HEARTBEAT", 5))
 
     def mode_name(self):
@@ -251,6 +252,8 @@ class Drone:
             armed = bool(x.base_mode & M.MAV_MODE_FLAG_SAFETY_ARMED)
             if armed != self.armed:
                 self.log("armed" if armed else "disarmed")
+                if armed:
+                    self.low_battery = False        # it would not have armed on an empty pack
                 self.armed_at, self.armed_pos = (now, self.pos if self.fresh() else None) if armed else (None, None)
                 self.prearm = {}
             self.armed = armed
@@ -291,6 +294,14 @@ class Drone:
         elif t == "STATUSTEXT":
             self.last_text = x.text
             self.log("drone says:", x.text)
+            # ArduPilot: "Battery 1 is low 10.4V used 650 mAh", then it carries out BATT_FS_LOW_ACT. PX4: "Low battery
+            # level! ...", "Critical battery level! ...". From then on the drone is looking after itself.
+            said = x.text.lower()
+            if self.armed and "battery" in said and any(w in said for w in (" is low", " is critical", "low battery", "critical battery", "battery failsafe")):
+                if not self.low_battery:
+                    self.log("LOW BATTERY: the drone is acting by itself; HARIS lets go of it")
+                self.low_battery = True
+                self.legs, self.vel = [], None
             if x.text.lower().startswith("prearm:"):
                 self.prearm[x.text.split(":", 1)[1].strip()] = now
 
@@ -785,12 +796,17 @@ class Adapter:
                      "control": "haris" if d.haris_control or (returning and d.armed) else "pilot",
                      "flightState": "landed" if not d.armed else "returning" if d.mode == d.ap.rtl else "flying" if d.airborne else "on the ground",
                      "handovers": d.handovers,
-                     "message": self.message or ("HARIS is flying" if d.haris_control else
+                     "message": self.message or ("Low battery: the drone is landing by itself" if d.low_battery and d.armed else
+                                                 "HARIS is flying" if d.haris_control else
                                                  "Came back in %s: switch out of it, then hand over again" % d.mode_name()
                                                  if d.mode == d.ap.haris and not d.taken and d.airborne else
                                                  "Pilot is flying (%s)" % d.mode_name())}
             if d.board:
                 state["board"] = d.board
+            if d.low_battery and d.armed:
+                state["lowBattery"] = True
+                if d.airborne:
+                    state["flightState"] = "landing"
             if d.heading is not None:
                 state["heading"] = d.heading
             if d.battery is not None:

@@ -83,6 +83,15 @@ public class VehicleGateway {
         final ArrayDeque<double[]> track = new ArrayDeque<>();   // lat, lng, alt, epoch ms; one point a second
         double speed;                        // m/s, from consecutive positions
         double[] lastFix;                    // lat, lng, epoch ms
+        // Battery: see battery(). The clock runs while the drone is in the air and is kept across flights on one pack.
+        Coordinate home;                     // where it took off, or where it was first heard
+        long flownMs;                        // time in the air on this pack
+        long flownAt;                        // when flownMs was last brought up to date; 0 on the ground
+        boolean chargeSeen;                  // the drone reports a charge
+        double lastCharge = -1;
+        boolean lowBattery;                  // it has started its own low-battery landing: HARIS leaves it alone
+        String fitTask = "";                 // the task last checked against the pack and sent
+        String batteryNote = "";             // why a task was not sent
 
         Link(String id, String token, String platform, String name, AgentReal agent) {
             this.id = id;
@@ -257,6 +266,7 @@ public class VehicleGateway {
             flyingHeight(link.id);   // takes its height layer now, in the order the drones join
         }
         if (!board.isEmpty()) link.board = board;
+        if (link.home == null) link.home = pos;
         AgentReal agent = link.agent;
         if (!p.insideFence(pos))
             agent.setVehicleMessage("Started outside the geofence");
@@ -498,6 +508,8 @@ public class VehicleGateway {
             m.put("link", l.agent.getLink());
             m.put("control", l.agent.getControl());
             m.put("needsHandover", l.needsHandover);
+            SafetyPolicy p = policy;
+            if (p != null) m.put("battery", battery(l, p));
             m.put("flyingHeight", policy == null ? null : flyingHeight(l.id));
             m.put("flightState", l.agent.getFlightState());
             m.put("secondsSinceTelemetry", (System.currentTimeMillis() - l.lastSeen) / 1000.0);
@@ -511,6 +523,110 @@ public class VehicleGateway {
     public Map<String, Object> limits() {
         SafetyPolicy p = policy;
         return p == null ? null : p.describe();
+    }
+
+    // ----- Battery -----
+
+    static final double CLIMB_MS = 1.5, DESCENT_MS = 1.0;   // assumed rates, on the slow side
+    static final double BATTERY_MARGIN = 1.25;              // an estimate is only that: ask for a quarter more
+
+    private static boolean inAir(String flightState) {
+        return "flying".equals(flightState) || "returning".equals(flightState) || "rth".equals(flightState) || "landing".equals(flightState);
+    }
+
+    /**
+     * How the drone's pack stands against what it has been asked to do.
+     * <ul>
+     *   <li>{@code left}: seconds of flying before it lands itself. The smaller of two guesses: the flight time the person
+     *       gave for a full pack less the time flown on this one, and that flight time scaled by the charge the drone
+     *       reports above its landing charge. Null when nobody has given a flight time.</li>
+     *   <li>{@code needs}: seconds to fly the route it has now and get back to where it took off and down, at the
+     *       mission's speed, with a quarter added. Null with no task.</li>
+     *   <li>{@code fits}: left >= needs, when both are known.</li>
+     * </ul>
+     */
+    private Map<String, Object> battery(Link l, SafetyPolicy p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        double[] pack = simulator.getFieldMission().pack(l.name);
+        double charge = l.agent.getBattery();
+        m.put("charge", l.chargeSeen ? Math.round(charge * 100) / 100.0 : null);
+        m.put("flown", Math.round(l.flownMs / 1000.0));
+        m.put("low", l.lowBattery);
+        Double left = null;
+        if (pack != null) {
+            m.put("flightSeconds", pack[0]);
+            m.put("landsAt", pack[1]);
+            left = pack[0] - l.flownMs / 1000.0;
+            if (l.chargeSeen) left = Math.min(left, pack[0] * (charge - pack[1]) / (1 - pack[1]));
+            left = l.lowBattery ? 0 : (double) Math.round(Math.max(0, left));
+        }
+        m.put("left", left);
+        Double needs = null;
+        List<Coordinate> route;
+        synchronized (l.agent.getRoute()) {
+            route = new ArrayList<>(l.agent.getRoute());
+        }
+        if (l.agent.getTask() != null && !route.isEmpty()) {
+            double height = flyingHeight(l.id), metres = 0;
+            Coordinate at = l.agent.getCoordinate();
+            for (Coordinate c : route) {
+                metres += at.getDistance(c);
+                at = c;
+            }
+            metres += at.getDistance(l.home == null ? l.agent.getCoordinate() : l.home);
+            needs = (double) Math.round((metres / p.maxSpeed + Math.abs(height - l.agent.getAltitude()) / CLIMB_MS + height / DESCENT_MS) * BATTERY_MARGIN);
+        }
+        m.put("needs", needs);
+        m.put("task", needs == null ? null : l.agent.getAllocatedTaskId());
+        m.put("fits", left == null || needs == null ? null : left >= needs);
+        m.put("note", l.batteryNote.isEmpty() ? null : l.batteryNote);
+        return m;
+    }
+
+    /**
+     * Takes the vehicle's task away so that another drone can have it. The proposal on the operator's screen is cleared
+     * of it too: when no drone is free the allocator leaves the old proposal standing, and confirming that would give
+     * the task straight back.
+     */
+    private void release(Link link) {
+        simulator.getAllocator().moveToDroppedAllocation(link.id);
+        simulator.getState().getTempAllocation().remove(link.id);
+        link.agent.setAllocatedTaskId(null);
+    }
+
+    /** The drone says it has started its own low-battery landing. HARIS shows it, frees its tasks and sends nothing more. */
+    private void lowBattery(Link link) {
+        link.lowBattery = true;
+        link.override = null;
+        link.teleop = null;
+        link.command = null;
+        link.commandSignature = "low battery";
+        release(link);
+        link.agent.setManuallyControlled(true);      // the allocator passes it over
+        LOGGER.info(String.format("%s; VBATT; Low battery, vehicle is landing by itself (id); %s;", time(), link.id));
+        note(link, "VBATT", "Low battery: landing by itself. HARIS has let go of it");
+    }
+
+    private void freshPack(Link link) {
+        link.flownMs = 0;
+        link.fitTask = "";
+        link.batteryNote = "";
+        if (link.lowBattery) {
+            link.lowBattery = false;
+            link.agent.setManuallyControlled("pilot".equals(link.agent.getControl()) || link.needsHandover);
+            link.commandSignature = "";
+        }
+        LOGGER.info(String.format("%s; VBATT; Fresh pack (id); %s;", time(), link.id));
+        note(link, "VBATT", "Fresh pack");
+    }
+
+    /** The person says a fresh pack has been fitted to the drone of this name. Refused while it is in the air. */
+    public synchronized void newPack(String name) throws Refused {
+        for (Link l : links.values()) {
+            if (!l.name.equals(name)) continue;
+            if (inAir(l.agent.getFlightState())) throw new Refused(409, name + " is in the air");
+            freshPack(l);
+        }
     }
 
     // ----- An allocation that just missed a hand-over -----
@@ -569,7 +685,10 @@ public class VehicleGateway {
                 note(link, "VLINK", "Link " + state);
                 if (!"ok".equals(state)) link.teleop = null;
                 // A lost vehicle drops its task so the operator or allocator can give it to another drone
-                if ("lost".equals(state)) link.agent.setTimedOut(true);
+                if ("lost".equals(state)) {
+                    link.agent.setTimedOut(true);
+                    release(link);
+                }
             }
             if ("ok".equals(state)) updateCommand(link);
         }
@@ -613,7 +732,23 @@ public class VehicleGateway {
                 if (!link.needsHandover) handedOver(link);
             }
         }
+        if (battery != null) {
+            // a much fuller pack on the ground is a fresh one
+            if (link.chargeSeen && !inAir(link.agent.getFlightState()) && battery >= link.lastCharge + 0.3) freshPack(link);
+            link.chargeSeen = true;
+            link.lastCharge = battery;
+        }
         String fs = clean(body.get("flightState"), link.agent.getFlightState());
+        long clock = System.currentTimeMillis();
+        if (inAir(fs)) {
+            if (link.flownAt == 0 && !inAir(link.agent.getFlightState())) link.home = pos;   // it has just taken off from here
+            if (link.flownAt != 0) link.flownMs += Math.min(clock - link.flownAt, 5000);     // a silent gap isn't counted twice over
+            link.flownAt = clock;
+        } else {
+            link.flownAt = 0;
+        }
+        if (Boolean.TRUE.equals(body.get("lowBattery")) && !link.lowBattery) lowBattery(link);
+        if (link.lowBattery) link.agent.setManuallyControlled(true);
         if (!fs.equals(link.agent.getFlightState())) {
             link.agent.setFlightState(fs);
             LOGGER.info(String.format("%s; VFLT; Vehicle flight state (id, state); %s; %s;", time(), link.id, fs));
@@ -643,7 +778,7 @@ public class VehicleGateway {
     /** Works out what the vehicle should be doing and, if that changed, issues it as a new command. */
     private void updateCommand(Link link) {
         SafetyPolicy p = policy;
-        if (p == null || "pilot".equals(link.agent.getControl())) return;
+        if (p == null || "pilot".equals(link.agent.getControl()) || link.lowBattery) return;
 
         Map<String, Object> cmd = new LinkedHashMap<>();
         String sig;
@@ -675,6 +810,23 @@ public class VehicleGateway {
                 route = new ArrayList<>(link.agent.getRoute());
             }
             double height = flyingHeight(link.id);
+            String taskId = link.agent.getAllocatedTaskId();
+            if (link.agent.getTask() != null && taskId != null && !taskId.equals(link.fitTask) && !route.isEmpty()) {
+                // A new task: is there enough left in the pack to do it and come back?
+                Map<String, Object> b = battery(link, p);
+                if (Boolean.FALSE.equals(b.get("fits"))) {
+                    link.batteryNote = String.format("%s was not sent: it needs about %.0f s there and back, and the pack has about %.0f s left",
+                            taskId, (Double) b.get("needs"), (Double) b.get("left"));
+                    LOGGER.info(String.format("%s; VBATT; Task refused, not enough battery (id, task, needs, left); %s; %s; %.0f; %.0f;",
+                            time(), link.id, taskId, (Double) b.get("needs"), (Double) b.get("left")));
+                    note(link, "VBATT", link.batteryNote);
+                    release(link);                               // another drone can take it
+                    route = new ArrayList<>();
+                } else {
+                    link.fitTask = taskId;
+                    link.batteryNote = "";
+                }
+            }
             if (link.agent.getTask() != null && !link.agent.isTimedOut()) {
                 Coordinate before = link.agent.getCoordinate();
                 for (Coordinate c : route) {

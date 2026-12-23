@@ -59,6 +59,7 @@ public class FieldMission {
     }
 
     void setFolder(File folder) {
+        packs = null;
         this.folder = folder;
     }
 
@@ -430,6 +431,80 @@ public class FieldMission {
         List<Map<String, Double>> out = new ArrayList<>();
         for (Coordinate c : list) out.add(point(c));
         return out;
+    }
+
+    // ----- Battery packs -----
+
+    /**
+     * What the person has said about each drone's pack, by the drone's name: how long it flies on a full one before it
+     * lands itself (seconds), and the charge at which it does that (0 to 1). They belong to the drone, not to one
+     * mission, so they are kept in their own file and outlive "Start again".
+     */
+    private Map<String, Map<String, Object>> packs;
+
+    private File packsFile() {
+        return new File(folder, "packs.json");
+    }
+
+    private synchronized Map<String, Map<String, Object>> packs() {
+        if (packs == null) {
+            packs = new LinkedHashMap<>();
+            try {
+                if (packsFile().isFile() && GsonUtils.fromJson(Files.readString(packsFile().toPath(), StandardCharsets.UTF_8)) instanceof Map<?, ?> m)
+                    for (Map.Entry<?, ?> e : m.entrySet())
+                        if (e.getValue() instanceof Map<?, ?> v) {
+                            Map<String, Object> pack = new LinkedHashMap<>();
+                            pack.put("flightSeconds", SafetyPolicy.num(v, "flightSeconds", 0));
+                            pack.put("landsAt", SafetyPolicy.num(v, "landsAt", DEFAULT_LANDS_AT));
+                            packs.put(String.valueOf(e.getKey()), pack);
+                        }
+            } catch (IOException | RuntimeException e) {
+                LOGGER.warning("Could not read " + packsFile() + ": " + e.getMessage());
+            }
+        }
+        return packs;
+    }
+
+    static final double DEFAULT_LANDS_AT = 0.35;     // Will's drones land themselves with 350 of 1000 mAh left
+    static final double MIN_FLIGHT_SECONDS = 20, MAX_FLIGHT_SECONDS = 3600;
+
+    /** {flightSeconds, landsAt} for the drone of this name, or null when nobody has said. */
+    public double[] pack(String name) {
+        Map<String, Object> p = packs().get(name);
+        if (p == null || SafetyPolicy.num(p, "flightSeconds", 0) <= 0) return null;
+        return new double[]{SafetyPolicy.num(p, "flightSeconds", 0), SafetyPolicy.num(p, "landsAt", DEFAULT_LANDS_AT)};
+    }
+
+    /**
+     * Sets a drone's pack figures, and with newPack says that a fresh pack has been fitted. JSON {name, flightSeconds,
+     * landsAt (percent), newPack}. flightSeconds 0 forgets the drone's figures.
+     */
+    public synchronized void setPack(Map<?, ?> body) throws VehicleGateway.Refused {
+        if (!(body.get("name") instanceof String name) || name.isBlank()) throw new VehicleGateway.Refused(400, "name is needed");
+        if (body.get("flightSeconds") != null) {
+            double seconds = SafetyPolicy.num(body, "flightSeconds", Double.NaN);
+            double landsAt = SafetyPolicy.num(body, "landsAt", DEFAULT_LANDS_AT * 100) / 100.0;
+            if (seconds == 0) {
+                packs().remove(name);
+            } else {
+                if (!(seconds >= MIN_FLIGHT_SECONDS && seconds <= MAX_FLIGHT_SECONDS))
+                    throw new VehicleGateway.Refused(400, String.format("The flight time must be from %.0f to %.0f seconds", MIN_FLIGHT_SECONDS, MAX_FLIGHT_SECONDS));
+                if (!(landsAt >= 0 && landsAt <= 0.8))
+                    throw new VehicleGateway.Refused(400, "The charge it lands at must be from 0 to 80 percent");
+                Map<String, Object> pack = new LinkedHashMap<>();
+                pack.put("flightSeconds", seconds);
+                pack.put("landsAt", landsAt);
+                packs().put(name, pack);
+            }
+            try {
+                Files.createDirectories(folder.toPath());
+                Files.writeString(packsFile().toPath(), GsonUtils.toJson(packs()), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                LOGGER.warning("Could not save " + packsFile() + ": " + e.getMessage());
+            }
+            LOGGER.info(String.format("%s; FLDPCK; Pack figures set (name, flightSeconds, landsAt); %s; %s; %s;", time(), name, seconds, landsAt));
+        }
+        if (Boolean.TRUE.equals(body.get("newPack"))) simulator.getVehicleGateway().newPack(name);
     }
 
     /** Writes the mission down if it has changed. An empty mission never replaces a saved one. */
