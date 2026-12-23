@@ -277,6 +277,7 @@ public class Simulator {
             if (!state.isPfmMission() || state.getTime() > 5) {
                 // Real vehicles: link checks and their commands follow the allocation (server.vehicles)
                 vehicleGateway.tick();
+                vehicleGateway.allocateForLateHandover();
 
 
                 if (state.getAllocationStyle().equals("dynamic")) {
