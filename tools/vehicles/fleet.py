@@ -411,7 +411,8 @@ class Bench:
         noise = (known.get("log") or {}).get("noise")
         ok, why = noise_filter.usable(noise)
         out[noise_filter.NAME].update(measured=noise if ok else None, why=why,
-                                      would=noise_filter.says(noise_filter.choice({}, known)) if ok else None)
+                                      would=noise_filter.says(noise_filter.choice({}, known)) if ok else None,
+                                      at=round(noise_filter.choice({}, known)["throttle"] * 100) if ok else None)
         open_, lines = quicktune.unlocked(known)
         out[quicktune.NAME].update(unlocked=open_, lines=[{"what": w, "done": d} for w, d in lines], scriptOn="QUIK_ENABLE" in params,
                                    scripts=params.get("SCR_ENABLE") == 1, script=known.get("quikScript"),

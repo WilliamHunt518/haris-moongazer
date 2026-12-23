@@ -268,7 +268,7 @@
         return el("details", {open: !!(t.goingBack || (t.chosen && !t.on))}, el("summary", {}, "Noise filter"),
             el("p", {class: "fl-small"}, "The motors shake the gyro at a pitch that rises with the throttle. A filter that follows the throttle takes that out, which is what lets the drone be tuned tighter later. It is aimed using a hover from “After a flight”."),
             ownState(t, "noise-filter", "The noise filter is") || el("p", {}, "Not set for this drone yet."),
-            m ? el("p", {}, "The newest flight log shows the motor noise at " + m.freq + " Hz, at " + Math.round(m.throttle * 100) + "% throttle" + (t.chosen && t.chosen.freq === m.freq ? ", which is what the filter is aimed at." : "."))
+            m ? el("p", {}, "The newest flight log shows the motor noise at " + m.freq + " Hz, at " + t.at + "% throttle" + (t.chosen && t.chosen.freq === m.freq ? ", which is what the filter is aimed at." : "."))
               : el("p", {class: "fl-small"}, t.on ? "To aim it again, it needs a hover recorded before filtering. " + t.why : t.why),
             el("div", {class: "fl-actions"},
                 el("button", {type: "button", class: m && !t.chosen ? "main" : "", disabled: !m, onclick: function () { act(ask("own", {set: "noise-filter"}), this); }}, t.chosen ? "Aim it at the newest log instead" : "Show what the filter would change"),
@@ -314,7 +314,7 @@
             ownState(t, "tune-in-the-air", "The tune in the air is") || el("p", {}, "Not set up on this drone yet."),
             el("div", {class: "fl-fields"}, el("label", {}, "A spare switch on the remote", channel), el("label", {}, "That switch has", positions), el("label", {}, "Tune", axes)),
             el("div", {class: "fl-actions"}, show, ownOff(t, "tune-in-the-air", ask)),
-            el("p", {class: "fl-small"}, "Pick a switch that does nothing else: not the mode switch and not the arming switch. Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. The drone shows some of these settings only once the script is running, so it can take two presses."));
+            el("p", {class: "fl-small"}, "Pick a switch that does nothing else: not the mode switch and not the arming switch. Its channel number is on the remote's own mixer screen. Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. The drone shows some of these settings only once the script is running, so it can take two presses."));
         body.push(el("h4", {}, "4. In the air"), el("ol", {},
             ["Calm air, props on, the tune switch low. Take off and hover at about 2 m in Loiter, hands off the sticks.",
              "Put the tune switch to the middle" + (was.positions === 2 ? " (high, on a two-position switch)" : "") + ". The drone twitches a little as each gain reaches its limit. Moving a stick pauses the tune until 4 seconds after you let go.",
