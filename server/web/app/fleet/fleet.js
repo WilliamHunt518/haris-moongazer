@@ -205,12 +205,12 @@
     /** The drone's own log of its last flight, measured (flight_log.py): this flight beside the one before, and one next step. */
     // Starting values for tuning: chosen by prop size and battery cells. Choosing writes nothing; the changes then wait above
     function startingValues(c, ask) {
-        var t = c.tune, was = t.chosen || {};
+        var t = c.own["starting-values"], was = t.chosen || {};
         var props = el("select", {}, el("option", {value: ""}, "Choose"), t.sizes.map(function (z) { return el("option", {value: z.id, selected: z.id === was.props}, z.name); }));
         var cells = el("select", {}, el("option", {value: ""}, "Choose"), [1, 2, 3, 4, 5, 6, 8, 10, 12, 14].map(function (n) { return el("option", {value: n, selected: n === was.cells}, n + (n === 1 ? " cell" : " cells")); }));
         var halved = el("select", {}, ["No: keep ArduCopter's usual gains", "Yes: halve the roll and pitch gains", "Still shaking after that: halve them again", "And again: halve them a third time"].map(function (w, i) { return el("option", {value: i, selected: i === (was.halved || 0)}, w); }));
         var show = el("button", {type: "button", class: t.chosen ? "" : "main", disabled: !t.chosen, onclick: function () {
-            act(ask("tune", {props: props.value, cells: Number(cells.value), halved: Number(halved.value)}), this);
+            act(ask("own", {set: "starting-values", props: props.value, cells: Number(cells.value), halved: Number(halved.value)}), this);
         }}, t.chosen ? "Show what changing to this would do" : "Show what these would change");
         var ready = function () { show.disabled = !(props.value && cells.value); };
         props.addEventListener("change", ready); cells.addEventListener("change", ready);
@@ -223,10 +223,106 @@
             state,
             el("div", {class: "fl-fields"}, el("label", {}, "Propellers", props), el("label", {}, "Battery", cells), el("label", {}, "Did it shake or wobble in a hover?", halved)),
             el("div", {class: "fl-actions"}, show,
-                t.chosen && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("tune", {on: false}), this); }}, t.canPutBack ? "Take them off and put back what it had" : "Take them off its record") : null),
+                t.chosen && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("own", {set: "starting-values", on: false}), this); }}, t.canPutBack ? "Take them off and put back what it had" : "Take them off its record") : null,
+                t.chosen && !t.on && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("own", {set: "starting-values", keep: true}), this); }}, "Keep what the drone has now instead") : null),
+            t.chosen && !t.on && !t.goingBack ? el("p", {class: "fl-small"}, "“Keep what the drone has now” is for after a tune in the air, which changes the gains on purpose: it makes the drone's present values the agreed ones, and writes nothing.") : null,
             t.chosen && t.from ? el("p", {class: "fl-small"}, "These were on the drone before this page kept a record. What it had before comes from its backup “" + t.from + "”.") : null,
             t.on && !t.canPutBack ? el("p", {class: "fl-small"}, "HARIS has no record of what this drone had before these values, so taking them off changes nothing on the drone. Load a backup for that.") : null,
             el("p", {class: "fl-small"}, "Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. After any change here, the next flight is a level hover at about 1.5 m for 30 seconds in calm air, in AltHold (mode switch in the middle)."));
+    }
+
+    // The words and the take-off button that every set of a drone's own has
+    function ownState(t, name, what) {
+        return t.goingBack ? el("p", {class: "fl-trouble"}, what + " coming off this drone. The changes above put back what it had before. Tick the box there and press Write.")
+            : !t.chosen ? null
+            : t.on ? el("p", {}, el("strong", {}, "On this drone: "), t.says + ".")
+            : el("p", {}, el("strong", {}, "Chosen, not written yet: "), t.says + ". The changes are listed above and wait for you to press Write."
+                + (t.more ? " The drone shows " + t.more + " more of these settings only once the first is on, so this takes a second press after it restarts." : ""));
+    }
+    function ownOff(t, name, ask) {
+        return t.chosen && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("own", {set: name, on: false}), this); }}, t.canPutBack ? "Take it off and put back what it had" : "Take it off its record") : null;
+    }
+
+    // Battery: capacity and cells of this drone's pack. Choosing writes nothing
+    function battery(c, ask) {
+        var t = c.own.battery, was = t.chosen || {};
+        var capacity = el("input", {type: "number", min: 100, max: 50000, step: 50, value: was.capacity || "", placeholder: "for example 1000"});
+        var cells = el("select", {}, el("option", {value: ""}, "Choose"), [1, 2, 3, 4, 5, 6, 8, 10, 12, 14].map(function (n) { return el("option", {value: n, selected: n === was.cells}, n + (n === 1 ? " cell" : " cells")); }));
+        var show = el("button", {type: "button", class: t.chosen ? "" : "main", disabled: !t.chosen, onclick: function () {
+            act(ask("own", {set: "battery", capacity: Number(capacity.value), cells: Number(cells.value)}), this);
+        }}, "Show what these would change");
+        var ready = function () { show.disabled = !(Number(capacity.value) >= 100 && cells.value); };
+        capacity.addEventListener("input", ready); cells.addEventListener("change", ready);
+        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on))}, el("summary", {}, "Battery"),
+            el("p", {class: "fl-small"}, "What counts as a low battery depends on the pack, so it is set for each drone: 3.6 V a cell is low, 3.5 V critical, it won't arm under 4.0 V a cell, and 35% of the capacity left also counts as low."),
+            ownState(t, "battery", "The battery settings are") || el("p", {}, "None chosen for this drone yet."),
+            el("div", {class: "fl-fields"}, el("label", {}, "Capacity in mAh", capacity), el("label", {}, "Cells", cells)),
+            el("div", {class: "fl-actions"}, show, ownOff(t, "battery", ask)),
+            t.chosen && t.from ? el("p", {class: "fl-small"}, "These were on the drone before this page kept a record. What it had before comes from its backup “" + t.from + "”.") : null,
+            el("p", {class: "fl-small"}, "Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write."));
+    }
+
+    // Noise filter: aimed at the motor noise measured in the newest flight log. Choosing writes nothing
+    function noiseFilter(c, ask) {
+        var t = c.own["noise-filter"], m = t.measured;
+        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on))}, el("summary", {}, "Noise filter"),
+            el("p", {class: "fl-small"}, "The motors shake the gyro at a pitch that rises with the throttle. A filter that follows the throttle takes that out, which is what lets the drone be tuned tighter later. It is aimed using a hover from “After a flight”."),
+            ownState(t, "noise-filter", "The noise filter is") || el("p", {}, "Not set for this drone yet."),
+            m ? el("p", {}, "The newest flight log shows the motor noise at " + m.freq + " Hz, at " + t.at + "% throttle" + (t.chosen && t.chosen.freq === m.freq ? ", which is what the filter is aimed at." : "."))
+              : el("p", {class: "fl-small"}, t.on ? "To aim it again, it needs a hover recorded before filtering. " + t.why : t.why),
+            el("div", {class: "fl-actions"},
+                el("button", {type: "button", class: m && !t.chosen ? "main" : "", disabled: !m, onclick: function () { act(ask("own", {set: "noise-filter"}), this); }}, t.chosen ? "Aim it at the newest log instead" : "Show what the filter would change"),
+                ownOff(t, "noise-filter", ask)),
+            el("p", {class: "fl-small"}, "Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. It also makes the log record the gyro after filtering, so the next flight shows how much noise is left."));
+    }
+
+    // The tune in the air (ArduPilot's QuikTune): set up here, flown by the pilot. Locked until the logs show it is safe to try
+    function tuneInAir(c, ask) {
+        var t = c.own["tune-in-the-air"], was = t.chosen || {};
+        var body = [el("p", {class: "fl-small"}, "ArduPilot's QuikTune finds this drone's own gains while it hovers in Loiter. You start it with a switch on the remote: it raises one gain at a time until the drone just begins to shake, backs off, and goes on to the next. HARIS only sets it up on the ground. It never starts it, and takes no part in the flight."),
+            el("ul", {class: "fl-ready"}, t.lines.map(function (r) {
+                return el("li", {class: r.done ? "done" : "open"}, el("span", {"aria-hidden": "true"}, r.done ? "✓" : "○"), r.what, el("span", {class: "fl-small"}, r.done ? " done" : " to do"));
+            }))];
+        if (!t.unlocked) {
+            body.push(el("p", {}, el("strong", {}, "Locked. "), "It opens once both lines above are done: fly, then read the log under “After a flight”."));
+            return el("details", {}, el("summary", {}, "Tune in the air"), body);
+        }
+        var pack = el("select", {}, t.plans.map(function (p) { return el("option", {value: p.seconds, selected: p.seconds === 70}, "about " + p.seconds + " seconds"); }));
+        var says = el("p", {});
+        var plan = function () { says.textContent = t.plans.filter(function (p) { return String(p.seconds) === pack.value; })[0].says; };
+        pack.addEventListener("change", plan); plan();
+        body.push(el("h4", {}, "1. How it fits on a battery"), el("div", {class: "fl-fields"}, el("label", {}, "A battery lasts", pack)), says,
+            el("p", {class: "fl-small"}, "The times come from a simulated drone, with a margin. A real one can be quicker or slower, so land on the battery, not on the plan."));
+        body.push(el("h4", {}, "2. The script"),
+            t.scriptOn ? el("p", {}, el("strong", {}, "On the drone and running."), t.script ? " " + t.script.file + ", copied " + t.script.when + "." : "")
+                : t.script && t.scripts ? el("p", {}, "Copied to the drone " + t.script.when + ". Scripts are on, and it takes a few seconds after a restart to begin: press “Check again” below if this line doesn't change.")
+                : t.script ? el("p", {}, "Copied to the drone " + t.script.when + " (" + t.script.where + "). It starts once scripts are switched on, which is part of step 3.")
+                : el("p", {}, "The script isn't on this drone yet. HARIS fetches the one that belongs to its firmware from ArduPilot and copies it to the memory card. Needs the internet once."),
+            approval(t.script ? "Copy the script again" : "Put the tuning script on the drone", function () { return ask("tuneScript"); }));
+        var channel = el("select", {}, el("option", {value: ""}, "Choose"), t.channels.map(function (n) {
+            var free = t.free.indexOf(n) >= 0 || n === was.channel;
+            return el("option", {value: n, selected: n === was.channel, disabled: !free}, "Channel " + n + (free ? "" : " (in use)"));
+        }));
+        var positions = el("select", {}, el("option", {value: 3, selected: was.positions !== 2}, "Three positions"), el("option", {value: 2, selected: was.positions === 2}, "Two positions"));
+        var axes = el("select", {}, el("option", {value: ""}, "Choose"), t.axes.map(function (a) { return el("option", {value: a.id, selected: a.id === was.axes}, a.name.charAt(0).toUpperCase() + a.name.slice(1)); }));
+        var show = el("button", {type: "button", class: t.chosen ? "" : "main", disabled: !t.chosen, onclick: function () {
+            act(ask("own", {set: "tune-in-the-air", channel: Number(channel.value), axes: Number(axes.value), positions: Number(positions.value)}), this);
+        }}, "Show what these would change");
+        var ready = function () { show.disabled = !(channel.value && axes.value); };
+        channel.addEventListener("change", ready); axes.addEventListener("change", ready);
+        body.push(el("h4", {}, "3. The switch and what to tune"),
+            ownState(t, "tune-in-the-air", "The tune in the air is") || el("p", {}, "Not set up on this drone yet."),
+            el("div", {class: "fl-fields"}, el("label", {}, "A spare switch on the remote", channel), el("label", {}, "That switch has", positions), el("label", {}, "Tune", axes)),
+            el("div", {class: "fl-actions"}, show, ownOff(t, "tune-in-the-air", ask)),
+            el("p", {class: "fl-small"}, "Pick a switch that does nothing else: not the mode switch and not the arming switch. Its channel number is on the remote's own mixer screen. Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. The drone shows some of these settings only once the script is running, so it can take two presses."));
+        body.push(el("h4", {}, "4. In the air"), el("ol", {},
+            ["Calm air, props on, the tune switch low. Take off and hover at about 2 m in Loiter, hands off the sticks.",
+             "Put the tune switch to the middle" + (was.positions === 2 ? " (high, on a two-position switch)" : "") + ". The drone twitches a little as each gain reaches its limit. Moving a stick pauses the tune until 4 seconds after you let go.",
+             was.positions === 2 ? "It saves by itself 10 seconds after it finishes. Stay in the air until then." : "When it has finished, or the battery says land, put the switch high to save. What was finished is kept.",
+             "If it shakes badly or anything looks wrong, put the switch low: every gain goes back to what it was. Landing and disarming without saving also puts them back.",
+             "Land, plug it in, and read the log under “After a flight”. Then open “Starting values for tuning” and press “Keep what the drone has now”, so that this page doesn't offer to undo the tune."
+            ].map(function (w) { return el("li", {}, w); })));
+        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on))}, el("summary", {}, "Tune in the air"), body);
     }
 
     function afterFlight(c, ask) {
@@ -306,7 +402,7 @@
         if (c.stage === "restore") {
             parts.push(el("h4", {}, n ? n + " settings to put back from “" + c.file + "”" : "The drone already matches “" + c.file + "”"));
             if (c.unsure) parts.push(el("p", {}, "This file doesn't say which drone it came from. Make sure it is this one."));
-            if (c.tuning) parts.push(el("p", {class: "fl-trouble"}, "This backup would also change " + c.tuning + (c.tuning === 1 ? " tuning setting" : " tuning settings") + " (filters, gains, battery range or logging). If the drone flies better now than when this backup was saved, loading it takes that away. Look for them in the list below."));
+            if (c.tuning) parts.push(el("p", {class: "fl-trouble"}, "This backup would also change " + c.tuning + (c.tuning === 1 ? " setting" : " settings") + " that " + (c.tuning === 1 ? "was" : "were") + " worked out for this drone (" + c.tuningOf + "). If the drone flies better now than when this backup was saved, loading it takes that away. Look for them in the list below."));
             if (n) {
                 parts.push(changeTable(c.changes), el("p", {class: "fl-small"}, "Calibration stays as it is now. The old settings may have fewer safety checks and no geofence. The drone comes off your list and stops joining HARIS by itself."),
                     approval("Put these back", function () { return ask("restore", {file: c.file}); }));
@@ -341,7 +437,7 @@
                 }),
                 el("p", {class: "fl-small"}, "Ticking or unticking a box writes nothing. The card then shows what would change, and waits for you to press Write. Taking a set off puts back the values this drone had before HARIS wrote the set. If HARIS has no record of those, nothing is offered: load a backup instead.")));
         }
-        if (c.tune && (c.stage === "right" || c.stage === "differs")) parts.push(startingValues(c, ask));
+        if (c.own && (c.stage === "right" || c.stage === "differs")) parts.push(startingValues(c, ask), battery(c, ask), noiseFilter(c, ask), tuneInAir(c, ask));
         parts.push(list("For you to do before it flies", c.todo));
         parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));
 if (c.stage === "right" || c.stage === "differs") parts.push(afterFlight(c, ask));

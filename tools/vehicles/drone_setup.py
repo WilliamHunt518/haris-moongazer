@@ -33,7 +33,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import starting_values
+import own_sets
 
 try:
     from pymavlink import mavutil
@@ -119,7 +119,7 @@ class Profile:
         every = list(self.settings) + [p for x in self.extras.values() for p in x["settings"]]
         bad = [p for p in every if p == SYSID or any(rule.match(p) for rule, _ in CALIBRATION.values())]
         bad += [p for x in self.extras.values() for p in x["settings"] if p in self.settings]
-        bad += [p for p in every if p in starting_values.PARAMS]        # those are chosen for each drone, by its props and battery
+        bad += [p for p in every if p in own_sets.PARAMS]               # those are worked out for each drone (own_sets.py)
         if bad:
             sys.exit("%s must not contain %s: numbers and calibration belong to each drone, and a setting goes in the main "
                      "list or in an extra set, not both" % (path, ", ".join(bad)))
@@ -130,9 +130,9 @@ class Profile:
 
     def about(self, param):
         found = next((x[param] for x in [self.settings] + [e["settings"] for e in self.extras.values()] if param in x), None)
-        if found is None and param in starting_values.LABELS:
-            what, unit = starting_values.LABELS[param]
-            return dict({"what": what}, **({"unit": unit} if unit else {}))
+        if found is None and param in own_sets.LABELS:
+            what, unit = own_sets.LABELS[param]
+            return dict({"what": what, "meansFor": own_sets.MEANS.get(param, {})}, **({"unit": unit} if unit else {}))
         return found or {}
 
     def values(self, drone=None):
@@ -142,8 +142,8 @@ class Profile:
             v.update(old)                   # a set that was taken off this drone: what the drone had before it
         for name in (drone or {}).get("extras") or []:
             v.update({p: s["value"] for p, s in self.extras.get(name, {"settings": {}})["settings"].items()})
-        # Its starting values for tuning, worked out when they were chosen for it
-        v.update(((drone or {}).get("tune") or {}).get("values") or {})
+        # The sets worked out for this drone alone: starting values for tuning, battery, noise filter
+        v.update(own_sets.values(drone))
         if drone and "number" in drone:
             v[SYSID] = drone["number"]
         return v
@@ -155,6 +155,8 @@ class Profile:
         s = self.about(param)
         if "means" in s and same(value, s["value"]):
             return "%s (%s)" % (s["means"], number(value))
+        if int(value) in s.get("meansFor", {}) and value == int(value):
+            return "%s (%s)" % (s["meansFor"][int(value)], number(value))
         if param.startswith("FLTMODE") and value in mavutil.mode_mapping_acm:
             return "%s (%s)" % (mavutil.mode_mapping_acm[value], number(value))
         if param == "FENCE_TYPE":
@@ -499,10 +501,18 @@ def restore_changes(params, saved):
     return {p: v for p, v in saved.items() if p in params and not same(params[p], v) and not ITS_OWN.match(p) and not is_calibration(p)}
 
 
+def hidden(param, params):
+    """Whether the drone isn't showing a setting because the switch of its group is off (INS_HNTCH_FREQ while INS_HNTCH_ENABLE
+    is 0, say). Such a setting has no effect, and can be neither read nor written until the switch is on."""
+    switch = param.rsplit("_", 1)[0] + "_ENABLE"
+    return param not in params and param != switch and params.get(switch) == 0
+
+
 def write_all(board, wanted, before, profile):
     """Writes the settings, the drone's number last because it changes who we are talking to. All of them, or none."""
     done = []
-    order = sorted(wanted, key=lambda p: p == SYSID)
+    # A switch that goes off is written after the settings it hides, the drone's number last of all
+    order = sorted(wanted, key=lambda p: (p == SYSID, p.endswith("_ENABLE") and wanted[p] == 0))
     for p in order:
         if not board.write(p, wanted[p]):
             stuck = [q for q in reversed(done + [p]) if not board.write(q, before[q])]
@@ -511,7 +521,7 @@ def write_all(board, wanted, before, profile):
                           "I couldn't put these back: %s. Use the backup before flying." % ", ".join(stuck)))
         done.append(p)
     after = board.read_all()
-    wrong = [p for p in wanted if p not in after or not same(after[p], wanted[p])]
+    wrong = [p for p in wanted if not hidden(p, after) and (p not in after or not same(after[p], wanted[p]))]
     if wrong:
         raise Problem("These did not stay as written: %s. Don't fly it; plug it in again to retry." % ", ".join(wrong))
     return after

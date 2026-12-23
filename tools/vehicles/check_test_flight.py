@@ -93,7 +93,50 @@ log = lambda **more: dict({"airSeconds": 45, "steadySeconds": 12, "flights": 1, 
                            "ratePerSecond": 400}, **more)
 rows, remarks, step = fl.words(log())
 check("log: a short calm flight is asked for a longer hover next", "for 30 seconds or more" in step and "AltHold" in step and dict((r[0], r[1]) for r in rows)["Shaking, side to side"] == "low (6)", (rows, step))
-check("log: a long level hover moves on to the noise filter", "noise filter" in fl.words(log(steadySeconds=40))[2])
+heard = {"freq": 283, "level": 5.4, "clear": 5.9, "throttle": 0.365, "batches": 29, "rate": 1000, "afterFilter": False, "notch": None, "left": None}
+check("log: with no motor noise recorded, the next hover is asked for and the reason given", "starting values" in fl.words(log(noise={"why": "off"}))[2].lower())
+check("log: a hover with clear motor noise moves on to the noise filter", "283 Hz" in fl.words(log(noise=heard))[2] and "Noise filter" in fl.words(log(noise=heard))[2])
+check("log: faint motor noise is not something to aim a filter at", "Noise filter" not in fl.words(log(noise=dict(heard, clear=1.4)))[2])
+quiet = dict(heard, afterFilter=True, notch=283.0, left=0.1)
+check("log: with the filter on, a Loiter hold is asked for next", "switch to Loiter" in fl.words(log(noise=quiet))[2])
+check("log: a Loiter hold that wandered is tried again before any tuning in the air",
+      "wandered 3.2 m" in fl.words(log(noise=quiet, loiterSeconds=25, loiterError=3.2))[2])
+check("log: a steady Loiter hold with the filter on moves on to the tune in the air",
+      "Tune in the air" in fl.words(log(noise=quiet, loiterSeconds=25, loiterError=0.6))[2] and fl.holds(log(loiterSeconds=25, loiterError=0.6))
+      and not fl.holds(log(loiterSeconds=12, loiterError=0.2)))
+check("log: a good hover is level for 20 seconds without heavy shaking or errors", fl.hovers(log(steadySeconds=22)) and not fl.hovers(log())
+      and not fl.hovers(log(steadySeconds=40, shakeRoll=90.0)) and not fl.hovers(log(steadySeconds=40, errors=["a battery failsafe"])))
+check("log: the motor noise row says what was heard", dict((r[0], r[1]) for r in fl.words(log(noise=heard))[0])["Motor noise"] == "283 Hz, clear (5.4)"
+      and "0.1 left at 283 Hz" in dict((r[0], r[1]) for r in fl.words(log(noise=quiet))[0])["Motor noise"])
+
+import math
+tone = [math.sin(2 * math.pi * 200 * i / 1000) * 3 + math.sin(2 * math.pi * 15 * i / 1000) * 20 for i in range(1024)]
+found = fl.noise([{"at": i, "mul": 1, "rate": 1000.0, "throttle": 0.36, "xyz": (tone, tone, tone)} for i in range(8)], {"INS_LOG_BAT_MASK": 1})
+check("noise: a 200 Hz buzz is found under a much bigger slow wobble", abs(found["freq"] - 200) <= 2 and found["clear"] > 10 and not found["afterFilter"], found)
+check("noise: fast logging and slow logging measure the same wobble", abs(fl.rms([r[1] for r in fl.slowed([(i / 400, 10 * math.sin(2 * math.pi * 2 * i / 400)
+      + 50 * math.sin(2 * math.pi * 200 * i / 400 + 1), 0, 0) for i in range(4000)])]) - 7.07) < 1.2)
+check("noise: too few batches, or none recorded, says why", fl.noise([], {})["why"] == "off" and fl.noise([], {"INS_LOG_BAT_MASK": 1})["why"] == "none")
+
+import noise_filter, quicktune, battery_values
+c = noise_filter.choice({}, {"log": {"noise": heard, "name": "x"}})
+check("filter: aimed at the measured pitch, half as wide, at the measured throttle", noise_filter.values(c, {"INS_LOG_BAT_OPT": 0}) == {
+    "INS_HNTCH_ENABLE": 1, "INS_HNTCH_MODE": 1, "INS_HNTCH_FREQ": 283, "INS_HNTCH_BW": 142, "INS_HNTCH_REF": 0.36, "INS_LOG_BAT_OPT": 2})
+check("filter: a log recorded after filtering can't aim it", noise_filter.choice({}, {"log": {"noise": quiet}}) is None)
+ready = {"passed": {"hover": "a", "hold": "b"}}
+check("tune in the air: locked until a good hover and a filtered Loiter hold are on record",
+      quicktune.choice({"channel": 7, "axes": 1}, {"passed": {"hover": "a"}}) is None and quicktune.choice({"channel": 7, "axes": 1}, {}) is None
+      and quicktune.choice({"channel": 7, "axes": 1}, ready) == {"channel": 7, "axes": 1, "positions": 3})
+check("tune in the air: only a spare channel and a known part can be chosen", quicktune.choice({"channel": 3, "axes": 1}, ready) is None
+      and quicktune.choice({"channel": 7, "axes": 5}, ready) is None)
+v = quicktune.values({"channel": 7, "axes": 1, "positions": 3}, {})
+check("tune in the air: the settings switch scripts on, bind the switch and name the part", v["SCR_ENABLE"] == 1 and v["RC7_OPTION"] == 300 and v["QUIK_AXES"] == 1
+      and v["QUIK_AUTO_SAVE"] == 0 and quicktune.values({"channel": 7, "axes": 7, "positions": 2}, {})["QUIK_AUTO_SAVE"] == 10)
+check("tune in the air: a 70 second battery gets one part a flight, over several batteries", quicktune.plan(70) == ([1, 2, 4], 3, 8)
+      and "between 3 and 8 batteries" in quicktune.plan_words(70) and "switch high first" in quicktune.plan_words(70))
+check("tune in the air: a long battery gets it all at once, a very short one is told what fits instead", quicktune.plan(300) == ([7], 1, 1)
+      and quicktune.plan(45) is None and "bigger battery" in quicktune.plan_words(45))
+check("tune in the air: the script is fetched for the drone's own firmware", quicktune.SOURCE % quicktune.version("ArduCopter 4.7.2")
+      == "https://raw.githubusercontent.com/ArduPilot/ardupilot/Copter-4.7.2/libraries/AP_Scripting/applets/VTOL-quicktune.lua")
 check("log: heavy shaking comes before a longer hover", "shaking a lot" in fl.words(log(shakeRoll=140.0))[2] and "approve" in fl.words(log(shakeRoll=140.0))[2])
 check("log: vibration comes before tuning", fl.words(log(shakeRoll=140.0, vibration=70.0))[2].startswith("Deal with the vibration"))
 check("log: an error the drone logged comes first, in words", fl.words(log(shakeRoll=140.0, vibration=70.0, errors=["a battery failsafe"]))[2].startswith("The drone logged a battery failsafe"))
