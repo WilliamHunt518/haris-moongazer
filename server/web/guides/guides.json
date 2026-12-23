@@ -7,7 +7,7 @@
       "notes": [
         "The front is where the arrow printed on the blue flight controller points: away from the GPS and the battery lead, which are at the back.",
         "The white board behind the flight controller is the speed controller. The numbers printed at its corners are its own motor numbers. They match the drawing above only if the drawing shows the same numbers at the same corners.",
-        "On the 3016 three-blade props these drones carry, the ones marked R belong on the anticlockwise motors. That is the opposite of the usual meaning of R, so check the blade's shape: the higher edge leads.",
+        "Don't go by the letter on a prop alone. On Drone 1 the 3016 three-blade props marked R sit on the clockwise motors (front left and rear right). Check the blade's shape on every motor: the higher edge leads, in the direction the drawing above shows.",
         "The receiver gets its power from the battery, not from the USB cable. With only USB plugged in, expect no radio link."
       ],
       "photos": [

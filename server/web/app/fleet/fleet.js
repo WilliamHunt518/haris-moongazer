@@ -287,13 +287,15 @@
             }));
         }
         if (c.extras && c.extras.length && (c.stage === "right" || c.stage === "differs")) {
-            parts.push(el("details", {open: c.extras.some(function (x) { return x.on; })}, el("summary", {}, "Settings for this drone only"),
+            parts.push(el("details", {open: c.extras.some(function (x) { return x.on || x.goingBack; })}, el("summary", {}, "Settings for this drone only"),
                 c.extras.map(function (x) {
                     var box = el("input", {type: "checkbox", checked: x.on});
                     box.addEventListener("change", function () { act(ask("extra", {extra: x.id, on: box.checked})); });
-                    return [el("label", {class: "fl-check"}, box, " " + x.name), x.why ? el("p", {class: "fl-small"}, x.why) : null];
+                    return [el("label", {class: "fl-check"}, box, " " + x.name), x.why ? el("p", {class: "fl-small"}, x.why) : null,
+                        x.goingBack ? el("p", {class: "fl-trouble"}, "This set is coming off this drone. The changes above put back what the drone had before it. Tick the box there and press Write.") : null,
+                        x.canPutBack ? el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act(ask("extra", {extra: x.id, on: false}), this); }}, "Put back what this set changed")) : null];
                 }),
-                el("p", {class: "fl-small"}, "Ticking a box writes nothing. The card then shows what would change, and waits for you to press Write. Unticking doesn't put the old values back; load a backup for that.")));
+                el("p", {class: "fl-small"}, "Ticking or unticking a box writes nothing. The card then shows what would change, and waits for you to press Write. Taking a set off puts back the values this drone had before HARIS wrote the set. If HARIS has no record of those, nothing is offered: load a backup instead.")));
         }
         parts.push(list("For you to do before it flies", c.todo));
         parts.push(list("The drone's own checks (battery, GPS and radio ones are normal on a cable indoors)", c.complaints));

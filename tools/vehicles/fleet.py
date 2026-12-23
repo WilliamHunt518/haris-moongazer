@@ -187,6 +187,19 @@ class Bench:
     def show(self, key, board, book, params, done=None, saved=None, trouble=None, replug=False):
         """Puts the state of the drone on its card."""
         known = book.drones.get(board.id)
+        # A set that HARIS wrote and that was then unticked is still on the drone: the old values have to go back first
+        for i, e in self.profile.extras.items():
+            if (known and i not in (known.get("extras") or []) and i not in (known.get("putBack") or {}) and self.before_set(known, i)
+                    and all(params.get(p) == s["value"] for p, s in e["settings"].items())):
+                known["putBack"] = dict(known.get("putBack") or {}, **{i: self.before_set(known, i)})
+                book.save()
+        # A set that was taken off this drone is done with once the drone has its old values again
+        back = [i for i, old in ((known or {}).get("putBack") or {}).items() if all(params.get(p) == v for p, v in old.items())]
+        for i in back:
+            known["putBack"].pop(i)
+            (known.get("setUndo") or {}).pop(i, None)
+        if back:
+            book.save()
         wanted = ds.changes(params, self.profile.values(known), self.profile, board.firmware)
         clash = book.owner(board.sysid, other_than=board.id)
         self.cards[key]["done"] = done or self.cards[key].get("done")
@@ -199,6 +212,9 @@ class Bench:
         # The one thing the person does next. Everything else on the card is HARIS's doing, or for later
         if not known:
             step = "Check the number and name below, tick the box and press Set up this drone."
+        elif wanted and any(p in old for old in (known.get("putBack") or {}).values() for p in wanted):
+            step = ("This drone still has the settings of \"%s\", which was taken off it. Look at the old values below, tick the box "
+                    "and press Write to put them back." % self.profile.extras[next(iter(known["putBack"]))]["name"])
         elif wanted:
             step = "Look at the %s below, tick the box and press Write." % ("setting" if len(wanted) == 1 else "%d settings" % len(wanted))
         elif replug:
@@ -226,10 +242,39 @@ class Bench:
                   remote=dict(known.get("remote") or {}, current=self.remote_ok(known, params)) if known else None,
                   ready=self.ready(known, params, wanted, due) if known else None,
                   motorCheck=self.motor_state(key, params) if known else None,
-                  extras=[{"id": i, "name": e["name"], "why": e.get("why"), "on": i in (known.get("extras") or [])}
+                  extras=[{"id": i, "name": e["name"], "why": e.get("why"), "on": i in (known.get("extras") or []),
+                           "goingBack": i in (known.get("putBack") or {}),
+                           "canPutBack": i in (known.get("extras") or []) and bool(self.before_set(known, i))}
                           for i, e in self.profile.extras.items()] if known else [],
                   todo=ds.left_to_do(board, book, dict(params, **wanted), False), complaints=board.own_checks(),
                   backups=self.backups(board.id), saved=saved, trouble=trouble)
+
+    def before_set(self, drone, name):
+        """What this drone had before one of its own sets was written to it, as far as HARIS knows: {setting: value}."""
+        mine = self.profile.extras[name]["settings"]
+        if (drone.get("setUndo") or {}).get(name):
+            return drone["setUndo"][name]
+        # A drone set up before that record was kept: what its last setup changed, if that was this set
+        old = {p: v for p, v in (drone.get("undo") or {}).items() if p in mine}
+        return old if any(v != mine[p]["value"] for p, v in old.items()) else {}
+
+    def choose_set(self, key, x):
+        """Ticks or unticks a set of settings for this drone only. It only notes the choice: the card then shows what would change,
+        and nothing is written without the usual press. Unticking a set that was written asks for the old values back."""
+        book, name = ds.Book(self.a.data), str(x.get("extra") or "")
+        drone = book.drones.get(x.get("board"))
+        if key in self.cards and drone and name in self.profile.extras:
+            self.set_choice(drone, name, bool(x.get("on")))
+            book.save()
+            self.inspect(key)
+
+    def set_choice(self, drone, name, on):
+        chosen, back = set(drone.get("extras") or []), dict(drone.get("putBack") or {})
+        if on:
+            back.pop(name, None)
+        elif name in chosen and self.before_set(drone, name):
+            back[name] = self.before_set(drone, name)
+        drone.update(extras=sorted(chosen | {name} if on else chosen - {name}), putBack=back)
 
     def rows(self, wanted, params):
         return [{"param": p, "what": self.profile.label(p), "from": self.profile.show(p, params[p]), "to": self.profile.show(p, v)}
@@ -262,6 +307,13 @@ class Bench:
             if board.id != x.get("board") or digest(ds.changes(params, shown, self.profile, board.firmware)) != x.get("approve"):
                 raise ds.Problem("The drone isn't as it was when you looked. Nothing was changed. Check it again.")
             wanted = ds.changes(params, ds.agreed_for(drone, self.profile), self.profile, board.firmware)
+            # What each of its own sets is about to change, kept so that the set can be taken off again
+            was = dict(drone.get("setUndo") or {})
+            for i in drone.get("extras") or []:
+                old = {p: params[p] for p in self.profile.extras.get(i, {"settings": {}})["settings"] if p in wanted}
+                if old and i not in was:
+                    was[i] = old
+            drone = dict(drone, setUndo=was)
             ds.remember(book, board, drone, params, undo={p: params[p] for p in wanted})
             after = ds.write_all(board, wanted, params, self.profile) if wanted else params
             ds.remember(book, board, drone, after, undo={p: params[p] for p in wanted})
@@ -411,14 +463,19 @@ class Bench:
                                                                     spun=False, power=MOTOR_POWER[0], more=False))
             return
         del self.motor[key]
-        ok, text, extra = ds.motor_verdict(st["settings"], st["answers"])
         book = ds.Book(self.a.data)
         drone = book.drones.get(x.get("board"))
+        mine = (drone or {}).get("extras") or []
+        others = [("putBack", i, self.profile.extras[i]["name"], dict(st["settings"], **self.before_set(drone, i)))
+                  for i in mine if i in self.profile.extras and self.before_set(drone, i)]
+        others += [("extra", i, e["name"], dict(st["settings"], **{p: s["value"] for p, s in e["settings"].items()}))
+                   for i, e in self.profile.extras.items() if i not in mine]
+        ok, text, other = ds.motor_verdict(st["settings"], st["answers"], others)
         if drone:
             drone["motors"] = {"ok": ok, "text": text, "when": time.strftime("%Y-%m-%d %H:%M"), "answers": st["answers"],
                                "settings": [st["settings"][p] for p in ds.MOTOR_SETTINGS]}
-            if extra in self.profile.extras:
-                drone["extras"] = sorted(set(drone.get("extras") or []) | {extra})
+            if other:
+                self.set_choice(drone, other[1], other[0] == "extra")
             book.save()
         self.inspect(key)
 
@@ -548,13 +605,7 @@ class Fleet:
             self.bench.motor.pop(key, None)
             self.bench.inspect(key)
         elif kind == "extra":
-            # Only notes the choice. The card then shows what it would change, and nothing is written without the usual press
-            book, name = ds.Book(self.a.data), str(x.get("extra") or "")
-            if key in self.bench.cards and x.get("board") in book.drones and name in self.bench.profile.extras:
-                chosen = set(book.drones[x["board"]].get("extras") or [])
-                book.drones[x["board"]]["extras"] = sorted(chosen | {name} if x.get("on") else chosen - {name})
-                book.save()
-                self.bench.inspect(key)
+            self.bench.choose_set(key, x)
         elif kind == "guide":
             book, name = ds.Book(self.a.data), str(x.get("guide") or "")
             if x.get("board") in book.drones and re.fullmatch(r"[\w-]{0,40}", name):

@@ -234,7 +234,7 @@ def own_settings(sim):
     name, profile = "motors-reversed-betaflight", sim.bench.profile
     check("an extra set is not part of every drone's settings",
           "FRAME_TYPE" not in profile.values({"number": 2}) and profile.values({"number": 1, "extras": [name]})["FRAME_TYPE"] == 18)
-    sim.set(SERVO1_FUNCTION=36, SERVO2_FUNCTION=33, SERVO3_FUNCTION=34, SERVO4_FUNCTION=35)       # as Drone 1 was found
+    sim.set(FRAME_TYPE=1, SERVO1_FUNCTION=36, SERVO2_FUNCTION=33, SERVO3_FUNCTION=34, SERVO4_FUNCTION=35)       # a quad X in Betaflight's motor order
     sim.bench.inspect(sim.key)
     check("without the extra set, the page leaves the motor layout alone", sim.card["stage"] == "right" and not sim.card["changes"], sim.card)
 
@@ -253,12 +253,23 @@ def own_settings(sim):
     check("after the press they are written, the drone restarted and read back",
           [now[p] for p in sorted(offered)] == [18, 33, 34, 35, 36] and sim.card["stage"] == "right" and "restarted" in sim.card["done"], sim.card)
     check("the drawing follows the drone's new layout", sim.card["frame"]["motors"] == ds.QUADS[18] and sim.card["extras"][0]["on"], sim.card["frame"])
-    choose(False)
-    check("unticking it does not offer the old values back", sim.card["stage"] == "right" and not sim.card["changes"] and sim.params()["FRAME_TYPE"] == 18, sim.card)
+    check("a set that HARIS wrote can be put back", sim.card["extras"][0]["canPutBack"] and not sim.card["extras"][0]["goingBack"], sim.card["extras"])
+    sim.bench.choose_set(sim.key, dict(sim.pressed(), extra=name, on=False))
+    back = {c["param"]: c["to"] for c in sim.card["changes"]}
+    check("taking it off shows the old values going back, and writes nothing", sim.card["stage"] == "differs" and set(back) == offered
+          and sim.card["extras"][0]["goingBack"] and not sim.card["extras"][0]["on"] and sim.params()["FRAME_TYPE"] == 18 and "still has the settings" in sim.card["step"]
+          and not [r for r in sim.card["ready"] if r["done"] and "Settings" in r["what"]], sim.card)
+    choose(False)                           # as a page before this record was kept left it: unticked, nothing else
+    check("a set that was only unticked, and is still on the drone, is not called matching", sim.card["stage"] == "differs" and set(
+        c["param"] for c in sim.card["changes"]) == offered and "still has the settings" in sim.card["step"], sim.card)
+    sim.bench.choose_set(sim.key, dict(sim.pressed(), extra=name, on=True))
+    check("ticking it again drops that", sim.card["stage"] == "right" and not sim.card["changes"] and not sim.card["extras"][0]["goingBack"], sim.card)
 
 
-# A drone wired as Drone 1 was found: Betaflight's motor order, every motor turning the other way. Output: [corner, clockwise?]
+# A quad in Betaflight's motor order with every motor turning the other way to quad X. Output: [corner, clockwise?]
 REVERSED = {1: ["rear right", False], 2: ["front right", True], 3: ["rear left", True], 4: ["front left", False]}
+# As the real Drone 1 is: a standard quad X in Betaflight's motor order, which its outputs 36/33/34/35 already allow for
+AS_FOUND = {1: ["rear right", True], 2: ["front right", False], 3: ["rear left", False], 4: ["front left", True]}
 
 
 def motor_check(sim, real, see=None):
@@ -307,9 +318,9 @@ def motors(sim):
     check("motors: a drone built as its settings say passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and "Remote check" in sim.card["step"], sim.card)
     check("motors: the drone is left disarmed", not sim.hands.armed)
 
-    sim.set(FRAME_TYPE=1, SERVO1_FUNCTION=36, SERVO2_FUNCTION=33, SERVO3_FUNCTION=34, SERVO4_FUNCTION=35)       # as Drone 1 was found
-    sim.hands.listen(2.5)                   # the drone takes a new layout within a second when disarmed
-    sim.bench.inspect(sim.key)
+    sim.bench.choose_set(sim.key, dict(sim.pressed(), extra="motors-reversed-betaflight", on=False))
+    sim.bench.set_up(sim.key, sim.pressed())                    # the set comes off: back to quad X in Betaflight's motor order
+    sim.back()
     check("motors: after the motor settings change, the check is out of date", not sim.card["motors"]["current"] and "Motor check" in str(sim.card["step"]), sim.card)
     sim.bench.motor_spin(sim.key, sim.pressed())
     sim.bench.motor_answer(sim.key, dict(sim.pressed(), none=True))
@@ -324,23 +335,45 @@ def motors(sim):
     motor_check(sim, REVERSED)
     check("motors: once they are written, the same drone passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and sim.card["stage"] == "right", sim.card)
 
+    # What happened on the real Drone 1: the reversed set was written to a drone that was right all along
+    outputs = motor_check(sim, AS_FOUND)
+    back = {c["param"] for c in sim.card["changes"]}
+    check("motors: a set that doesn't suit the drone fails in plain words, and the old values are shown, not written",
+          not sim.card["motors"]["ok"] and "nothing is wrong with the motors" in sim.card["motors"]["text"] and "What to do" in sim.card["motors"]["text"]
+          and sim.card["stage"] == "differs" and back == offered and sim.card["extras"][0]["goingBack"] and sim.params()["FRAME_TYPE"] == 18, (outputs, sim.card))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("motors: after the press the drone has what it had before the set, read back",
+          [now[p] for p in sorted(offered)] == [1, 36, 33, 34, 35] and sim.card["stage"] == "right" and not sim.card["extras"][0]["on"]
+          and not sim.card["extras"][0]["goingBack"] and not sim.card["extras"][0]["canPutBack"], (now["FRAME_TYPE"], sim.card))
+    check("motors: and the motor check is out of date", not sim.card["motors"]["current"] and "Motor check" in str(sim.card["step"]), sim.card)
+    motor_check(sim, AS_FOUND)
+    check("motors: with its old settings that drone passes", sim.card["motors"]["ok"] and sim.card["motors"]["current"] and not sim.card["changes"], sim.card)
 
-def remote_person(sim, wrong=False):
-    """Someone with the remote, doing what the page asks. With wrong, a remote that doesn't suit the drone."""
+
+def remote_person(sim, wrong=False, slip=False):
+    """Someone with the remote, doing what the page asks, sticks moving at a hand's pace. With wrong, a remote that doesn't suit
+    the drone. With slip, someone who pushes the roll stick the wrong way the first time."""
     ov, did, began = [1500, 1500, 1000, 1500, 1000, 1000, 0, 0], set(), {}
+    at, last = list(ov), ""
     t = threading.Thread(target=sim.bench.remote, args=(sim.key, sim.pressed()))
     t.start()
     while t.is_alive():
         say = sim.card.get("message") or ""
-        first = say not in did
-        did.add(say)
         began.setdefault(say, time.time())
+        if time.time() - began[say] < 0.8:                      # still reading the new line, hands carrying on with the last one
+            say = last
+        first, last = say not in did, say
+        did.add(say)
         if "throttle stick all the way up" in say:
-            ov[2] = 1900
+            ov[2] = 1950
         elif "throttle stick all the way down" in say:
             ov[2] = 1000
+        elif "throttle stick to the middle" in say:
+            ov[2] = 1500
         elif "roll stick" in say:
-            ov[0] = 1900
+            ov[0] = 1100 if slip and "Once more" not in say else 1900
         elif "pitch stick" in say:
             ov[1] = 1900 if wrong else 1100
         elif "yaw stick" in say:
@@ -359,9 +392,12 @@ def remote_person(sim, wrong=False):
                 sim.set(SIM_RC_FAIL=1)                          # ...which then goes silent
         elif "remote on again" in say and first:
             sim.set(SIM_RC_FAIL=0)
+        # Sticks take a second or more to get there; switches, and a remote going off, don't
+        at = [v if k > 3 or not v or not at[k] else at[k] + max(-40, min(40, v - at[k])) for k, v in enumerate(ov)]
         if any(ov) or first:                                    # once released, silence: any override counts as a remote that is on
-            sim.hands.m.mav.rc_channels_override_send(sim.hands.sysid, 1, *ov)
+            sim.hands.m.mav.rc_channels_override_send(sim.hands.sysid, 1, *at)
         sim.hands.listen(0.1)
+    sim.said = sorted(did)
     return sim.card
 
 
@@ -372,6 +408,9 @@ def remote_right(sim):
     check("remote: it notes the switch positions and how soon the drone noticed the remote going off",
           any("Stabilize, Alt Hold, Loiter" in n for n in r.get("notes", [])) and any("noticed after" in n for n in r.get("notes", [])), r)
     check("remote: nothing was changed on the drone, and it is disarmed", not sim.hands.armed)
+    card = remote_person(sim, slip=True)
+    check("remote: a stick pushed the wrong way once is asked for again, not called reversed", card["remote"]["ok"] and not card["remote"]["findings"]
+          and any("Once more" in m for m in sim.said), (card["remote"], sim.said[-12:]))
     done = {x["what"]: x["done"] for x in card["ready"]}
     book = ds.Book(sim.bench.a.data).drones[card["board"]]
     check("ready to fly: the list shows the remote done and the motors open, and the drone's entry says so too",
@@ -398,7 +437,9 @@ def remote_right(sim):
 def remote_wrong(sim):
     card = remote_person(sim, wrong=True)
     found = " ".join((card.get("remote") or {}).get("findings", []))
-    check("remote: a pitch stick the wrong way round is found", "pitch stick is the wrong way round" in found, card)
+    check("remote: a pitch stick the wrong way round is found after asking twice, and the remote is named first",
+          "pitch stick read the wrong way round for the drone, twice" in found and "on the remote first" in found, card)
+    check("remote: the throttle and yaw sticks, moved at a hand's pace, are not blamed", "throttle" not in found and "yaw" not in found, found)
     check("remote: a mode switch on another channel is found, and named", "didn't move channel 5" in found and "channel 6 did move" in found, found)
     check("remote: a drone that doesn't notice the remote going off is found", "didn't notice that the remote was switched off" in found, found)
     check("remote: so it fails, and stays open on the list", not card["remote"]["ok"] and not {x["what"]: x["done"] for x in card["ready"]}["Remote check"], card)
