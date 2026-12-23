@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import drone_setup as ds
 import fleet
 import mavlink_adapter
+import starting_values as sv
 
 HERE = Path(__file__).resolve().parent
 SITL, DEFAULTS = (Path(p).expanduser().resolve() for p in sys.argv[1:3])
@@ -266,6 +267,72 @@ def own_settings(sim):
     check("ticking it again drops that", sim.card["stage"] == "right" and not sim.card["changes"] and not sim.card["extras"][0]["goingBack"], sim.card)
 
 
+def starting(sim):
+    """Starting values for tuning: chosen per drone, shown first, written on the usual press, and taken off again."""
+    as_found = {p: v for p, v in sim.params().items() if p in sv.PARAMS}
+    choice = {"props": "5", "cells": 4, "halved": 1}
+    check("starting values: the settings are ones this firmware has, and none is in everyone's set",
+          set(as_found) == set(sv.PARAMS) and not set(sv.PARAMS) & set(sim.bench.profile.values({"number": 1})), sorted(set(sv.PARAMS) - set(as_found)))
+    sim.bench.inspect(sim.key)
+    check("starting values: none chosen, so the page asks for none", sim.card["tune"]["chosen"] is None and not sim.card["changes"], sim.card["tune"])
+    # As the real Drone 1 is: the values were written by another tool, after this drone's last backup
+    wrote = sv.values(choice, sim.params())
+    sim.set(**wrote)
+    sim.bench.choose_tune(sim.key, dict(sim.pressed(), **choice))
+    t = sim.card["tune"]
+    check("starting values: values already on the drone are recognised, with nothing to write", sim.card["stage"] == "right" and t["on"]
+          and t["chosen"] == choice and "halved" in t["says"], sim.card)
+    check("starting values: what the drone had before them is found in its own backup", t["canPutBack"] and t["from"], t)
+    sim.set(ATC_RAT_RLL_P=0.2)
+    sim.bench.inspect(sim.key)
+    check("starting values: a tuning setting changed behind the page's back now shows as not matching",
+          [c["param"] for c in sim.card["changes"]] == ["ATC_RAT_RLL_P"] and not sim.card["tune"]["on"]
+          and not [r for r in sim.card["ready"] if r["done"] and "Settings" in r["what"]], sim.card["changes"])
+    sim.set(ATC_RAT_RLL_P=wrote["ATC_RAT_RLL_P"])
+    sim.bench.inspect(sim.key)
+    old = next(b["file"] for b in sim.card["backups"])
+    sim.bench.restore(sim.key, dict(sim.pressed(), file=old), False)
+    differ = len([p for p in wrote if not ds.same(wrote[p], as_found[p])])
+    check("starting values: comparing with a backup from before them warns that it would undo them",
+          sim.card["stage"] == "restore" and sim.card["tuning"] == differ >= 15, (sim.card.get("tuning"), differ))
+    sim.bench.inspect(sim.key)
+    sim.bench.choose_tune(sim.key, dict(sim.pressed(), on=False))
+    back = {c["param"] for c in sim.card["changes"]}
+    check("starting values: taking them off shows the old values going back, and writes nothing", sim.card["stage"] == "differs"
+          and len(back) == differ and sim.card["tune"]["goingBack"] and sim.params()["INS_GYRO_FILTER"] == 80, sim.card["changes"])
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("starting values: after the press the drone is as it was found", all(ds.same(now[p], v) for p, v in as_found.items())
+          and sim.card["stage"] == "right" and not sim.card["tune"]["goingBack"] and not sim.card["tune"]["chosen"],
+          {p: (now[p], v) for p, v in as_found.items() if not ds.same(now[p], v)})
+    # A drone that never had them: chosen, shown, written, then changed
+    big = {"props": "10", "cells": 6, "halved": 0}
+    sim.bench.choose_tune(sim.key, dict(sim.pressed(), **big))
+    offered = {c["param"]: c["to"] for c in sim.card["changes"]}
+    check("starting values: choosing shows the changes in plain words, and writes nothing", sim.card["stage"] == "differs"
+          and offered.get("INS_GYRO_FILTER") == "40 Hz" and offered.get("MOT_BAT_VOLT_MAX") == "25.2 V" and "ATC_RAT_RLL_P" not in offered
+          and not sim.card["tune"]["on"] and ds.same(sim.params()["INS_GYRO_FILTER"], as_found["INS_GYRO_FILTER"]), sim.card["changes"])
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("starting values: after the press they are on the drone and can be taken off", now["INS_GYRO_FILTER"] == 40 and ds.same(now["MOT_BAT_VOLT_MIN"], 19.8)
+          and int(now["LOG_BITMASK"]) & 1 and sim.card["tune"]["on"] and sim.card["tune"]["canPutBack"] and sim.card["stage"] == "right", sim.card)
+    sim.bench.choose_tune(sim.key, dict(sim.pressed(), **dict(big, halved=2)))
+    check("starting values: halving the gains twice asks for the six gains only", sorted(c["param"] for c in sim.card["changes"]) == sorted(
+        "ATC_RAT_%s_%s" % (a, g) for a in ("RLL", "PIT") for g in "PID") and ds.same(sim.bench.profile.values(ds.Book(sim.bench.a.data).drones[sim.card["board"]])["ATC_RAT_PIT_D"], 0.0009), sim.card["changes"])
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    sim.bench.choose_tune(sim.key, dict(sim.pressed(), on=False))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    now = sim.params()
+    check("starting values: taken off after two changes, the drone is again as it was found", all(ds.same(now[p], v) for p, v in as_found.items()),
+          {p: (now[p], v) for p, v in as_found.items() if not ds.same(now[p], v)})
+    check("starting values: a choice that makes no sense is refused", sv.choice({"props": "7", "cells": 4}) is None and sv.choice({"props": "5", "cells": 0}) is None
+          and sv.choice({"props": "5", "cells": 4, "halved": 9}) is None)
+
+
 # A quad in Betaflight's motor order with every motor turning the other way to quad X. Output: [corner, clockwise?]
 REVERSED = {1: ["rear right", False], 2: ["front right", True], 3: ["rear left", True], 4: ["front left", False]}
 # As the real Drone 1 is: a standard quad X in Betaflight's motor order, which its outputs 36/33/34/35 already allow for
@@ -499,7 +566,8 @@ try:
                   pool.submit(failed_then_restarted, sims[3])]:
             j.result()
     with ThreadPoolExecutor() as pool:
-        for j in [pool.submit(lambda: (own_settings(sims[2]), motors(sims[2]))), pool.submit(remote_right, sims[3]), pool.submit(remote_wrong, sims[0])]:
+        for j in [pool.submit(lambda: (own_settings(sims[2]), motors(sims[2]))), pool.submit(remote_right, sims[3]), pool.submit(remote_wrong, sims[0]),
+                  pool.submit(starting, sims[1])]:
             j.result()
     flight_log_fetch(sims[1], sims[2])
 finally:

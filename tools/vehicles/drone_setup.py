@@ -33,6 +33,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import starting_values
+
 try:
     from pymavlink import mavutil
 except ImportError:
@@ -117,6 +119,7 @@ class Profile:
         every = list(self.settings) + [p for x in self.extras.values() for p in x["settings"]]
         bad = [p for p in every if p == SYSID or any(rule.match(p) for rule, _ in CALIBRATION.values())]
         bad += [p for x in self.extras.values() for p in x["settings"] if p in self.settings]
+        bad += [p for p in every if p in starting_values.PARAMS]        # those are chosen for each drone, by its props and battery
         if bad:
             sys.exit("%s must not contain %s: numbers and calibration belong to each drone, and a setting goes in the main "
                      "list or in an extra set, not both" % (path, ", ".join(bad)))
@@ -126,7 +129,11 @@ class Profile:
                      "would cross the geofence" % (path, home, top))
 
     def about(self, param):
-        return next((x[param] for x in [self.settings] + [e["settings"] for e in self.extras.values()] if param in x), {})
+        found = next((x[param] for x in [self.settings] + [e["settings"] for e in self.extras.values()] if param in x), None)
+        if found is None and param in starting_values.LABELS:
+            what, unit = starting_values.LABELS[param]
+            return dict({"what": what}, **({"unit": unit} if unit else {}))
+        return found or {}
 
     def values(self, drone=None):
         """The settings agreed for this drone: everyone's, plus the extra sets chosen for it. For a drone on the list, its number too."""
@@ -135,6 +142,8 @@ class Profile:
             v.update(old)                   # a set that was taken off this drone: what the drone had before it
         for name in (drone or {}).get("extras") or []:
             v.update({p: s["value"] for p, s in self.extras.get(name, {"settings": {}})["settings"].items()})
+        # Its starting values for tuning, worked out when they were chosen for it
+        v.update(((drone or {}).get("tune") or {}).get("values") or {})
         if drone and "number" in drone:
             v[SYSID] = drone["number"]
         return v
@@ -153,7 +162,7 @@ class Profile:
             return "%s (%s)" % (", ".join(shapes) or "none", number(value))
         if param.endswith("_ENABLE") and value == 0:
             return "off (0)"
-        return number(value) + (" " + s["unit"] if "unit" in s else "")
+        return "%.7g" % value + (" " + s["unit"] if "unit" in s else "")       # for reading: without the noise of a 32-bit float
 
 
 class NoPort(Problem):
