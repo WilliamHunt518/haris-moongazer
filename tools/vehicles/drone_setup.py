@@ -600,7 +600,8 @@ def left_to_do(board, book, params, mode_switch_changed):
         todo.append("Decide what it does if it loses the laptop. That failsafe is off.")
     elif params.get("FS_GCS_ENABLE") == 7:
         todo.append("If it loses the laptop while HARIS is flying it, it stops and hovers in Brake mode, where the sticks do nothing. "
-                    "To take over, move the mode switch to another position (out of Loiter and back, if it is already there).")
+                    "To take over, move the mode switch to another position and leave it there for about half a second: a quicker flick is "
+                    "ignored. If it is already in Loiter, go to the middle, wait half a second, then go back.")
     return todo
 
 
