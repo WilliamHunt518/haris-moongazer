@@ -77,7 +77,7 @@ final class GuidedFlight {
     private final File switches;
 
     private Step step;
-    private boolean flown, wasArmed, over;
+    private boolean flown, wasArmed, over, noGps;
     private String prompt = "", detail = "", spoken = "";
     private long spokenAt;
     private final List<Map<String, Object>> lines = new ArrayList<>();
@@ -472,8 +472,16 @@ final class GuidedFlight {
         boolean pilot = "pilot".equals(l.agent.getControl()), away = position != Position.FLY;
         String why = job.task.getStatus() == Task.STATUS_DONE ? "done" : pilot ? away ? "stopped, you took it back" : "stopped, you took over"
                 : l.lowBattery ? "stopped, the battery is low" : !stillGiven(l) ? l.batteryNote.isEmpty() ? "stopped, it is no longer its task" : "not flown, the battery won't last for it"
-                : l.override != null || l.awaitGo ? "stopped on the laptop" : null;
+                : l.override != null || l.awaitGo ? "stopped on the laptop" : VehicleGateway.brokenOff(l) != null ? "stopped, " + VehicleGateway.brokenOff(l) : null;
         if (why == null) return;
+        if (!pilot && VehicleGateway.brokenOff(l) != null) {
+            try {
+                gateway.operatorCommand(vehicle, "hold");            // the next stretch of the route would set it off again
+            } catch (VehicleGateway.Refused e) {
+                // it is no longer in the mission: nothing to hold
+            }
+            if (withoutGps(what() + " " + why)) return;
+        }
         if (why.equals("done")) whenFlown.run();
         go(pilot ? Step.MIDDLE_FIRST : Step.HOLDING);
         if (pilot && braking(remote)) return;            // nobody took over: waitForMiddle says what to do
@@ -498,6 +506,7 @@ final class GuidedFlight {
             detail = "Throttle stick in the middle first.";
             say("path finished, holding. S D to the middle to take it back", true);
         } else {
+            if (!pilot && withoutGps(note.replaceFirst("^Path", "path"))) return;
             go(pilot ? Step.MIDDLE_FIRST : Step.HOLDING);
             if (braking(remote)) return;                 // nobody took over: waitForMiddle says what to do
             prompt = note + (away ? "" : ". Put SD in the middle");
@@ -506,6 +515,19 @@ final class GuidedFlight {
         }
     }
 
+    /** Stopped because of the GPS: SD's middle would mean Loiter, which needs one, so the pilot is sent to SG's middle. */
+    private boolean withoutGps(String stopped) {
+        if (!stopped.contains("GPS")) return false;
+        go(Step.HOLDING);
+        noGps = true;
+        String text = stopped + ". Take over with S G, to the middle, and fly it by hand";
+        prompt = text;
+        detail = NO_GPS;
+        say(text, true);
+        return true;
+    }
+
+    private static final String NO_GPS = "SG in the middle keeps the height by itself but drifts, and needs no GPS. SD's middle means Loiter, which does.";
     private static final String BRAKING = "it stopped by itself. Take it back with S G: middle, then back";
     private static final String STICKS_DEAD = "The drone is in Brake, for example because it lost the laptop. The sticks do nothing until SG has moved.";
 
@@ -516,6 +538,8 @@ final class GuidedFlight {
     /** Until the switch is in the middle and the pilot has the drone. */
     private void waitForMiddle(VehicleGateway.Link l, Map<?, ?> remote) {
         boolean pilot = "pilot".equals(l.agent.getControl());
+        if (pilot) noGps = false;
+        if (noGps) return;                               // the last thing said stands
         if (braking(remote)) ask(BRAKING, STICKS_DEAD, false);
         else if (Boolean.TRUE.equals(remote.get("waitsForThrottle"))) {
             stepSince = gateway.clock();                 // it comes back once the stick is right: count from then

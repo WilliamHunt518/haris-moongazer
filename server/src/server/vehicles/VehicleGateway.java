@@ -102,6 +102,8 @@ public class VehicleGateway {
         boolean lowReported;                 // its last report still said so
         boolean lowBattery;                  // it has started its own low-battery landing: HARIS leaves it alone
         String fitTask = "";                 // the task last checked against the pack and sent
+        long failedCommand = -1;             // the command the drone refused or broke off, and why
+        String failedWhy = "";
         String batteryNote = "";             // why a task was not sent
         // Repeating a flown path (FlownPath). While path is set, override is "path"
         FlownPath recording;                 // what the pilot is flying now, if it is being recorded
@@ -389,6 +391,8 @@ public class VehicleGateway {
                     if ("done".equals(status)) endPath(link, null);
                     else if ("rejected".equals(status) || "failed".equals(status)) endPath(link, clean(c.get("reason"), status));
                 }
+                link.failedCommand = "rejected".equals(status) || "failed".equals(status) ? n.longValue() : -1;
+                link.failedWhy = clean(c.get("reason"), status);
                 if ("rejected".equals(status) || "failed".equals(status))
                     link.agent.setVehicleMessage("Vehicle " + status + " command " + n.longValue() + ": " + clean(c.get("reason"), ""));
             }
@@ -402,6 +406,11 @@ public class VehicleGateway {
         resp.put("command", link.command);
         if (guiding && !guided.isOver()) resp.put("guide", guided.forAdapter());
         return resp;
+    }
+
+    /** Why the drone refused or broke off the command it has now, or null. */
+    static String brokenOff(Link l) {
+        return l.command != null && l.command.get("id") instanceof Number id && id.longValue() == l.failedCommand ? l.failedWhy : null;
     }
 
     /** Operator command for one vehicle: hold, rth (return home), or resume (follow the allocation again). */
