@@ -76,6 +76,9 @@ public class Allocator {
                 agent.setWorking(true);
                 carryingScans.put(agent.getId(), agent.getAllocatedTaskId());
                 tasksToAllocate.remove(agent.getTask());
+            } else if (agent.getTask() != null && agent.getTask().getType() == Task.TASK_PATH) {
+                // Remove, but it keeps the path it was given
+                carryingScans.put(agent.getId(), agent.getAllocatedTaskId());
             } else {
                 // Keep
                 newAgentsToAllocate.add(agent);
@@ -91,7 +94,8 @@ public class Allocator {
 
         //tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_DEEP_SCAN || task.getType() == Task.TASK_GROUND && ((DeepScanTask) task).isBeingWorked());
         // Rescue (ground) tasks are for the ground crews, which pick them up themselves; drones never take them
-        tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_GROUND);
+        // A path belongs to the drone a person gives it to
+        tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_GROUND || task.getType() == Task.TASK_PATH);
 
         String allocationMethod = simulator.getState().getAllocationMethod();
 
@@ -366,7 +370,7 @@ public class Allocator {
         Task task = simulator.getState().getTask(taskId);
         if (task != null) {
             if (overwrite) {
-                if (task.getType() == Task.TASK_WAYPOINT || task.getType() == Task.TASK_MONITOR) {
+                if (task.getType() == Task.TASK_WAYPOINT || task.getType() == Task.TASK_MONITOR || task.getType() == Task.TASK_PATH) {
                     simulator.getState().getTempAllocation().entrySet().removeIf(entry -> entry.getValue().equals(taskId));
                 }
             }

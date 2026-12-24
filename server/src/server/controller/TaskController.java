@@ -87,6 +87,14 @@ public class TaskController extends AbstractController {
         }
     }
 
+    /** A path still to be recorded, starting about here (PathTask.setPath fills it in). */
+    public synchronized server.model.task.PathTask createPathTask(Coordinate start) {
+        server.model.task.PathTask task = new server.model.task.PathTask(generateUID(), start);
+        simulator.getState().add(task);
+        LOGGER.info(String.format("%s; CRPA; Created new path task (id, lat, lng); %s; %s; %s", simulator.getState().getTime(), task.getId(), start.getLatitude(), start.getLongitude()));
+        return task;
+    }
+
     public synchronized Task createPatrolTask(List<Coordinate> path) {
         String id = generateUID();
         Task task = PatrolTask.createTask(id, path);

@@ -39,6 +39,7 @@ public abstract class Task extends MObject implements Serializable {
     public static final int TASK_VISIT = 6;
     public static final int TASK_GROUND = 7;
     public static final int TASK_SCOUT = 8;  // Progressive-resolution scouting (ScoutTask)
+    public static final int TASK_PATH = 9;   // A path one real drone has been flown along, or one drawn for it (PathTask)
 
 
     //Used in client

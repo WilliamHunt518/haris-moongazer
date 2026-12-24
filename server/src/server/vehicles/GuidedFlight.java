@@ -1,0 +1,549 @@
+package server.vehicles;
+
+import server.model.Coordinate;
+import tool.GsonUtils;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * Recording a path and flying it, worked from a three-position switch on the remote with HARIS talking the pilot through it, so
+ * that nobody touches the laptop between take-off and landing (docs/real-vehicles.md, "From the remote").
+ *
+ * <p>Away from the pilot records, the middle is the pilot flying, towards the pilot has HARIS fly the path. The laptop is used
+ * once, on the ground, to start it. The rules that keep it safe:
+ * <ul>
+ *   <li>A position counts only when it was reached from the middle, and the middle only once it has been seen for a moment. So a
+ *       switch that was left over, knocked right across, or flicked too fast for the link does nothing but say so.</li>
+ *   <li>Leaving "fly" gives the drone back to the pilot. The adapter does that by itself, without waiting for HARIS.</li>
+ *   <li>The flight mode switch always wins. After a take-over, or anything else that breaks a path off, nothing starts again
+ *       until the switch has been in the middle.</li>
+ *   <li>It ends when the drone is disarmed: the next flight has to be started on the laptop.</li>
+ * </ul>
+ * Only the gateway calls this, holding its lock.
+ */
+final class GuidedFlight {
+
+    enum Step { LEARN, TAKE_OFF, READY, RECORDING, TO_START, HANDING_OVER, FLYING, HOLDING, MIDDLE_FIRST }
+
+    enum Position { RECORD, MIDDLE, FLY }
+
+    static final int MOVED = 300, NEAR = 150;    // microseconds; NEAR as in the adapter
+    static final long SETTLED_MS = 1000;                     // the drone must be ready and still for this long
+    static final long SWITCH_MS = 300;                       // a position counts after this long; reports come every quarter of a second
+    static final long PATIENCE_MS = 45000;                   // "fly" lapses if the drone isn't ready for it in this time
+    static final long HANDOVER_MS = 5000;                    // no answer to a hand-over within this: it is refused
+    static final long STEADY_MS = 1500;                      // held by HARIS this long before the path starts
+    static final long AGAIN_MS = 6000;                       // before a direction that has changed is said again
+    static final double STILL = 0.6;                         // m/s
+    static final double NEAR_START = 2.8;                    // metres; the gateway's own limit is 3
+    static final double RECORD_NEAR = 5;                     // metres from the start point put on the map
+    static final double AIRBORNE = 1;                        // metres
+    private static final int LINES = 12;
+
+    /** The remote's switch: its channel, and what it reads away from the pilot, in the middle and towards them. */
+    record Switch(int channel, int record, int middle, int fly) {
+        Position at(int value) {
+            return Math.abs(value - fly) <= NEAR ? Position.FLY : Math.abs(value - record) <= NEAR ? Position.RECORD : Math.abs(value - middle) <= NEAR ? Position.MIDDLE : null;
+        }
+    }
+
+    private final VehicleGateway gateway;
+    final String vehicle, name;
+    final double speed;
+    private FlownPath path;                     // what to fly; null while it still has to be recorded
+    private final Coordinate from;              // where to start recording, if the person put that on the map
+    private final Consumer<FlownPath> kept;     // called with a finished recording, to save it
+    private final Runnable whenFlown;
+    private Switch sw;
+    private final File switches;
+
+    private Step step;
+    private boolean flown, wasArmed, over;
+    private String prompt = "", detail = "", spoken = "";
+    private long spokenAt;
+    private final List<Map<String, Object>> lines = new ArrayList<>();
+    private int lineId;
+    // The switch as it settles
+    private Position position, raw;
+    private long rawSince;
+    private long readySince, stepSince, steadySince;
+    private int asked;
+    private double saidMetres;
+    // Finding the switch
+    private List<Integer> rest;
+    private int found, away, towards, candidate;             // the channel (0: none yet), its two ends, and what is being held now
+    private long candidateSince;
+
+    GuidedFlight(VehicleGateway gateway, String vehicle, String name, File switches, boolean learn, FlownPath path, Coordinate from, double speed,
+                 Consumer<FlownPath> kept, Runnable whenFlown, int askedBefore, int lineBefore) {
+        this.gateway = gateway;
+        this.vehicle = vehicle;
+        this.name = name;
+        this.switches = switches;
+        this.path = path;
+        this.from = from;
+        this.speed = speed;
+        this.kept = kept;
+        this.whenFlown = whenFlown;
+        this.asked = askedBefore;
+        this.lineId = lineBefore;
+        this.sw = readSwitch(switches, name);
+        go(learn ? Step.LEARN : Step.TAKE_OFF);
+    }
+
+    int asked() { return asked; }
+    int lastLine() { return lineId; }
+    boolean isOver() { return over; }
+    boolean learning() { return step == Step.LEARN; }
+
+    // ----- What the page and the adapter are told -----
+
+    Map<String, Object> describe() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("vehicle", vehicle);
+        m.put("name", name);
+        m.put("step", over ? "OVER" : step.name());
+        m.put("path", path == null ? null : path.id);
+        m.put("prompt", prompt.isEmpty() ? null : written(prompt));
+        m.put("detail", detail.isEmpty() ? null : detail);
+        m.put("switch", sw == null ? null : Map.of("channel", sw.channel));
+        m.put("position", position == null ? null : position.name());
+        m.put("lines", new ArrayList<>(lines));
+        return m;
+    }
+
+    /** For the adapter: which switch counts, and a hand-over to carry out if one has just been asked for. */
+    Map<String, Object> forAdapter() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("listen", true);
+        if (sw != null && step != Step.LEARN) m.put("switch", Map.of("channel", sw.channel, "on", sw.fly));
+        if (step == Step.HANDING_OVER) m.put("handover", asked);
+        return m;
+    }
+
+    // ----- Talking -----
+
+    /** A spoken line as it is shown: letters that are spelt out aloud are put back together. */
+    private static String written(String words) {
+        String s = words.replaceAll("\\bS ([DG])\\b", "S$1");
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private void say(String text, boolean urgent) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", ++lineId);
+        m.put("text", text);
+        m.put("urgent", urgent);
+        lines.add(m);
+        while (lines.size() > LINES) lines.remove(0);
+        spoken = text;
+        spokenAt = gateway.clock();
+        gateway.guidedSaid(vehicle, text);
+    }
+
+    /** Shows what the pilot does next, and says it when it changes. Directions change all the time, so those wait a little. */
+    private void ask(String text, String more, boolean direction) {
+        prompt = text;
+        detail = more == null ? "" : more;
+        if (text.equals(spoken) || (direction && gateway.clock() - spokenAt < AGAIN_MS && spoken.startsWith("the start is"))) return;
+        say(text, false);
+    }
+
+    private void go(Step next) {
+        step = next;
+        stepSince = gateway.clock();
+        readySince = 0;
+        spoken = "";
+    }
+
+    void end(String why) {
+        if (over) return;
+        over = true;
+        prompt = why;
+        detail = "";
+    }
+
+    // ----- Each report from the drone -----
+
+    void report(VehicleGateway.Link l, Map<?, ?> body) {
+        if (over) return;
+        Map<?, ?> remote = body.get("remote") instanceof Map<?, ?> r ? r : null;
+        boolean armed = !"landed".equals(l.agent.getFlightState());
+        if (remote == null || remote.get("age") == null) {       // it has only just been asked for them
+            if (gateway.clock() - stepSince > 3000) {
+                prompt = "Waiting to hear the remote's switches from " + name;
+                detail = "The remote must be on and linked to the drone, and the drone on its battery.";
+            }
+            return;
+        }
+        List<Integer> channels = new ArrayList<>();
+        if (remote.get("channels") instanceof List<?> list) for (Object o : list) channels.add(o instanceof Number n ? n.intValue() : 0);
+        boolean heard = SafetyPolicy.num(remote, "age", 99) < 1.5;
+        if (step == Step.LEARN) {
+            if (heard) learn(channels, remote.get("used") instanceof Map<?, ?> u ? u : null, armed);
+            return;
+        }
+        if (heard && sw != null && sw.channel <= channels.size()) readSwitch(channels.get(sw.channel - 1));
+        if (wasArmed && !armed) {
+            if (step == Step.RECORDING) stopRecording();
+            end("Landed. " + (path != null && !flown ? "The path is kept, but it is best flown without landing in between" : "This flight from the remote is over"));
+            return;
+        }
+        wasArmed |= armed;
+        if (position == null) {
+            prompt = "Waiting to hear where SD is";
+            return;
+        }
+        switch (step) {
+            case TAKE_OFF, READY -> free(l, remote);
+            case RECORDING -> recording(l);
+            case TO_START -> toStart(l, remote);
+            case HANDING_OVER -> handingOver(l, remote);
+            case FLYING -> flying(l, remote);
+            case HOLDING, MIDDLE_FIRST -> waitForMiddle(l, remote);
+            default -> { }
+        }
+    }
+
+    /** A position counts once the switch has stayed there for a moment; in between two positions nothing changes. */
+    private void readSwitch(int value) {
+        Position now = value < 800 || value > 2200 ? null : sw.at(value);
+        long t = gateway.clock();
+        if (now != raw) {
+            raw = now;
+            rawSince = t;
+        }
+        if (raw != null && t - rawSince >= SWITCH_MS) position = raw;
+    }
+
+    private void middleFirst(String shown, String said, boolean urgent) {
+        go(Step.MIDDLE_FIRST);
+        prompt = shown;
+        detail = "Nothing starts until SD has been in the middle.";
+        say(said, urgent);
+    }
+
+    private static boolean up(VehicleGateway.Link l) {
+        return !"landed".equals(l.agent.getFlightState()) && l.agent.getAltitude() >= AIRBORNE;
+    }
+
+    /** What stops the drone from being ready for HARIS; null if nothing does. */
+    private String notYet(VehicleGateway.Link l, Map<?, ?> remote) {
+        if ("haris".equals(l.agent.getControl())) return "take it back with S G: middle, then back";
+        if (!up(l)) return "take off and hold in Loiter";
+        if (braking(remote)) return BRAKING;
+        if (!Boolean.TRUE.equals(remote.get("ready"))) return "switch to Loiter";
+        // The adapter wants its own reading of a metre, which can come a moment later
+        if (remote.get("notReady") instanceof String low && low.startsWith("not in the air")) return "take off and hold in Loiter";
+        if (remote.get("notReady") instanceof String why) return "not ready, " + why;
+        return null;
+    }
+
+    /** True once the drone has been still for a moment. */
+    private boolean settled(VehicleGateway.Link l) {
+        long now = gateway.clock();
+        if (l.speed > STILL) readySince = 0;
+        else if (readySince == 0) readySince = now;
+        return readySince != 0 && now - readySince >= SETTLED_MS;
+    }
+
+    /** The switch is in the middle and the pilot flies: on the ground, or between two paths. */
+    private void free(VehicleGateway.Link l, Map<?, ?> remote) {
+        if (position != Position.MIDDLE) {
+            if (!up(l)) middleFirst("Put SD in the middle before you take off", "put S D in the middle", false);
+            else if (position == Position.RECORD) startRecording();
+            else if (path == null) middleFirst("There is no path to fly yet. Put SD in the middle, then away from you to record one", "no path yet. S D to the middle, then away to record", false);
+            else go(Step.TO_START);
+            return;
+        }
+        String todo = "SD away from you records" + (path == null ? "" : ", towards you has HARIS fly the path");
+        if (step == Step.READY) {
+            if (braking(remote)) {
+                ask(BRAKING, STICKS_DEAD, false);
+                return;
+            }
+            prompt = todo;
+            detail = up(l) && from != null && path == null && l.agent.getCoordinate().getDistance(from) > RECORD_NEAR
+                    ? "The start you marked is " + towards(l, from) + ", seen from the drone's nose." : "The middle is you flying.";
+            return;
+        }
+        String why = notYet(l, remote);
+        if (why != null) {
+            readySince = 0;
+            ask(why, "Leave SD in the middle until HARIS says \"ready\".", false);
+        } else if (settled(l)) {
+            go(Step.READY);
+            String start = from != null && path == null && l.agent.getCoordinate().getDistance(from) > RECORD_NEAR ? "The start is " + towards(l, from) + ". " : "";
+            say("ready. " + start + "S D away to record" + (path == null ? "" : ", towards to fly"), false);
+        }
+    }
+
+    private void startRecording() {
+        try {
+            gateway.record(vehicle);
+            saidMetres = 0;
+            go(Step.RECORDING);
+            prompt = "Recording. Fly the path slowly, then put SD in the middle";
+            say("recording", true);
+        } catch (VehicleGateway.Refused e) {
+            middleFirst(e.getMessage() + ". Put SD in the middle", "not recording, " + e.getMessage(), true);
+        }
+    }
+
+    private void recording(VehicleGateway.Link l) {
+        if (l.recording == null) {                       // stopped on the page
+            middleFirst("Recording stopped on the laptop. Put SD in the middle", "recording stopped", false);
+            return;
+        }
+        double metres = l.recording.points.isEmpty() ? 0 : l.recording.length();
+        detail = String.format("%.0f m so far. For a loop, finish where you began.", metres);
+        if (metres >= saidMetres + 10) {
+            saidMetres = Math.floor(metres / 10) * 10;
+            say(String.format("%.0f metres", saidMetres), false);
+        }
+        if (position == Position.RECORD) return;
+        String result = stopRecording();
+        if (position == Position.MIDDLE) {
+            go(Step.READY);
+            say(result, true);
+        } else {
+            middleFirst(result + ". Put SD in the middle, then towards you to fly it", result + ". To fly it, S D to the middle first", true);
+        }
+    }
+
+    /** Ends the recording, keeps it if there is anything to keep, and returns what to say about it. */
+    private String stopRecording() {
+        try {
+            FlownPath f = gateway.stopRecording(vehicle);
+            kept.accept(f);
+            path = f;
+            flown = false;
+            return String.format("recorded, %.0f metres", f.length()) + (f.open() > VehicleGateway.ENDS_APART ? String.format(". It ends %.0f metres from its start", f.open()) : "");
+        } catch (VehicleGateway.Refused | RuntimeException e) {
+            String why = String.valueOf(e.getMessage());
+            return Character.toLowerCase(why.charAt(0)) + why.substring(1);
+        }
+    }
+
+    /** "Fly" has been chosen: as soon as the drone is at the start and still, HARIS takes it. Until then it says what is missing. */
+    private void toStart(VehicleGateway.Link l, Map<?, ?> remote) {
+        if (position == Position.MIDDLE) {
+            go(Step.READY);
+            return;
+        }
+        if (position == Position.RECORD) {
+            middleFirst("Put SD in the middle first", "S D to the middle first", false);
+            return;
+        }
+        if (gateway.clock() - stepSince > PATIENCE_MS) {
+            middleFirst("Waited too long for the start. Put SD in the middle, then towards you again", "gave up waiting. S D to the middle, then try again", true);
+            return;
+        }
+        String why = notYet(l, remote);
+        boolean direction = false;
+        if (why == null) {
+            Coordinate start = path.waypoints().get(0).at();
+            if (l.agent.getCoordinate().getDistance(start) > NEAR_START) {
+                why = "the start is " + towards(l, start);
+                direction = true;
+            }
+        }
+        if (why == null && !Boolean.TRUE.equals(remote.get("throttleMiddle"))) why = "put the throttle stick in the middle";
+        if (why == null) {
+            String refused = gateway.refusePath(vehicle, path, speed);
+            if (refused != null && !refused.startsWith("hand it over")) why = "can't fly it, " + refused;
+        }
+        if (why != null) {
+            readySince = 0;
+            ask(why, "HARIS takes the drone as soon as it is there and still. SD to the middle calls it off." + (direction ? " Seen from the drone's nose." : ""), direction);
+        } else if (settled(l)) {
+            asked++;
+            go(Step.HANDING_OVER);
+            prompt = "Handing over to HARIS";
+            detail = "Leave the throttle stick in the middle.";
+        } else {
+            prompt = "Hold it still";
+        }
+    }
+
+    private void handingOver(VehicleGateway.Link l, Map<?, ?> remote) {
+        long now = gateway.clock();
+        boolean haris = "haris".equals(l.agent.getControl()) && !l.needsHandover;
+        if (position != Position.FLY) {                  // changed their mind: the adapter gives it back
+            steadySince = 0;
+            go(haris ? Step.HOLDING : Step.MIDDLE_FIRST);
+            return;
+        }
+        String why = null;
+        if (SafetyPolicy.num(remote, "asked", -1) == asked && remote.get("refused") instanceof String r) why = r;
+        else if (haris) {
+            if (steadySince == 0) steadySince = now;
+            if (now - steadySince < STEADY_MS) return;
+            steadySince = 0;
+            try {
+                gateway.flyPath(vehicle, path, speed);
+                go(Step.FLYING);
+                prompt = "HARIS is flying your path";
+                detail = "SD to the middle stops it and gives you the drone. SG does too: middle, then back.";
+                say("path started" + (gateway.fromEarlierFlight(vehicle, path) ? ". It is from an earlier flight, so it may be a few metres out" : ""), true);
+            } catch (VehicleGateway.Refused e) {
+                go(Step.HOLDING);
+                prompt = e.getMessage() + ". SD to the middle gives you the drone";
+                say("path not started, " + e.getMessage().replaceFirst("^Not started: ", "") + ". S D to the middle to take it back", true);
+            }
+            return;
+        } else {
+            steadySince = 0;
+            if (now - stepSince > HANDOVER_MS) why = "the drone didn't change over";
+        }
+        if (why != null)
+            middleFirst("The hand-over was refused: " + why + ". Put SD in the middle, then try again", "hand-over refused, " + why + ". S D to the middle, then try again", true);
+    }
+
+    private void flying(VehicleGateway.Link l, Map<?, ?> remote) {
+        if (l.path != null) return;
+        String note = l.pathNote;
+        boolean pilot = "pilot".equals(l.agent.getControl()), away = position != Position.FLY;
+        if (note.startsWith("Path finished")) {
+            flown = true;
+            whenFlown.run();
+            go(Step.HOLDING);
+            prompt = "Path finished. SD to the middle gives you the drone";
+            detail = "Throttle stick in the middle first.";
+            say("path finished, holding. S D to the middle to take it back", true);
+        } else {
+            go(pilot ? Step.MIDDLE_FIRST : Step.HOLDING);
+            if (braking(remote)) return;                 // nobody took over: waitForMiddle says what to do
+            prompt = note + (away ? "" : ". Put SD in the middle");
+            detail = "";
+            say("path stopped, " + note.replaceFirst("^Path stopped: ", "") + (away ? "" : ". S D to the middle"), true);
+        }
+    }
+
+    private static final String BRAKING = "it stopped by itself. Take it back with S G: middle, then back";
+    private static final String STICKS_DEAD = "The drone is in Brake, for example because it lost the laptop. The sticks do nothing until SG has moved.";
+
+    private static boolean braking(Map<?, ?> remote) {
+        return "BRAKE".equals(remote.get("mode"));
+    }
+
+    /** Until the switch is in the middle and the pilot has the drone. */
+    private void waitForMiddle(VehicleGateway.Link l, Map<?, ?> remote) {
+        boolean pilot = "pilot".equals(l.agent.getControl());
+        if (braking(remote)) ask(BRAKING, STICKS_DEAD, false);
+        else if (Boolean.TRUE.equals(remote.get("waitsForThrottle")))
+            ask("put the throttle stick in the middle, then you have it", "HARIS holds it still until then, because the drone would drop with the stick down.", false);
+        else if (pilot && position == Position.MIDDLE) go(up(l) ? Step.READY : Step.TAKE_OFF);
+        else if (!pilot && position != Position.FLY && gateway.clock() - stepSince > 4000)
+            ask("take it back with S G: middle, then back", null, false);
+    }
+
+    /** Where a place is from the drone, in terms of the stick: the drone's own forward and right. */
+    private static String towards(VehicleGateway.Link l, Coordinate to) {
+        Coordinate at = l.agent.getCoordinate();
+        double north = (to.getLatitude() - at.getLatitude()) * 111320, east = (to.getLongitude() - at.getLongitude()) * 111320 * Math.cos(Math.toRadians(at.getLatitude()));
+        double h = Math.toRadians(l.agent.getHeading()), ahead = north * Math.cos(h) + east * Math.sin(h), right = east * Math.cos(h) - north * Math.sin(h);
+        List<String> parts = new ArrayList<>();
+        if (Math.abs(ahead) >= 1) parts.add(metres(ahead) + (ahead > 0 ? " forward" : " back"));
+        if (Math.abs(right) >= 1) parts.add(metres(right) + (right > 0 ? " right" : " left"));
+        return parts.isEmpty() ? "right here" : String.join(", ", parts);
+    }
+
+    private static String metres(double d) {
+        long m = Math.round(Math.abs(d));
+        return m + (m == 1 ? " metre" : " metres");
+    }
+
+    // ----- Finding the switch -----
+
+    /** Middle, away, towards, one after the other. Only on the ground with the motors off: the wrong switch may do anything. */
+    private void learn(List<Integer> channels, Map<?, ?> used, boolean armed) {
+        if (armed) {
+            end("Finding the switch is for the ground, with the motors off");
+            say("land and disarm first", true);
+            return;
+        }
+        if (used == null) {
+            prompt = "Asking the drone what its switches do";
+            detail = "";
+            return;
+        }
+        String leave = "Leave SF alone: it arms the motors.";
+        if (rest == null) {
+            rest = new ArrayList<>(channels);
+            ask("move S D from the middle to away from you", "It has to start in the middle. " + leave, false);
+            return;
+        }
+        int channel = found;
+        for (int i = 0; found == 0 && i < Math.min(rest.size(), channels.size()); i++)
+            if (channels.get(i) >= 800 && rest.get(i) >= 800 && Math.abs(channels.get(i) - rest.get(i)) > MOVED) channel = i + 1;
+        if (channel == 0) return;
+        int value = channel <= channels.size() ? channels.get(channel - 1) : 0, middle = rest.get(channel - 1);
+        if (value < 800 || Math.abs(value - candidate) > 30) {   // still on its way
+            candidate = value;
+            candidateSince = gateway.clock();
+            return;
+        }
+        if (gateway.clock() - candidateSince < SWITCH_MS) return;
+        if (found == 0) {
+            Object does = used.get(String.valueOf(channel));
+            if (does != null) {
+                rest = null;
+                spoken = "";
+                say("not that one, " + does, true);
+                return;
+            }
+            found = channel;
+            away = value;
+            ask("now towards you, all the way", "Channel " + found + ". " + leave, false);
+        } else if (towards == 0) {
+            if (Math.abs(value - away) > MOVED && Math.abs(value - middle) > MOVED) {
+                towards = value;
+                ask("and back to the middle", null, false);
+            }
+        } else if (Math.abs(value - middle) <= NEAR) {
+            sw = new Switch(found, away, middle, towards);
+            try {
+                writeSwitch(switches, name, sw);
+                end("SD found, on channel " + sw.channel + ". Away records, the middle is you, towards flies");
+                say("S D found", true);
+            } catch (IOException e) {
+                end("The switch couldn't be saved: " + e.getMessage());
+            }
+        }
+    }
+
+    static Switch readSwitch(File file, String name) {
+        try {
+            if (file.isFile() && GsonUtils.fromJson(Files.readString(file.toPath(), StandardCharsets.UTF_8)) instanceof Map<?, ?> all && all.get(name) instanceof Map<?, ?> m) {
+                int channel = (int) SafetyPolicy.num(m, "channel", 0);
+                if (channel >= 5 && channel <= 16) return new Switch(channel, (int) SafetyPolicy.num(m, "record", 0), (int) SafetyPolicy.num(m, "middle", 0), (int) SafetyPolicy.num(m, "fly", 0));
+            }
+        } catch (IOException | RuntimeException e) {
+            // as if none had been found yet
+        }
+        return null;
+    }
+
+    private static void writeSwitch(File file, String name, Switch s) throws IOException {
+        Map<Object, Object> all = new LinkedHashMap<>();
+        if (file.isFile()) {
+            try {
+                if (GsonUtils.fromJson(Files.readString(file.toPath(), StandardCharsets.UTF_8)) instanceof Map<?, ?> m) all.putAll(m);
+            } catch (RuntimeException e) {
+                // a damaged file is replaced
+            }
+        }
+        all.put(name, Map.of("channel", s.channel, "record", s.record, "middle", s.middle, "fly", s.fly));
+        Files.createDirectories(file.getAbsoluteFile().getParentFile().toPath());
+        Files.writeString(file.toPath(), GsonUtils.toJson(all), StandardCharsets.UTF_8);
+    }
+}
