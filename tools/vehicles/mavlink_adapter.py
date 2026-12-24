@@ -44,6 +44,12 @@ except ImportError:
 
 from drone_setup import DATA, Book, board_id, needs
 
+try:
+    from serial import SerialException as PortGone      # a serial port that went away, or a write that timed out
+except ImportError:                                     # no pyserial: only network links can be used anyway
+    class PortGone(OSError):
+        pass
+
 M = mavutil.mavlink
 METRES_PER_DEGREE = 111320.0
 COPTER_MODES = {v: k for k, v in mavutil.mode_mapping_acm.items()}
@@ -164,6 +170,14 @@ class Drone:
         self.watch = a.watch
         # source_system must equal the drone's MAV_GCS_SYSID (255 by default), or it ignores us
         self.m = mavutil.mavlink_connection(a.connect, baud=a.baud, source_system=255, source_component=190, autoreconnect=True)
+        # A Bluetooth serial port whose other end has gone takes no more data, and a write to it waits for ever (seen on Windows
+        # after the remote was switched off and on). With a limit the write fails instead, and the port is opened afresh.
+        if hasattr(getattr(self.m, "port", None), "write_timeout"):
+            try:
+                self.m.port.write_timeout = 2
+            except (OSError, ValueError):
+                pass
+        self.port_seen = time.time()        # when anything at all last arrived on the port, the radio's own chatter included
         self.sysid = a.sysid
         self.ap = None                      # the Autopilot, once its first heartbeat is heard
         self.handover_at = None             # PX4: when to ask for OFFBOARD, once targets are already streaming
@@ -229,6 +243,7 @@ class Drone:
         while True:
             x = self.m.recv_match(blocking=True, timeout=max(0.001, until - time.time()))
             if x:
+                self.port_seen = time.time()
                 self.handle(x)
             if time.time() >= until:
                 return
@@ -403,6 +418,8 @@ class Drone:
         if now - self.last_beat >= 1:
             self.last_beat = now
             self.m.mav.heartbeat_send(M.MAV_TYPE_GCS, M.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+            if getattr(self.m, "portdead", False):  # pymavlink swallows a failed write and only notes it
+                raise PortGone("it takes no data")
         if self.ap is None:                 # nothing heard yet (with --sysid, the system is known before its autopilot)
             return
         if self.name is None and now - self.name_ask > 1.5:
@@ -783,6 +800,7 @@ class Adapter:
             "radio": now - d.radio_seen < 10, "radioLinked": None if now - d.signal_seen > 5 else not d.unlinked, "number": d.sysid, "mode": d.mode_name() if d.ap else None, "armed": d.armed, "alt": d.alt, "battery": d.battery,
             "satellites": d.sats, "fix": d.fix, "heading": d.heading, "hdop": d.hdop,
             "steady": d.steadiness(now), "drift": d.drift(), "flying": round(now - d.armed_at) if d.armed_at else None,
+            "silent": round(now - d.port_seen, 1),
             "prearm": sorted(text for text, when in d.prearm.items() if now - when < 45), "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
             "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)
 
@@ -864,6 +882,9 @@ class Adapter:
                 self.step()
         except KeyboardInterrupt:
             pass
+        except PortGone as e:
+            # The port went away or stopped taking data. Whoever runs this (fleet.py) opens it afresh
+            raise SystemExit("The port %s stopped working (%s). It has to be opened again." % (self.a.connect, str(e) or type(e).__name__))
         if self.drone.haris_control:
             self.drone.hold()
             self.log("LEAVING WHILE IN %s: the drone holds here. The pilot must take over with the mode switch." % self.drone.ap.haris_name)
