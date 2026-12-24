@@ -22,7 +22,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from sim_flight import ACROSS, ALT_HOLD, FLY, LOITER, MIDDLE, RECORD, ROLL, SD, SG, THROTTLE, Failed, Flight, off_line, place
+from sim_flight import ACROSS, ALT_HOLD, FENCE, FLY, LOITER, MIDDLE, RECORD, ROLL, SD, SG, THROTTLE, Failed, Flight, off_line, place
 
 
 def take_over(f):
@@ -564,8 +564,8 @@ def switch_wrong(f):
     confirm_switch(f)
 
 
-def with_a_path(f):
-    """On the ground HARIS learns the switch; in the air the pilot records a short loop with it. Returns its start."""
+def learn_switch(f):
+    """On the ground: which channel SD is on, and which way is which."""
     f.need("finding the switch starts", "refused" not in f.path("findSwitch"))
     lines = lambda: len((f.mission().get("guided") or {}).get("lines", []))
     for told, where in enumerate((RECORD, FLY, MIDDLE), 1):
@@ -573,6 +573,11 @@ def with_a_path(f):
         time.sleep(0.5)
         f.switch(SD, where)
     confirm_switch(f)
+
+
+def with_a_path(f):
+    """On the ground HARIS learns the switch; in the air the pilot records a short loop with it. Returns its start."""
+    learn_switch(f)
     f.need("the flight from the remote starts, on the ground", "refused" not in f.path("guide"))
     f.take_off()
     f.need("in the air and still, it is ready", gets_to(f, ("READY",), 15), f.mission()["guided"])
@@ -695,7 +700,85 @@ def switch_trouble(f):
     f.stays("after that SD does nothing", 3, 0.5, lambda: not f.armed and f.mode != "GUIDED")
 
 
-CASES = [two_drones, drones_page, laptop_asleep, haris_restarted, gps_lost, gps_jumps, switch_trouble, switch, low_battery, lost_laptop, repeat_path, limits, switch_wrong, take_over, plotted_path, lost_haris, bad_radio, lost_remote]    # the longest first
+def switch_patrol(f):
+    """A patrol flown from the SD switch while the link, the GPS and the battery fail in turn: HARIS never flies on by itself, and says what is really wrong."""
+    says = lambda: f.mission()["guided"].get("prompt") or ""
+    def fly(what):
+        f.need("ready", gets_to(f, ("READY",), 15), f.mission()["guided"])
+        f.switch(SD, FLY)
+        f.need("SD towards flies the patrol " + what, gets_to(f, ("FLYING",), 12) and f.until(lambda: f.speed > 1, 15) is not None, (f.speed, f.mission()["guided"]))
+        time.sleep(3)
+
+    learn_switch(f)
+    f.patrol((4, 0), (12, 0), (12, 8), (4, 8), (4, 0))
+    f.need("the flight from the remote starts, on the ground", "refused" not in f.path("guide"))
+    f.take_off()
+    f.need("in the air and still, it is ready", gets_to(f, ("READY",), 15), f.mission()["guided"])
+    f.switch(SD, RECORD)
+    f.stays("SD away records nothing over a patrol", 3, 1, lambda: pilots(f) and step(f) != "RECORDING")
+    f.switch(SD, MIDDLE)
+
+    fly("")
+    f.freeze("adapter")
+    told = f.until(lambda: f.mission()["guided"]["quiet"], 4)
+    f.need("a quiet link is said, after %.1f s" % (told or 0), told is not None and "gone quiet" in says().lower(), f.mission()["guided"])
+    f.need("the drone brakes by itself", f.until(lambda: f.mode == "BRAKE", 9) is not None, f.mode)
+    f.thaw("adapter")
+    f.check("the link is back, and that is known", f.until(lambda: not f.mission()["guided"]["quiet"], 5) is not None, f.mission()["guided"])
+    f.stays("the patrol isn't taken up again, with SD still at fly", 6, 1.5, lambda: f.mode == "BRAKE")
+    f.take_over()
+    f.need("SG gets it out of Brake", f.until(lambda: pilots(f), 3) is not None, f.mode)
+    f.switch(SD, MIDDLE)
+
+    fly("again")
+    before = f.here()
+    f.set("SIM_GPS1_GLTCH_Y", 20 / ACROSS)
+    f.need("a GPS jump stops it", f.until(lambda: f.speed < 0.3, 6) is not None, f.speed)
+    f.check("within 10 m (%.1f m)" % f.moved(before), f.moved(before) <= 10)
+    f.check("it says that the GPS is why, not that the patrol goes on", f.until(lambda: step(f) == "HOLDING" and "GPS" in says(), 4) is not None, f.mission()["guided"])
+    f.set("SIM_GPS1_GLTCH_Y", 0)
+    f.stays("and it stays there when the GPS is right again, with SD still at fly", 8, 1.5, lambda: step(f) == "HOLDING")
+    f.take_over()
+    f.switch(SD, MIDDLE)
+
+    fly("a third time")
+    f.set("SIM_BATT_VOLTAGE", 10)
+    f.need("the battery failsafe lands it", f.until(lambda: f.mode == "LAND", 20) is not None, f.mode)
+    before = f.here()
+    f.check("it says that the battery is why, not that the pilot took over", f.until(lambda: "battery" in says().lower(), 4) is not None and "you took over" not in says().lower(), f.mission()["guided"])
+    f.take_over()
+    f.need("the pilot can take it, to land it somewhere better", f.until(lambda: pilots(f), 3) is not None, f.mode)
+    for where in (MIDDLE, FLY, MIDDLE):
+        f.switch(SD, where)
+        f.stays("SD does nothing on this pack", 3, 1.5, lambda: pilots(f) and step(f) == "MIDDLE_FIRST")
+    f.land()
+    f.check("never back in GUIDED", all(m != "GUIDED" for t, m in f.modes if t > before["t"]), f.modes)
+
+
+def switch_outside(f):
+    """A path recorded with the SD switch leaves the fence: said at once, and HARIS won't fly it."""
+    learn_switch(f)
+    f.need("the flight from the remote starts, on the ground", "refused" not in f.path("guide"))
+    f.take_off()
+    f.need("in the air and still, it is ready", gets_to(f, ("READY",), 15), f.mission()["guided"])
+    f.switch(SD, RECORD)
+    f.need("SD away records", gets_to(f, ("RECORDING",), 4), f.mission()["guided"])
+    f.fly_by_hand((18, 0, 3))
+    said = lambda: " ".join(str(x) for x in f.mission()["guided"].get("lines", [])).lower()
+    f.check("nothing about the fence while inside it", "fence" not in said(), said())
+    f.fly_by_hand((FENCE + 2.5, 0, 3))
+    f.check("crossing it is said there and then", f.until(lambda: "fence" in said(), 3) is not None, said())
+    f.fly_by_hand((18, 0, 3), (0, 0, 3))
+    f.switch(SD, MIDDLE)
+    f.need("the middle stops the recording", f.until(lambda: step(f) != "RECORDING", 4) is not None, f.mission()["guided"])
+    time.sleep(2)
+    f.switch(SD, FLY)
+    f.stays("SD towards doesn't fly it", 6, 1.2, lambda: pilots(f))
+    f.switch(SD, MIDDLE)
+    f.land()
+
+
+CASES = [two_drones, drones_page, laptop_asleep, haris_restarted, gps_lost, gps_jumps, switch_patrol, switch_outside, switch_trouble, switch, low_battery, lost_laptop, repeat_path, limits, switch_wrong, take_over, plotted_path, lost_haris, bad_radio, lost_remote]    # the longest first
 
 
 def one(name, n, sitl, defaults, out):
