@@ -696,6 +696,7 @@ public class FieldMission {
                 if (f != null) t.setPath(f.id, at);
             }
             case "findSwitch" -> gateway.startGuided(vehicle, switchesFile(), true, null, null, null, PATH_SPEED, f -> { }, () -> { });
+            case "checkSwitch" -> gateway.checkSwitch(String.valueOf(body.get("position")), Boolean.TRUE.equals(body.get("right")));
             case "guide" -> guide(vehicle, body);
             case "stopGuide" -> gateway.stopGuided();
             case "delete" -> {
@@ -710,7 +711,7 @@ public class FieldMission {
                 }
                 LOGGER.info(String.format("%s; VPATH; Path deleted, kept in paths/deleted (path); %s;", time(), f.id));
             }
-            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot, task, findSwitch, guide, stopGuide or delete");
+            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot, task, findSwitch, checkSwitch, guide, stopGuide or delete");
         }
     }
 

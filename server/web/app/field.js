@@ -890,13 +890,22 @@
     /** The ordinary task this drone has been given, such as a patrol. */
     function ownTask(v) { return (mission.tasks || []).filter(function (t) { return !t.setAside && t.drones.indexOf(v.id) >= 0; })[0] || null; }
 
+    /** One position of a newly found switch, for the person to compare with the switch in their hand. */
+    function checkSwitch(r) {
+        var all = {FLY: ["towards you", "HARIS FLIES"], MIDDLE: ["in the middle", "YOU FLY"], RECORD: ["away from you", "RECORDS"]}, is = all[r.check.position];
+        var answer = function (right) { return function () { pathDo("checkSwitch", {position: r.check.position, right: right}, this); }; };
+        return [el("p", {}, r.check.there ? "HARIS reads SD as " : "Put SD " + is[0] + ". It should read ", el("b", {}, is[1]), r.check.there ? ". Is SD " + is[0] + "?" : all[r.reads] ? ", and reads " + all[r.reads][1] + " now." : "."),
+            el("div", {class: "fm-buttons"}, el("button", {type: "button", class: "main", disabled: !r.check.there, onclick: answer(true)}, "Yes, SD is " + is[0]),
+                el("button", {type: "button", onclick: answer(false)}, "No, start again"))];
+    }
+
     function remoteParts() {
         sayGuided();
         var g = mission.guided, on = guiding(), chosen = thePath(), p = chosen, tasks = mission.pathTasks || [], switches = mission.switches || {};
         var rows = vehicles.filter(function (v) { return v.link !== "lost" && linkFor(v); }).map(function (v) {
             var own = taskOf(v) ? null : ownTask(v);
             var t = taskOf(v) || own || tasks.filter(function (x) { return !x.path && !x.drones.length; })[0];      // its own, or one still waiting to be recorded
-            return {id: v.id, name: v.name, channel: switches[v.id] || null, task: t && t.id, taskPath: t && t.path, ordinary: !!own, mine: on && g.vehicle === v.id};
+            return {id: v.id, name: v.name, channel: switches[v.id] || null, task: t && t.id, taskPath: t && t.path, ordinary: !!own, mine: on && g.vehicle === v.id, check: on && g.vehicle === v.id ? g.check : null, reads: on && g.vehicle === v.id ? g.position : null};
         });
         redraw("fm-remote", [rows, on, on && [g.step, g.position], !on && g && g.prompt, tasks, p && [p.id, p.problem], !!mission.limits], function () {
             if (!rows.length && !tasks.length && !mission.limits) return null;
@@ -904,7 +913,8 @@
             return [el("h4", {}, "From the remote, with switch SD"),
                 el("p", {class: "fm-small"}, "Away from you records, the middle is you flying, towards you has HARIS fly the path or the task the drone has been given. Turn on the spoken readouts in the Drones card first: HARIS tells you each step."),
                 rows.map(function (r) {
-                    if (r.mine) return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill ok"}, g.step === "LEARN" ? "Finding the switch" : "SD " + (place[g.position] || "not heard yet"))),
+                    if (r.mine) return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill ok"}, g.step === "LEARN" || g.step === "CHECK" ? "Finding the switch" : "SD " + (place[g.position] || "not heard yet"))),
+                        r.check ? checkSwitch(r) : null,
                         el("div", {class: "fm-buttons"}, el("button", {type: "button", onclick: function () { pathDo("stopGuide", {}, this); }}, "Stop, back to the laptop")));
                     var known = r.task ? r.taskPath : p && !p.problem && p.id, start = function (body, button) { pathDo("guide", Object.assign({vehicle: r.id, speed: number("fm-path-speed")}, body), button); };
                     return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name)),

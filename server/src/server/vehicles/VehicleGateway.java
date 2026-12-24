@@ -861,6 +861,12 @@ public class VehicleGateway {
     }
 
     /** Stopped on the laptop. If HARIS is flying the path, the drone holds, and the switch or the mode switch takes it back. */
+    /** The person's answer to one step of checking the switch (GuidedFlight.confirm). */
+    synchronized void checkSwitch(String position, boolean right) throws Refused {
+        if (guided == null) throw new Refused(409, "There is no switch to check at the moment");
+        guided.confirm(position, right);
+    }
+
     synchronized void stopGuided() throws Refused {
         if (guided == null || guided.isOver()) return;
         Link l = links.get(guided.vehicle);

@@ -93,8 +93,9 @@ class GuidedFlightTest {
         fly(3);
         armed = false;
         mission.path("findSwitch", Map.of("vehicle", id));
-        fly(1);
+        fly(3);
         for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
         assertEquals("OVER", step());
         FlownPath f = VehicleGatewayTest.flown(3);
         g.startGuided(id, new File(new File(dir, "x"), "none"), true, null, null, null, 1, p -> { }, () -> { });
@@ -113,12 +114,95 @@ class GuidedFlightTest {
         handovers++;
     }
 
+    private void yes(String position) throws VehicleGateway.Refused {
+        mission.path("checkSwitch", Map.of("position", position, "right", true));
+    }
+
+    private void confirmSwitch() throws Exception {
+        assertEquals("CHECK", step());
+        sd(2000);
+        yes("FLY");
+        sd(1000);
+        yes("RECORD");
+        sd(1500);
+        yes("MIDDLE");
+    }
+
+    @Test
+    void aSwitchThatDidNotStartInTheMiddleIsNeverKept() throws Exception {
+        armed = false;
+        File file = new File(dir, "switches.json");
+        // From each end, by whatever way the person gets round the prompts
+        for (int[] moves : new int[][]{{2000, 1000, 1500, 2000}, {1000, 2000, 1500, 1000}, {2000, 1500, 1000, 2000}, {1000, 1500, 2000, 1000}}) {
+            sd = moves[0];
+            mission.path("findSwitch", Map.of("vehicle", id));
+            fly(3);
+            for (int i = 1; i < 4; i++) sd(moves[i]);
+            assertEquals("LEARN", step());
+            assertFalse(file.exists());
+            assertTrue(((List<?>) g.describeGuided().get("lines")).toString().contains("didn't start in the middle"));
+            // put in the middle it begins again, and then finds the right one
+            sd(1500);
+            fly(4);
+            for (int v : new int[]{1000, 2000, 1500}) sd(v);
+            confirmSwitch();
+            assertEquals(new GuidedFlight.Switch(9, 1000, 1500, 2000), GuidedFlight.readSwitch(file, "Drone 1"));
+            assertTrue(file.delete());
+        }
+    }
+
+    @Test
+    void movedTheWrongWayFirstItStartsAgainInsteadOfWaitingForEver() throws Exception {
+        armed = false;
+        mission.path("findSwitch", Map.of("vehicle", id));
+        fly(3);
+        sd(2000);                             // towards instead of away, so "now towards you" can't happen
+        fly(16);
+        assertTrue(said().contains("start again"), said());
+        sd(1500);
+        fly(4);
+        for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
+        assertEquals("OVER", step());
+    }
+
+    @Test
+    void nothingIsKeptUntilAllThreePositionsAreConfirmed() throws Exception {
+        armed = false;
+        File file = new File(dir, "switches.json");
+        mission.path("findSwitch", Map.of("vehicle", id));
+        fly(3);
+        for (int v : new int[]{2000, 1000, 1500}) sd(v);               // the wrong way round: towards first
+        assertEquals("CHECK", step());
+        sd(2000);                                                      // really towards the person, but read as "record"
+        assertThrows(VehicleGateway.Refused.class, () -> yes("FLY"));
+        mission.path("checkSwitch", Map.of("position", "FLY", "right", false));
+        assertEquals("LEARN", step());
+        sd(1500);
+        fly(4);
+        for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        assertThrows(VehicleGateway.Refused.class, () -> yes("MIDDLE"));     // not asked for yet
+        sd(2000);
+        yes("FLY");
+        sd(1000);
+        yes("RECORD");
+        assertFalse(file.exists());
+        sd(1500);
+        yes("MIDDLE");
+        assertEquals("OVER", step());
+        assertTrue(file.exists());
+        // a file with a mixed-up switch counts as none
+        java.nio.file.Files.writeString(file.toPath(), "{\"Drone 1\": {\"channel\": 9, \"record\": 1000, \"middle\": 2000, \"fly\": 1500}}");
+        assertNull(GuidedFlight.readSwitch(file, "Drone 1"));
+        assertThrows(VehicleGateway.Refused.class, () -> mission.path("guide", Map.of("vehicle", id)));
+    }
+
     @Test
     void theSwitchIsFoundAndOneThatIsInUseIsRefused() throws Exception {
         armed = false;
         assertThrows(VehicleGateway.Refused.class, () -> mission.path("guide", Map.of("vehicle", id)));      // not known yet
         mission.path("findSwitch", Map.of("vehicle", id));
-        fly(1);
+        fly(3);
         sc = 1000;
         fly(1);
         assertTrue(((List<?>) g.describeGuided().get("lines")).toString().contains("not that one, kept for the in-air tune"));
@@ -126,6 +210,7 @@ class GuidedFlightTest {
         fly(1);
         // The search takes the present positions as its middle again, so SC back in the middle is noticed and refused as well
         for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
         assertEquals("OVER", step());
         GuidedFlight.Switch s = GuidedFlight.readSwitch(new File(dir, "switches.json"), "Drone 1");
         assertEquals(new GuidedFlight.Switch(9, 1000, 1500, 2000), s);
@@ -258,8 +343,9 @@ class GuidedFlightTest {
         fly(3);
         armed = false;
         mission.path("findSwitch", Map.of("vehicle", id));
-        fly(1);
+        fly(3);
         for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
         assertEquals("OVER", step());
     }
 

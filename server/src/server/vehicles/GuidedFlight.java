@@ -33,7 +33,7 @@ import java.util.function.Supplier;
  */
 final class GuidedFlight {
 
-    enum Step { LEARN, TAKE_OFF, READY, RECORDING, TO_START, HANDING_OVER, FLYING, HOLDING, MIDDLE_FIRST }
+    enum Step { LEARN, CHECK, TAKE_OFF, READY, RECORDING, TO_START, HANDING_OVER, FLYING, HOLDING, MIDDLE_FIRST }
 
     enum Position { RECORD, MIDDLE, FLY }
 
@@ -44,6 +44,8 @@ final class GuidedFlight {
     static final long HANDOVER_MS = 5000;                    // no answer to a hand-over within this: it is refused
     static final long STEADY_MS = 1500;                      // held by HARIS this long before the path starts
     static final long AGAIN_MS = 6000;                       // before a direction that has changed is said again
+    static final long REST_MS = 2000;                        // before the switches' resting places are taken
+    static final long STUCK_MS = 15000;                      // finding the switch gets nowhere: it was moved the wrong way first
     static final double STILL = 0.6;                         // m/s
     static final double NEAR_START = 2.8;                    // metres; the gateway's own limit is 3
     static final double RECORD_NEAR = 5;                     // metres from the start point put on the map
@@ -90,6 +92,10 @@ final class GuidedFlight {
     private List<Integer> rest;
     private int found, away, towards, candidate;             // the channel (0: none yet), its two ends, and what is being held now
     private long candidateSince;
+    private long foundAt;
+    private int middleAt;                                    // a wrong start: where the real middle is, until SD has been put there
+    private static final Position[] CHECKS = {Position.FLY, Position.RECORD, Position.MIDDLE};
+    private int checked;                                     // how many of these the person has confirmed on the page
 
     GuidedFlight(VehicleGateway gateway, String vehicle, String name, File switches, boolean learn, FlownPath path, Job job, Coordinate from, double speed,
                  Consumer<FlownPath> kept, Runnable whenFlown, int askedBefore, int lineBefore) {
@@ -112,7 +118,7 @@ final class GuidedFlight {
     int asked() { return asked; }
     int lastLine() { return lineId; }
     boolean isOver() { return over; }
-    boolean learning() { return step == Step.LEARN; }
+    boolean learning() { return step == Step.LEARN || step == Step.CHECK; }
 
     /** An ordinary task rather than a path. */
     boolean ordinary() { return job != null && job.task != null; }
@@ -135,6 +141,7 @@ final class GuidedFlight {
         m.put("detail", detail.isEmpty() ? null : detail);
         m.put("switch", sw == null ? null : Map.of("channel", sw.channel));
         m.put("position", position == null ? null : position.name());
+        m.put("check", step == Step.CHECK && !over ? Map.of("position", CHECKS[checked].name(), "there", position == CHECKS[checked]) : null);
         m.put("lines", new ArrayList<>(lines));
         return m;
     }
@@ -143,7 +150,7 @@ final class GuidedFlight {
     Map<String, Object> forAdapter() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("listen", true);
-        if (sw != null && step != Step.LEARN) m.put("switch", Map.of("channel", sw.channel, "on", sw.fly));
+        if (sw != null && !learning()) m.put("switch", Map.of("channel", sw.channel, "on", sw.fly));
         if (step == Step.HANDING_OVER) m.put("handover", asked);
         return m;
     }
@@ -210,7 +217,13 @@ final class GuidedFlight {
             if (heard) learn(channels, remote.get("used") instanceof Map<?, ?> u ? u : null, armed);
             return;
         }
+        if (step == Step.CHECK && armed) {
+            end("Finding the switch is for the ground, with the motors off. Nothing was kept");
+            say("land and disarm first", true);
+            return;
+        }
         if (heard && sw != null && sw.channel <= channels.size()) readSwitch(channels.get(sw.channel - 1));
+        if (step == Step.CHECK) return;                          // the person answers on the page (confirm)
         if (wasArmed && !armed) {
             if (step == Step.RECORDING) stopRecording();
             end("Landed. " + (path != null && !plotted() && !flown ? "The path is kept, but it is best flown without landing in between" : "This flight from the remote is over"));
@@ -545,8 +558,15 @@ final class GuidedFlight {
         }
         String leave = "Leave SF alone: it arms the motors.";
         if (rest == null) {
+            if (gateway.clock() - stepSince < REST_MS) return;       // the first reports can be from before the switch was put there
             rest = new ArrayList<>(channels);
             ask("move S D from the middle to away from you", "It has to start in the middle. " + leave, false);
+            return;
+        }
+        if (middleAt != 0) {                                     // it started in the wrong place: wait for the middle, then begin again
+            int at = found <= channels.size() ? channels.get(found - 1) : 0;
+            if (Math.abs(at - middleAt) > NEAR) candidateSince = gateway.clock();
+            else if (gateway.clock() - candidateSince >= SETTLED_MS) startOver();
             return;
         }
         int channel = found;
@@ -570,21 +590,71 @@ final class GuidedFlight {
             }
             found = channel;
             away = value;
+            foundAt = gateway.clock();
             ask("now towards you, all the way", "Channel " + found + ". " + leave, false);
         } else if (towards == 0) {
             if (Math.abs(value - away) > MOVED && Math.abs(value - middle) > MOVED) {
+                if ((away > middle) == (value > middle)) {       // both ends on one side: "middle" was really an end
+                    middleAt = Math.abs(away - middle) < Math.abs(value - middle) ? away : value;
+                    candidateSince = gateway.clock();
+                    ask("S D didn't start in the middle. Put it in the middle, and wait", "Then it starts again. " + leave, false);
+                    return;
+                }
                 towards = value;
                 ask("and back to the middle", null, false);
+            } else if (gateway.clock() - foundAt > STUCK_MS) {
+                middleAt = middle;
+                candidateSince = gateway.clock();
+                ask("let's start again. Put S D in the middle, and wait", leave, false);
             }
         } else if (Math.abs(value - middle) <= NEAR) {
             sw = new Switch(found, away, middle, towards);
-            try {
-                writeSwitch(switches, name, sw);
-                end("SD found, on channel " + sw.channel + ". Away records, the middle is you, towards flies");
-                say("S D found", true);
-            } catch (IOException e) {
-                end("The switch couldn't be saved: " + e.getMessage());
-            }
+            position = raw = null;
+            checked = 0;
+            go(Step.CHECK);
+            askCheck();
+        }
+    }
+
+    private void startOver() {
+        rest = null;
+        found = away = towards = candidate = middleAt = 0;
+        sw = null;
+        position = raw = null;
+        spoken = "";
+        go(Step.LEARN);
+    }
+
+    private void askCheck() {
+        ask(switch (CHECKS[checked]) {
+            case FLY -> "check it. S D towards you, then press yes on the page";
+            case RECORD -> "S D away from you, then press yes";
+            case MIDDLE -> "S D in the middle, then press yes";
+        }, "Nothing is kept until all three are right. Leave SF alone: it arms the motors.", false);
+    }
+
+    /** The person has looked at the switch and at what the page says it is. Kept only once all three positions have been confirmed. */
+    void confirm(String shown, boolean right) throws VehicleGateway.Refused {
+        if (over || step != Step.CHECK) throw new VehicleGateway.Refused(409, "There is no switch to check at the moment");
+        if (!right) {
+            middleAt = sw.middle;                   // starts again from the middle
+            candidateSince = gateway.clock();
+            step = Step.LEARN;
+            ask("then again from the start. Put S D in the middle, and wait", "Leave SF alone: it arms the motors.", false);
+            return;
+        }
+        if (!CHECKS[checked].name().equals(shown) || position != CHECKS[checked])
+            throw new VehicleGateway.Refused(409, "The switch isn't there. Move it as the page says, then press again");
+        if (++checked < CHECKS.length) {
+            askCheck();
+            return;
+        }
+        try {
+            writeSwitch(switches, name, sw);
+            end("SD found and checked, on channel " + sw.channel + ". Away records, the middle is you, towards flies");
+            say("S D found", true);
+        } catch (IOException e) {
+            end("The switch couldn't be saved: " + e.getMessage());
         }
     }
 
@@ -592,7 +662,10 @@ final class GuidedFlight {
         try {
             if (file.isFile() && GsonUtils.fromJson(Files.readString(file.toPath(), StandardCharsets.UTF_8)) instanceof Map<?, ?> all && all.get(name) instanceof Map<?, ?> m) {
                 int channel = (int) SafetyPolicy.num(m, "channel", 0);
-                if (channel >= 5 && channel <= 16) return new Switch(channel, (int) SafetyPolicy.num(m, "record", 0), (int) SafetyPolicy.num(m, "middle", 0), (int) SafetyPolicy.num(m, "fly", 0));
+                int record = (int) SafetyPolicy.num(m, "record", 0), middle = (int) SafetyPolicy.num(m, "middle", 0), fly = (int) SafetyPolicy.num(m, "fly", 0);
+                // One whose middle isn't between its ends counts as not known, whoever wrote it
+                if (channel >= 5 && channel <= 16 && Math.abs(record - middle) > MOVED && Math.abs(fly - middle) > MOVED && (record > middle) != (fly > middle))
+                    return new Switch(channel, record, middle, fly);
             }
         } catch (IOException | RuntimeException e) {
             // as if none had been found yet
