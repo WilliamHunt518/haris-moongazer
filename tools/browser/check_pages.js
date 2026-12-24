@@ -208,7 +208,8 @@ async function others(browser) {
     if (shots) fs.mkdirSync(shots, {recursive: true});
     const data = fs.mkdtempSync(path.join(os.tmpdir(), "check-pages-"));
     fs.mkdirSync(path.join(ROOT, "server/log"), {recursive: true});
-    const haris = spawn("java", ["-cp", path.join(ROOT, "server/build/install/haris-moongazer/lib/*"), "server.Simulator", String(PORT)],
+    // No weather service either: nothing listens there
+    const haris = spawn("java", ["-Dharis.weather=http://localhost:9", "-cp", path.join(ROOT, "server/build/install/haris-moongazer/lib/*"), "server.Simulator", String(PORT)],
         {cwd: path.join(ROOT, "server"), env: {...process.env, HARIS_LOCAL_DATA: data, HARIS_MAPS_KEY: "check-placeholder"}, stdio: ["ignore", fs.openSync(path.join(data, "server.log"), "w"), "inherit"]});
     let browser;
     try {

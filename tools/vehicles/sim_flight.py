@@ -120,7 +120,7 @@ class Flight:
         settings.update(EXTRA)
         (self.folder / "drone.parm").write_text("".join("%s %s\n" % x for x in settings.items()))
         (SERVER / "log").mkdir(exist_ok=True)
-        self.start("server", ["java", "-Xmx400m", "-cp", str(SERVER / "build/install/haris-moongazer/lib/*"), "server.Simulator", self.port], cwd=SERVER,
+        self.start("server", ["java", "-Xmx400m", "-Dharis.weather=http://localhost:9", "-cp", str(SERVER / "build/install/haris-moongazer/lib/*"), "server.Simulator", self.port], cwd=SERVER,
                    env=dict(os.environ, HARIS_LOCAL_DATA=str(self.folder / "local-data"), HARIS_MAPS_KEY=""))
         self.start_drone()
         threading.Thread(target=self.send_remote, daemon=True).start()
