@@ -5,7 +5,7 @@
 
 It answers like Open-Meteo and RainViewer do, with made-up numbers. The page marks it as pretend weather. Type another
 scene's name and press Enter to change the weather while HARIS runs: HARIS sees new wind within 15 minutes and new rain
-within 2, or at once after moving the hub about 1 km (rain) or 10 km (wind). Restarting HARIS is quickest.
+within 10 (radar pictures come every 10 minutes), or at once after moving the hub about 1 km (rain) or 10 km (wind). Restarting HARIS is quickest.
 
 calm: light wind, dry. gusty: over the limit now. building: over the limit next hour. shower: rain closing in from the
 west. rain: rain here. nowind: the forecast fails. noradar: the radar fails.

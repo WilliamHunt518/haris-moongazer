@@ -46,6 +46,7 @@ final class GuidedFlight {
     static final long AGAIN_MS = 6000;                       // before a direction that has changed is said again
     static final long REST_MS = 2000;                        // before the switches' resting places are taken
     static final long STUCK_MS = 15000;                      // finding the switch gets nowhere: it was moved the wrong way first
+    static final long QUIET_MS = 2000;                       // the adapter itself stops reporting after 2.5 s without a position
     static final double STILL = 0.6;                         // m/s
     static final double NEAR_START = 2.8;                    // metres; the gateway's own limit is 3
     static final double RECORD_NEAR = 5;                     // metres from the start point put on the map
@@ -77,7 +78,9 @@ final class GuidedFlight {
     private final File switches;
 
     private Step step;
-    private boolean flown, wasArmed, over, noGps;
+    private boolean flown, wasArmed, over, noGps, strayed;
+    private long heardAt;                       // the last report from the drone; 0 before the first
+    private boolean quiet, harisHadIt;          // none for a few seconds, and who had the drone then
     private String prompt = "", detail = "", spoken = "";
     private long spokenAt;
     private final List<Map<String, Object>> lines = new ArrayList<>();
@@ -137,8 +140,10 @@ final class GuidedFlight {
         m.put("step", over ? "OVER" : step.name());
         m.put("path", path == null ? null : path.id);
         m.put("task", ordinary() ? job.task.getId() : null);
-        m.put("prompt", prompt.isEmpty() ? null : written(prompt));
-        m.put("detail", detail.isEmpty() ? null : detail);
+        boolean silent = quiet && !over;
+        m.put("prompt", silent ? written(quietWords()) : prompt.isEmpty() ? null : written(prompt));
+        m.put("detail", silent ? harisHadIt ? "It may be in Brake by now, and then the sticks do nothing until SG has moved." : "HARIS says when it hears the drone again." : detail.isEmpty() ? null : detail);
+        m.put("quiet", silent);
         m.put("switch", sw == null ? null : Map.of("channel", sw.channel));
         m.put("position", position == null ? null : position.name());
         m.put("check", step == Step.CHECK && !over ? Map.of("position", CHECKS[checked].name(), "there", position == CHECKS[checked]) : null);
@@ -199,8 +204,26 @@ final class GuidedFlight {
 
     // ----- Each report from the drone -----
 
+    /** Now and then, also while nothing comes from the drone: what was true at the last report may not be any more. */
+    void listen() {
+        if (over || learning() || quiet || heardAt == 0 || gateway.clock() - heardAt < QUIET_MS) return;
+        quiet = true;
+        say(quietWords(), true);
+    }
+
+    private String quietWords() {
+        return harisHadIt ? "the link has gone quiet. The drone should stop by itself. To take it back, S G: middle, then back"
+                : "the laptop has lost the link. You have the drone";
+    }
+
     void report(VehicleGateway.Link l, Map<?, ?> body) {
         if (over) return;
+        heardAt = gateway.clock();
+        harisHadIt = "haris".equals(l.agent.getControl());
+        if (quiet) {
+            quiet = false;
+            say("the link is back", true);
+        }
         Map<?, ?> remote = body.get("remote") instanceof Map<?, ?> r ? r : null;
         boolean armed = !"landed".equals(l.agent.getFlightState());
         if (remote == null || remote.get("age") == null) {       // it has only just been asked for them
@@ -226,12 +249,16 @@ final class GuidedFlight {
         if (step == Step.CHECK) return;                          // the person answers on the page (confirm)
         if (wasArmed && !armed) {
             if (step == Step.RECORDING) stopRecording();
-            end("Landed. " + (path != null && !plotted() && !flown ? "The path is kept, but it is best flown without landing in between" : "This flight from the remote is over"));
+            end("Landed. " + (l.lowBattery ? "Fit a fresh pack before the next flight" : path != null && !plotted() && !flown ? "The path is kept, but it is best flown without landing in between" : "This flight from the remote is over"));
             return;
         }
         wasArmed |= armed;
         if (position == null) {
             prompt = "Waiting to hear where SD is";
+            return;
+        }
+        if (l.lowBattery && step != Step.FLYING && step != Step.HANDING_OVER) {
+            low(l, remote);
             return;
         }
         switch (step) {
@@ -287,6 +314,16 @@ final class GuidedFlight {
         return readySince != 0 && now - readySince >= SETTLED_MS;
     }
 
+    /** The battery failsafe has gone off: the drone lands itself, and nothing more is offered on this pack. */
+    private void low(VehicleGateway.Link l, Map<?, ?> remote) {
+        if (step == Step.RECORDING) say(stopRecording(), true);
+        if (step != Step.MIDDLE_FIRST) go(Step.MIDDLE_FIRST);
+        boolean itself = remote.get("mode") instanceof String mode && (mode.equals("LAND") || mode.equals("RTL"));
+        prompt = itself ? "the battery is low, and the drone is landing by itself" : "the battery is low. Land now";
+        detail = (itself ? "To steer it clear of something, take over with SG: middle, then back. " : "") + "HARIS won't fly it on this pack.";
+        if (!prompt.equals(spoken)) say(prompt, true);
+    }
+
     /** The switch is in the middle and the pilot flies: on the ground, or between two paths. */
     private void free(VehicleGateway.Link l, Map<?, ?> remote) {
         if (position != Position.MIDDLE) {
@@ -296,6 +333,12 @@ final class GuidedFlight {
             else if (position == Position.RECORD) startRecording();
             else if (path == null && job == null) middleFirst("There is no path to fly yet. Put SD in the middle, then away from you to record one", "no path yet. S D to the middle, then away to record", false);
             else go(Step.TO_START);
+            return;
+        }
+        if (ordinary() && !stillGiven(l)) {
+            if (step == Step.READY) go(Step.TAKE_OFF);
+            ask(job.task.getStatus() == Task.STATUS_DONE ? what() + " is done. You can land" : "it has no task now. You can land",
+                    "To fly another one, press Stop, give it a task and press Start again.", false);
             return;
         }
         String todo = ordinary() ? "SD towards you has HARIS fly " + what() : "SD away from you records" + (path == null && job == null ? "" : ", towards you has HARIS fly " + what());
@@ -324,6 +367,7 @@ final class GuidedFlight {
         try {
             gateway.record(vehicle);
             saidMetres = 0;
+            strayed = false;
             go(Step.RECORDING);
             prompt = "Recording. Fly the path slowly, then put SD in the middle";
             say("recording", true);
@@ -339,6 +383,11 @@ final class GuidedFlight {
         }
         double metres = l.recording.points.isEmpty() ? 0 : l.recording.length();
         detail = String.format("%.0f m so far. For a loop, finish where you began.", metres);
+        String outside = strayed ? null : gateway.outside(l);
+        if (outside != null) {
+            strayed = true;
+            say("this is " + outside.replace("the geofence", "the fence") + ". HARIS won't fly a path that goes here", true);
+        }
         if (metres >= saidMetres + 10) {
             saidMetres = Math.floor(metres / 10) * 10;
             say(String.format("%.0f metres", saidMetres), false);
@@ -361,6 +410,9 @@ final class GuidedFlight {
             path = f;
             job = null;
             flown = false;
+            String problem = gateway.pathProblem(f);
+            if (problem != null) path = null;            // kept on the page, but not offered
+            if (problem != null) return String.format("recorded, %.0f metres, but HARIS won't fly it: ", f.length()) + problem;
             return String.format("recorded, %.0f metres", f.length()) + (f.open() > VehicleGateway.ENDS_APART ? String.format(". It ends %.0f metres from its start", f.open()) : "");
         } catch (VehicleGateway.Refused | RuntimeException e) {
             String why = String.valueOf(e.getMessage());
@@ -470,8 +522,8 @@ final class GuidedFlight {
     /** An ordinary task goes on until it is done, someone takes the drone, or HARIS itself lets it go. */
     private void flyingTask(VehicleGateway.Link l, Map<?, ?> remote) {
         boolean pilot = "pilot".equals(l.agent.getControl()), away = position != Position.FLY;
-        String why = job.task.getStatus() == Task.STATUS_DONE ? "done" : pilot ? away ? "stopped, you took it back" : "stopped, you took over"
-                : l.lowBattery ? "stopped, the battery is low" : !stillGiven(l) ? l.batteryNote.isEmpty() ? "stopped, it is no longer its task" : "not flown, the battery won't last for it"
+        String why = job.task.getStatus() == Task.STATUS_DONE ? "done" : l.lowBattery ? "stopped, the battery is low" : pilot ? away ? "stopped, you took it back" : "stopped, you took over"
+                : !stillGiven(l) ? l.batteryNote.isEmpty() ? "stopped, it is no longer its task" : "not flown, the battery won't last for it"
                 : l.override != null || l.awaitGo ? "stopped on the laptop" : VehicleGateway.brokenOff(l) != null ? "stopped, " + VehicleGateway.brokenOff(l) : null;
         if (why == null) return;
         if (!pilot && VehicleGateway.brokenOff(l) != null) {
@@ -485,9 +537,13 @@ final class GuidedFlight {
         if (why.equals("done")) whenFlown.run();
         go(pilot ? Step.MIDDLE_FIRST : Step.HOLDING);
         if (pilot && braking(remote)) return;            // nobody took over: waitForMiddle says what to do
+        if (l.lowBattery) {
+            low(l, remote);
+            return;
+        }
         prompt = what() + " " + why + (away ? "" : ". Put SD in the middle" + (pilot ? "" : " to take the drone back"));
         detail = "";
-        say(what() + " " + why + (pilot || l.lowBattery ? "" : ", holding") + (away ? "" : ". S D to the middle" + (pilot ? "" : " to take it back")), true);
+        say(what() + " " + why + (pilot ? "" : ", holding") + (away ? "" : ". S D to the middle" + (pilot ? "" : " to take it back")), true);
     }
 
     private void flying(VehicleGateway.Link l, Map<?, ?> remote) {
@@ -506,6 +562,10 @@ final class GuidedFlight {
             detail = "Throttle stick in the middle first.";
             say("path finished, holding. S D to the middle to take it back", true);
         } else {
+            if (l.lowBattery) {
+                low(l, remote);
+                return;
+            }
             if (!pilot && withoutGps(note.replaceFirst("^Path", "path"))) return;
             go(pilot ? Step.MIDDLE_FIRST : Step.HOLDING);
             if (braking(remote)) return;                 // nobody took over: waitForMiddle says what to do
