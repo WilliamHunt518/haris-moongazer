@@ -55,7 +55,7 @@ class GuidedFlightTest {
         m.put("flightState", !armed ? "landed" : alt >= 1 ? "flying" : "on the ground");
         Map<String, Object> remote = new LinkedHashMap<>();
         remote.put("channels", List.of(1500, 1500, 1500, 1500, 1000, 1500, sc, 1999, sd));
-        remote.put("age", 0.1);
+        remote.put("age", age);
         remote.put("used", Map.of("5", "it already does something on the drone", "7", "kept for the in-air tune", "8", "the flight mode switch"));
         remote.put("throttleMiddle", throttle);
         remote.put("mode", mode);
@@ -65,6 +65,8 @@ class GuidedFlightTest {
         m.put("remote", remote);
         return m;
     }
+
+    private double age = 0.1;
 
     /** Reports four times a second for a while, as the adapter does. */
     private void fly(double seconds) throws Exception {
@@ -234,6 +236,52 @@ class GuidedFlightTest {
         sd(1500);
         assertEquals("READY", step());
         assertFalse(askedForHandover());
+    }
+
+    /** After a dropout HARIS hears of the pilot's mode and of SD in the same report: that is the switch, not a take-over with SG. */
+    @Test
+    void theSwitchAndTheModeInOneReportIsNotATakeOver() throws Exception {
+        ready();
+        sd(2000);
+        fly(1);
+        takenOver();
+        fly(3);
+        assertEquals("FLYING", step());
+        now += 1500;
+        control = "pilot";
+        mode = "LOITER";
+        sd(1500);
+        assertFalse(String.valueOf(g.describeGuided().get("lines")).contains("took over"), said());
+        assertEquals("READY", step());
+    }
+
+    /** A task HARIS was holding for a while, or a radio dropout, doesn't use up the time the drone has to be given back in. */
+    @Test
+    void theSGPromptWaitsUntilGivingBackHasReallyFailed() throws Exception {
+        ready();
+        sd(2000);
+        fly(1);
+        takenOver();
+        fly(3);
+        g.operatorCommand(id, "hold");
+        fly(10);
+        assertEquals("HOLDING", step());
+        sd(1500);                             // held for ten seconds, and only now asked back
+        assertFalse(said().contains("S G"), said());
+        for (int i = 0; i < 6; i++) {         // the radio drops out: the adapter reports on, with what it last heard
+            age += 0.25;
+            fly(0.25);
+        }
+        age = 0.1;
+        now += 1500;                          // and then the adapter itself is silent
+        fly(1);
+        assertFalse(said().contains("S G"), said());
+        fly(2);
+        assertTrue(said().contains("take it back with S G"), said());
+        control = "pilot";
+        mode = "LOITER";
+        fly(1);
+        assertEquals("READY", step());
     }
 
     @Test
