@@ -184,7 +184,7 @@
         });
         $("dr-mode").textContent = pilot ? "Pilot has control: HARIS commands are paused"
             : !linkOk ? "Link " + d.link + ": no commands are sent"
-            : {resume: "Following the tasks HARIS allocates", hold: "Holding (operator)", rth: "Returning home (operator)", teleop: "Manual control"}[mode];
+            : {resume: "Following the tasks HARIS allocates", hold: "Holding (operator)", rth: "Returning home (operator)", teleop: "Manual control", path: "Repeating a path you have flown"}[mode];
         var teleopOn = mode === "teleop" && !pilot && linkOk;
         $("dr-teleop").hidden = mode !== "teleop";
         $("dr-teleop").classList.toggle("off", !teleopOn);

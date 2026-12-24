@@ -397,6 +397,7 @@ public class FieldMission {
         for (server.model.task.Task t : new ArrayList<>(simulator.getState().getTasks()))
             if (t.getAgents().isEmpty()) open.add(t.getId());
         m.put("openTasks", open);
+        m.put("paths", describePaths());
         m.put("saved", describeSaved());
         save();
         return m;
@@ -435,6 +436,83 @@ public class FieldMission {
     private static List<Map<String, Double>> coords(List<Coordinate> list) {
         List<Map<String, Double>> out = new ArrayList<>();
         for (Coordinate c : list) out.add(point(c));
+        return out;
+    }
+
+    // ----- Paths a person has flown, for HARIS to fly again (FlownPath) -----
+
+    static final int MOST_PATHS = 8;
+    static final double PATH_SPEED = 1;
+
+    private File pathsFolder() {
+        return new File(folder, "paths");
+    }
+
+    private FlownPath path(Map<?, ?> body) throws VehicleGateway.Refused {
+        // looked up in the list, so that a name can't point outside the folder
+        for (FlownPath f : FlownPath.list(pathsFolder(), Integer.MAX_VALUE)) if (f.id.equals(body.get("path"))) return f;
+        throw new VehicleGateway.Refused(404, "That path is no longer on this computer");
+    }
+
+    /**
+     * JSON {do: record | stopRecording | fly | delete, vehicle, path, speed}. A repeat is only ever started by a person
+     * pressing the button, after the hand-over. Stopping one is POST /vehicles/{id}/command {type: hold}.
+     */
+    public synchronized void path(String what, Map<?, ?> body) throws VehicleGateway.Refused {
+        requireActive();
+        VehicleGateway gateway = simulator.getVehicleGateway();
+        String vehicle = String.valueOf(body.get("vehicle"));
+        switch (what) {
+            case "record" -> {
+                if (limits == null) throw new VehicleGateway.Refused(409, "Set the fence first");
+                gateway.record(vehicle);
+            }
+            case "stopRecording" -> {
+                FlownPath f = gateway.stopRecording(vehicle);
+                if (f.waypoints().size() < 2 || f.length() < FlownPath.SHORTEST)
+                    throw new VehicleGateway.Refused(409, String.format("Nothing kept: the drone moved less than %.0f m while it was above %.0f m", FlownPath.SHORTEST, MIN_HEIGHT));
+                try {
+                    f.write(pathsFolder());
+                } catch (IOException e) {
+                    throw new VehicleGateway.Refused(500, "Couldn't save the path: " + e.getMessage());
+                }
+            }
+            case "fly" -> gateway.flyPath(vehicle, path(body), SafetyPolicy.num(body, "speed", PATH_SPEED));
+            case "delete" -> {
+                FlownPath f = path(body);
+                if (!new File(pathsFolder(), f.id + ".json").delete()) throw new VehicleGateway.Refused(500, "Couldn't delete it");
+            }
+            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly or delete");
+        }
+    }
+
+    private List<Map<String, Object>> describePaths() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        VehicleGateway gateway = simulator.getVehicleGateway();
+        for (FlownPath f : FlownPath.list(pathsFolder(), MOST_PATHS)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            List<FlownPath.Point> w = f.waypoints();
+            m.put("id", f.id);
+            m.put("drone", f.drone);
+            m.put("source", f.source);
+            m.put("recordedAt", f.recordedAt);
+            m.put("metres", Math.round(f.length()));
+            m.put("lowest", w.stream().mapToDouble(FlownPath.Point::alt).min().orElse(0));
+            m.put("highest", w.stream().mapToDouble(FlownPath.Point::alt).max().orElse(0));
+            m.put("gaps", Math.round(f.gaps()[0]));
+            m.put("longestGap", Math.round(f.gaps()[1]));
+            List<List<Double>> line = new ArrayList<>();
+            for (FlownPath.Point p : w) line.add(List.of(p.lat(), p.lng()));
+            m.put("line", line);
+            m.put("problem", gateway.pathProblem(f));
+            Map<String, Object> notReady = new LinkedHashMap<>();
+            for (Map<String, Object> v : gateway.list()) {
+                String id = String.valueOf(v.get("id"));
+                notReady.put(id, gateway.refusePath(id, f, PATH_SPEED));
+            }
+            m.put("notReady", notReady);
+            out.add(m);
+        }
         return out;
     }
 
