@@ -470,8 +470,15 @@
         var mine = up.filter(function (v) { return v.control !== "haris"; });
         var ready = mine.filter(function (v) { var k = linkFor(v); return k && !k.notReady; });
         var out = [];
-        if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below.", "Leave the throttle stick in the middle from now on: with it down, the drone drops when you take it back. Or fly on by remote: nothing moves until you hand over."));
-        else if (!count("allocation") && !count("tempAllocation") && up.length > mine.length)
+        var open = mission.openTasks || [], working = {};
+        (mission.drones || []).forEach(function (d) { working[d.id] = d.working; });
+        var idle = up.filter(function (v) { return v.control === "haris" && !working[v.id] && !(v.battery && v.battery.low); });
+        if (open.length && idle.length && !count("tempAllocation"))
+            out.push(turn(true, open.join(" and ") + (open.length > 1 ? " have" : " has") + " no drone, and " + idle[0].name + " is holding with nothing to do. "
+                + (editing ? "Press" : "Press Task Edit, then") + " Run Auto Allocation, then Confirm Allocation.",
+                "A task drawn while every drone is busy waits until you share the tasks out again. HARIS does not start it by itself."));
+        else if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below.", "Leave the throttle stick in the middle from now on: with it down, the drone drops when you take it back. Or fly on by remote: nothing moves until you hand over."));
+        else if (!(open.length && idle.length) && !count("allocation") && !count("tempAllocation") && up.length > mine.length)
             out.push(turn(true, (editing ? "" : "Press Task Edit, then ") + "Press Run Auto Allocation to share out the tasks.".replace(/^Press/, editing ? "Press" : "press")));
         else if (!count("allocation") && count("tempAllocation")) out.push(turn(true, "Check the lines on the map, then press Confirm Allocation."));
         else if (mine.length === up.length) {
