@@ -19,6 +19,7 @@ import drone_setup as ds
 import fleet
 import mavlink_adapter
 import battery_values
+import flight_log
 import quicktune
 import starting_values as sv
 
@@ -700,6 +701,25 @@ def flight_log_fetch(never_armed, motors_tested):
     kept = {f.stat().st_size: f for f in Path(sim.bench.a.data, "logs").rglob("*.bin")}
     whole = [f for f in sim.dir.rglob("*.BIN") if f.stat().st_size in kept and f.read_bytes() == kept[f.stat().st_size].read_bytes()]
     check("log: fetched from the drone whole, byte for byte", len(whole) >= 1, (kept, list(sim.dir.rglob("*.BIN"))))
+    # A read that stops part-way carries on from what arrived
+    entry = flight_log.newest(sim.hands)[-1]
+    where, said, seen = Path(sim.bench.a.data) / "partial" / "x.bin", [], []
+    part = where.with_name("x.%d.part" % entry[1])
+    try:
+        flight_log.fetch(sim.hands, entry, where, stop=lambda: True)
+    except ds.Problem as e:
+        said.append(str(e))
+    check("log: a read that is stopped keeps what arrived and says so (or was done within the first second)",
+          (said and "are kept" in said[0] and part.exists() and not where.exists()) or (not said and where.stat().st_size == entry[1]), (said, entry))
+    flight_log.fetch(sim.hands, entry, where)
+    whole = where.read_bytes()
+    half = len(whole) // 2 // 90 * 90
+    part.write_bytes(whole[:half])
+    where.unlink()
+    flight_log.fetch(sim.hands, entry, where, lambda done, size, rate=None, left=None, resumed=0: seen.append((done, resumed, rate, left)))
+    check("log: the next read carries on from there and the file is whole, byte for byte", where.read_bytes() == whole and not part.exists()
+          and any(f.read_bytes() == whole for f in sim.dir.rglob("*.BIN")) and seen and seen[0][1] == half and seen[0][0] >= half, (half, seen[:2]))
+    check("log: progress comes with a speed and the time left", any(r and l is not None for _, _, r, l in seen), seen[:3])
     check("log: a drone that hasn't flown is told so, and nothing is made up", "has a flight in it" in str(sim.card.get("trouble")) and not sim.card.get("log"), sim.card)
 
 

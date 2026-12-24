@@ -12,6 +12,7 @@ The limits below are first guesses for a small quad, apart from vibration, which
 (https://ardupilot.org/copter/docs/common-measuring-vibration.html: under 30 m/s/s is fine, over 60 is a problem).
 """
 import cmath
+import collections
 import json
 import math
 import statistics
@@ -351,14 +352,29 @@ def newest(board, wait=lambda: None):
     return [found[i] for i in sorted(found)]
 
 
-def fetch(board, entry, path, progress=lambda done, size: None, stop=lambda: False):
-    """Copies one log from the drone to a file, asking again for any part that didn't arrive. A Problem if it can't be completed."""
+def clock(seconds):
+    return "%d min %02d s" % (seconds // 60, seconds % 60) if seconds >= 60 else "%d s" % seconds
+
+
+def fetch(board, entry, path, progress=lambda done, size, rate=None, left=None, resumed=0: None, stop=lambda: False):
+    """Copies one log from the drone to a file, asking again for any part that didn't arrive. A Problem if it can't be completed.
+
+    What has arrived is kept beside the file as it goes (name.<size>.part), so a fetch that stops, because the cable was pulled,
+    the drone went quiet or someone pressed Stop, carries on from there the next time instead of starting again. progress is
+    called about once a second with the bytes so far, the size, bytes a second and seconds left."""
     number, size, _ = entry
     if board.armed:
         raise ds.Problem("The drone is ARMED. It only gives its log out while disarmed.")
-    board.note("Fetching log %d from the drone: %d KB" % (number, size // 1024))
-    data, got, before = bytearray(size), [0], board.also
-    have = set()
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name("%s.%d.part" % (path.stem, size))
+    # Only an unbroken run from the start is kept on disk, so what is there needs no list of holes
+    resumed = min(part.stat().st_size, size) // CHUNK * CHUNK if part.exists() else 0
+    data, before = bytearray(size), board.also
+    if resumed:
+        data[:resumed] = part.read_bytes()[:resumed]
+    have, got = set(range(0, resumed, CHUNK)), [resumed]
+    board.note("Fetching log %d from the drone: %d KB%s" % (number, size // 1024, ", carrying on from %d KB that arrived before" % (resumed // 1024) if resumed else ""))
 
     def hear(t, x):
         if t == "LOG_DATA" and x.id == number and x.count and x.ofs % CHUNK == 0 and x.ofs not in have and x.ofs < size:
@@ -366,30 +382,48 @@ def fetch(board, entry, path, progress=lambda done, size: None, stop=lambda: Fal
             have.add(x.ofs)
             got[0] += x.count
     board.also = hear
+    kept, recent = resumed, collections.deque([(time.time(), resumed)], maxlen=12)
     try:
-        want, quiet, began = range(0, size, CHUNK), 0, time.time()
-        board.m.mav.log_request_data_send(board.sysid, 1, number, 0, 0xFFFFFFFF)
-        while len(have) < len(want):
-            if stop():
-                raise ds.Problem("Stopped. The log wasn't read.")
-            at = len(have)
-            board.listen(1.0, lambda: len(have) >= len(want))
-            progress(got[0], size)
-            if len(have) > at:
-                quiet = 0
-                continue
-            quiet += 1
-            if quiet > 12:
-                raise ds.Problem("The drone stopped sending its log (%d of %d KB arrived). Check the cable and try again." % (got[0] // 1024, size // 1024))
-            # Ask again from the first gap, a stretch at a time, so that one lost message doesn't restart the lot
-            gap = next(o for o in want if o not in have)
-            board.m.mav.log_request_data_send(board.sysid, 1, number, gap, 0xFFFFFFFF if quiet < 3 else CHUNK * 200)
-        board.note("Log %d read: %d KB in %d seconds" % (number, size // 1024, time.time() - began))
+        with open(part, "r+b" if resumed else "wb") as f:
+            f.truncate(resumed)
+            f.seek(resumed)
+            want, quiet, began = range(0, size, CHUNK), 0, time.time()
+            board.m.mav.log_request_data_send(board.sysid, 1, number, resumed, 0xFFFFFFFF)
+            while len(have) < len(want):
+                at = len(have)
+                board.listen(1.0, lambda: len(have) >= len(want))
+                # Onto the disk as far as it is unbroken
+                run = kept
+                while run < size and run in have:
+                    run += CHUNK
+                run = min(run, size)
+                if run > kept:
+                    f.write(data[kept:run])
+                    f.flush()
+                    kept = run
+                recent.append((time.time(), got[0]))
+                rate = (recent[-1][1] - recent[0][1]) / max(0.5, recent[-1][0] - recent[0][0])
+                progress(got[0], size, rate, (size - got[0]) / rate if rate > 0 else None, resumed)
+                if len(have) >= len(want):
+                    break
+                if stop():
+                    raise ds.Problem("Stopped. The %d KB of log %d that arrived are kept, so reading it again carries on from there." % (kept // 1024, number))
+                if len(have) > at:
+                    quiet = 0
+                    continue
+                quiet += 1
+                if quiet > 12:
+                    raise ds.Problem("The drone stopped sending its log (%d of %d KB arrived, and are kept). Check the cable, then read it again: it carries on from there."
+                                     % (kept // 1024, size // 1024))
+                # Ask again from the first gap, a stretch at a time, so that one lost message doesn't restart the lot
+                gap = next(o for o in range(kept // CHUNK * CHUNK, size, CHUNK) if o not in have)
+                board.m.mav.log_request_data_send(board.sysid, 1, number, gap, 0xFFFFFFFF if quiet < 3 else CHUNK * 200)
+            f.write(data[kept:])
+        board.note("Log %d read: %d KB in %s" % (number, (size - resumed) // 1024, clock(int(time.time() - began))))
     finally:
         board.also = before
         board.m.mav.log_request_end_send(board.sysid, 1)
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_bytes(bytes(data))
+    part.replace(path)
     return path
 
 
