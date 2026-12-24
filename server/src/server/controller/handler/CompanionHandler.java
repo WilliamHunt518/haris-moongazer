@@ -104,7 +104,7 @@ public class CompanionHandler extends RestHandler {
         return rest == null || rest.equals("/") ? new String[0] : rest.substring(1).split("/");
     }
 
-    private static Map<?, ?> body(Request req) throws IOException, Refused {
+    static Map<?, ?> body(Request req) throws IOException, Refused {
         try {
             if (GsonUtils.fromJson(req.getBodyContent()) instanceof Map<?, ?> m) return m;
         } catch (RuntimeException e) {
@@ -119,7 +119,7 @@ public class CompanionHandler extends RestHandler {
         return true;
     }
 
-    private static void sendJson(Response resp, int status, Object o) throws IOException {
+    static void sendJson(Response resp, int status, Object o) throws IOException {
         resp.getHeaders().add("Content-type", "application/json; charset=utf-8");
         resp.send(status, GsonUtils.toJson(o));
     }

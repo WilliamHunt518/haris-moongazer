@@ -260,6 +260,14 @@ A `scouting` block turns a scenario into the AAMAS 2023 demo (Hunt et al., *Demo
 ]
 ```
 
+## Flying by hand
+
+With `handFlight`, the operator can take one simulated drone out of the swarm and fly it, with up to three others as wingmen. Example: `SwarmPilot_Demo.json`. Fields and logs are in [Flying one drone by hand](hand-flight.md).
+
+```json
+"handFlight": { "maxSpeed": 10, "minHeight": 10, "maxHeight": 120 }
+```
+
 ## localData
 
 For scenarios that need files which are not in the repository, such as images under their own licence. While `file` (a path under `server/web/`) is missing, the operator sees `help` instead of `gameDescription`. Example: `SARD_Demo.json` ([SARD detector demo](sard-demo.md)).

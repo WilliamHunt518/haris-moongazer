@@ -1,0 +1,389 @@
+package server.controller;
+
+import server.Simulator;
+import server.controller.CompanionController.Refused;
+import server.model.Coordinate;
+import server.model.State;
+import server.model.agents.Agent;
+import server.model.agents.AgentProgrammed;
+import server.model.agents.AgentVirtual;
+import server.model.agents.Hub;
+import server.model.task.PatrolTask;
+import server.model.task.Task;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * Flying one simulated drone of the swarm by hand: the operator takes it over, flies it, and hands it back, while HARIS
+ * carries on with the others. Up to three more drones can fly along as wingmen, each holding its place beside or behind
+ * the flown one. For scenarios with a "handFlight" block. See docs/hand-flight.md. (Real drones have their
+ * own manual control, in the vehicle gateway.)
+ */
+public class HandFlightController extends AbstractController {
+
+    /** A stick position lasts this long: a page that goes quiet leaves the drone hovering. */
+    static final long STICK_MS = 700;
+    /** After this long without the page, the drone goes back to the swarm by itself. */
+    static final long GONE_MS = 10000;
+    private static final double MAX_CLIMB = 3, MAX_TURN = 60;     // m/s, deg/s
+    private static final double ACCELERATION = 4;                 // m/s^2, so that the camera doesn't jerk
+    private static final double LOW_BATTERY = 0.15;               // where HARIS sends a drone home to charge
+    private static final double SWARM_LOG_S = 5, PATH_LOG_S = 1;  // simulated seconds
+
+    private static final int MAX_WINGMEN = 3;
+    /** Metres between places, and in height. */
+    private static final double SPACING = 12, LAYER = 3;
+    private static final double WING_TURN = 15;                   // deg/s at which the formation follows a turn
+    private static final double CATCH_UP = 1.5;                   // wingmen may fly this much faster than the pilot
+
+    /** A drone taken out of the swarm, and what it was doing before. */
+    private static class Borrowed {
+        AgentVirtual agent;
+        String taskId;
+        double altitudeBefore;
+        double vn, ve, vu;                   // m/s
+    }
+
+    private static final class Wingman extends Borrowed {
+        int place;                           // 0 is the nearest place on the right, then left, then right again
+        double off;                          // metres from its place
+    }
+
+    private static final class Flight extends Borrowed {
+        String token, shape = "v";
+        List<Wingman> wing = new ArrayList<>();
+        double wingHeading;                  // follows the drone's heading, not as fast
+        double[] stick = new double[4];      // forward, right, climb (m/s), turn (deg/s)
+        long stickAt, startedMs;
+        double startedAt, distance, nextSwarmLog, nextPathLog;
+        int completedBefore;
+    }
+
+    private Flight flight;
+    private double maxSpeed, minHeight, maxHeight;
+    private boolean enabled;
+
+    public HandFlightController(Simulator simulator) {
+        super(simulator, HandFlightController.class.getName());
+    }
+
+    long now() {
+        return System.currentTimeMillis();
+    }
+
+    /** @param block the scenario's "handFlight": true, or {maxSpeed, minHeight, maxHeight}; anything else is off */
+    public synchronized void configure(Object block) {
+        flight = null;
+        // The predictive modelling missions run their drones through a step of their own
+        enabled = (Boolean.TRUE.equals(block) || block instanceof Map) && !simulator.getState().isPfmMission();
+        Map<?, ?> m = block instanceof Map<?, ?> b ? b : Map.of();
+        maxSpeed = number(m.get("maxSpeed"), 10, 1, 25);
+        minHeight = number(m.get("minHeight"), 5, 1, 120);
+        maxHeight = Math.max(minHeight, number(m.get("maxHeight"), 120, 1, 120));
+        simulator.getState().setHandFlight(enabled ? Map.of("maxSpeed", maxSpeed, "maxClimb", MAX_CLIMB, "maxTurn", MAX_TURN, "maxWingmen", MAX_WINGMEN) : null);
+    }
+
+    public synchronized boolean isFlying(Agent agent) {
+        return flight != null && (flight.agent == agent || wingman(agent) != null);
+    }
+
+    public synchronized Map<String, Object> take(String id) throws Refused {
+        State state = simulator.getState();
+        if (!enabled) throw new Refused(409, "This scenario has no hand flight");
+        if (!state.isInProgress()) throw new Refused(409, "The mission isn't running");
+        if (flight != null) throw new Refused(409, flight.agent.getId() + " is already being flown");
+        Agent a = state.getAgent(id);
+        if (a == null) throw new Refused(404, "No such drone");
+        String why = cannotTake(a);
+        if (why != null) throw new Refused(409, why);
+
+        Flight f = new Flight();
+        borrow(f, (AgentVirtual) a);
+        f.token = UUID.randomUUID().toString();
+        f.wingHeading = a.getHeading();
+        f.stickAt = f.startedMs = now();
+        f.startedAt = state.getTime();
+        f.completedBefore = state.getCompletedTasks().size();
+        f.nextSwarmLog = f.startedAt + SWARM_LOG_S;
+        f.nextPathLog = f.startedAt;
+        flight = f;
+        LOGGER.info(String.format("%s; HFTAKE; Operator takes over a drone (id, task it leaves, lat, lng, height); %s; %s; %s; %s; %s;",
+                state.getTime(), id, f.taskId, a.getCoordinate().getLatitude(), a.getCoordinate().getLongitude(), a.getAltitude()));
+        logSwarm("take-over");
+        return Map.of("token", f.token, "id", id);
+    }
+
+    private static String cannotTake(Agent a) {
+        if (!(a instanceof AgentVirtual av) || a instanceof AgentProgrammed || a instanceof Hub) return a.getId() + " can't be flown by hand";
+        if (a.isTimedOut()) return "No contact with " + a.getId();
+        return !av.isAlive() || av.getBattery() < LOW_BATTERY ? a.getId() + " is on its way to charge" : null;
+    }
+
+    /** Takes a drone out of the swarm. Its task is free for the others meanwhile. */
+    private void borrow(Borrowed b, AgentVirtual a) {
+        State state = simulator.getState();
+        b.agent = a;
+        b.taskId = a.getTask() == null ? null : a.getAllocatedTaskId();
+        b.altitudeBefore = a.getAltitude();
+        if (b.taskId != null) a.getTask().removeAgent(a.getId());
+        state.getAllocation().remove(a.getId());
+        simulator.getAllocator().removeFromTempAllocation(a.getId());
+        a.setAllocatedTaskId(null);
+        a.clearRoute();
+        a.clearTempRoute();
+        a.setWorking(false);
+        a.stopGoingHome();
+        a.setAltitude(CompanionController.height(a));
+        a.setManuallyControlled(true);       // the allocator passes it over
+    }
+
+    /**
+     * How many drones fly along, and in which shape: "v" behind the flown drone on both sides, "line" abreast
+     * of it, or "ahead", where the pilot can see them.
+     * Drones that are waiting for a task are asked first, then those nearest.
+     */
+    public synchronized Map<String, Object> wingmen(String token, int count, String shape) throws Refused {
+        Flight f = mine(token);
+        if (count < 0 || count > MAX_WINGMEN) throw new Refused(400, "Up to " + MAX_WINGMEN + " wingmen");
+        f.shape = "line".equals(shape) || "ahead".equals(shape) ? shape : "v";
+        while (f.wing.size() > count) release(f.wing.remove(f.wing.size() - 1), "HFWOFF", "operator");
+        if (f.wing.size() < count) {
+            List<AgentVirtual> free = new ArrayList<>();
+            for (Agent a : simulator.getState().getAgents())
+                if (!isFlying(a) && cannotTake(a) == null) free.add((AgentVirtual) a);
+            free.sort(Comparator.comparing((AgentVirtual a) -> a.getTask() != null)
+                    .thenComparing(a -> a.getCoordinate().getDistance(f.agent.getCoordinate())));
+            for (AgentVirtual a : free) {
+                if (f.wing.size() == count) break;
+                Wingman w = new Wingman();
+                borrow(w, a);
+                f.wing.add(w);
+                LOGGER.info(String.format("%s; HFWON; Drone joins as wingman (id, task it leaves, metres away); %s; %s; %.0f;", simulator.getState().getTime(),
+                        a.getId(), w.taskId, a.getCoordinate().getDistance(f.agent.getCoordinate())));
+            }
+        }
+        for (int i = 0; i < f.wing.size(); i++) f.wing.get(i).place = i;
+        LOGGER.info(String.format("%s; HFWING; Wingmen set by operator (asked for, flying, shape); %s; %s; %s;", simulator.getState().getTime(), count, f.wing.size(), f.shape));
+        return Map.of("wingmen", f.wing.size(), "shape", f.shape);
+    }
+
+    private Wingman wingman(Agent a) {
+        for (Wingman w : flight.wing) if (w.agent == a) return w;
+        return null;
+    }
+
+    /** The page sends this several times a second for as long as it has the drone, also when no key is held. */
+    public synchronized Map<String, Object> stick(String token, Map<?, ?> body) throws Refused {
+        Flight f = mine(token);
+        f.stickAt = now();
+        f.stick[0] = number(body.get("forward"), 0, -1, 1) * maxSpeed;
+        f.stick[1] = number(body.get("right"), 0, -1, 1) * maxSpeed;
+        f.stick[2] = number(body.get("climb"), 0, -1, 1) * MAX_CLIMB;
+        f.stick[3] = number(body.get("turn"), 0, -1, 1) * MAX_TURN;
+        AgentVirtual a = f.agent;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("lat", a.getCoordinate().getLatitude());
+        m.put("lng", a.getCoordinate().getLongitude());
+        m.put("height", a.getAltitude());
+        m.put("heading", (a.getHeading() % 360 + 360) % 360);
+        m.put("north", f.vn);
+        m.put("east", f.ve);
+        m.put("speed", Math.hypot(f.vn, f.ve));
+        m.put("battery", a.getBattery());
+        m.put("time", simulator.getState().getTime());
+        m.put("wingmen", f.wing.stream().map(w -> Map.of("id", w.agent.getId(), "off", w.off)).toList());
+        m.put("shape", f.shape);
+        m.put("swarm", swarm(f));
+        return m;
+    }
+
+    public synchronized Map<String, Object> giveBack(String token) throws Refused {
+        mine(token);
+        return Map.of("task", String.valueOf(end("operator")));
+    }
+
+    /** Each tick, before the drones move. */
+    public synchronized void tick() {
+        Flight f = flight;
+        if (f == null) return;
+        State state = simulator.getState();
+        if (state.getAgent(f.agent.getId()) != f.agent) flight = null;      // it was removed from the mission
+        else if (now() - f.stickAt > GONE_MS) end("page gone");
+        else if (f.agent.isTimedOut()) end("contact lost");
+        else if (f.agent.getBattery() < LOW_BATTERY) end("low battery");
+        if (flight == null) return;
+        for (Wingman w : new ArrayList<>(f.wing)) {
+            String why = state.getAgent(w.agent.getId()) != w.agent ? "removed" : w.agent.isTimedOut() ? "contact lost" : w.agent.getBattery() < LOW_BATTERY ? "low battery" : null;
+            if (why == null) continue;
+            f.wing.remove(w);
+            release(w, "HFWOFF", why);
+        }
+        if (state.getTime() >= f.nextPathLog) {
+            f.nextPathLog = state.getTime() + PATH_LOG_S;
+            LOGGER.info(String.format("%s; HFPATH; Flown by hand (id, lat, lng, height, heading, speed, how far each wingman is from its place); %s; %s; %s; %.1f; %.0f; %.1f; %s;", state.getTime(),
+                    f.agent.getId(), f.agent.getCoordinate().getLatitude(), f.agent.getCoordinate().getLongitude(), f.agent.getAltitude(),
+                    (f.agent.getHeading() + 360) % 360, Math.hypot(f.vn, f.ve),
+                    f.wing.stream().map(w -> w.agent.getId() + "=" + Math.round(w.off)).collect(Collectors.joining(","))));
+        }
+        if (state.getTime() >= f.nextSwarmLog) {
+            f.nextSwarmLog = state.getTime() + SWARM_LOG_S;
+            logSwarm("flying");
+        }
+    }
+
+    /** Moves the drone if it is the one being flown. */
+    public synchronized boolean step(AgentVirtual a) {
+        Flight f = flight;
+        if (f == null) return false;
+        double dt = 1 / simulator.getTickRate();
+        if (f.agent != a) {
+            Wingman w = wingman(a);
+            if (w != null) follow(f, w, dt);
+            return w != null;
+        }
+        double[] s = now() - f.stickAt > STICK_MS ? new double[4] : f.stick;
+        double heading = a.getHeading() + s[3] * dt, h = Math.toRadians(heading);
+        double push = Math.min(1, maxSpeed / Math.max(maxSpeed, Math.hypot(s[0], s[1])));      // a diagonal is no faster
+        f.vn = towards(f.vn, (s[0] * Math.cos(h) - s[1] * Math.sin(h)) * push, dt);
+        f.ve = towards(f.ve, (s[0] * Math.sin(h) + s[1] * Math.cos(h)) * push, dt);
+        f.vu = towards(f.vu, s[2], dt);
+        a.setHeading(heading > 180 ? heading - 360 : heading < -180 ? heading + 360 : heading);
+        move(f, dt);
+        f.wingHeading = turnTowards(f.wingHeading, a.getHeading(), WING_TURN * dt);
+        f.distance += Math.hypot(f.vn, f.ve) * dt;
+        return true;
+    }
+
+    private void move(Borrowed b, double dt) {
+        AgentVirtual a = b.agent;
+        double before = a.getAltitude(), height = Math.max(Math.min(minHeight, before), Math.min(Math.max(maxHeight, before), before + b.vu * dt));
+        if (height == before) b.vu = 0;
+        a.setAltitude(height);
+        Coordinate c = a.getCoordinate();
+        a.setCoordinate(new Coordinate(c.getLatitude() + b.vn * dt / 111320,
+                c.getLongitude() + b.ve * dt / (111320 * Math.cos(Math.toRadians(c.getLatitude())))));
+    }
+
+    /** A wingman flies as the flown drone does, plus what brings it to its place. */
+    private void follow(Flight f, Wingman w, double dt) {
+        int side = w.place % 2 == 0 ? 1 : -1, row = w.place / 2 + 1;
+        double right = side * row * SPACING, back = "line".equals(f.shape) ? 0 : "ahead".equals(f.shape) ? -(row + 1) * SPACING : row * SPACING, h = Math.toRadians(f.wingHeading);
+        Coordinate lead = f.agent.getCoordinate(), at = w.agent.getCoordinate();
+        double cos = Math.cos(Math.toRadians(lead.getLatitude()));
+        double n = (lead.getLatitude() - at.getLatitude()) * 111320 - back * Math.cos(h) - right * Math.sin(h);
+        double e = (lead.getLongitude() - at.getLongitude()) * 111320 * cos - back * Math.sin(h) + right * Math.cos(h);
+        w.off = Math.hypot(n, e);
+        // Fast enough to close the gap, but no faster than it can still brake
+        double closing = Math.min(maxSpeed * CATCH_UP, Math.min(w.off, Math.sqrt(ACCELERATION * w.off)));
+        double vn = f.vn + (w.off > 0 ? n / w.off * closing : 0), ve = f.ve + (w.off > 0 ? e / w.off * closing : 0);
+        double slow = Math.min(1, maxSpeed * CATCH_UP / Math.max(0.1, Math.hypot(vn, ve)));
+        w.vn = towards(w.vn, vn * slow, dt);
+        w.ve = towards(w.ve, ve * slow, dt);
+        // Each keeps a height of its own, so that they never meet on the way to their places. Ahead they fly lower than the
+        // pilot's drone, where its camera looks
+        double height = f.agent.getAltitude() + (w.place + 1) * ("ahead".equals(f.shape) ? -LAYER : LAYER);
+        w.vu = towards(w.vu, Math.max(-MAX_CLIMB, Math.min(MAX_CLIMB, height - w.agent.getAltitude())), dt);
+        double wanted = w.off > SPACING && Math.hypot(w.vn, w.ve) > 1 ? Math.toDegrees(Math.atan2(w.ve, w.vn)) : f.wingHeading;
+        w.agent.setHeading(turnTowards(w.agent.getHeading(), wanted, MAX_TURN * dt));
+        move(w, dt);
+    }
+
+    private static double turnTowards(double heading, double wanted, double most) {
+        double turn = Math.floorMod(Math.round((wanted - heading) * 1000), 360000L) / 1000.0;
+        if (turn > 180) turn -= 360;
+        double h = heading + Math.max(-most, Math.min(most, turn));
+        return h > 180 ? h - 360 : h < -180 ? h + 360 : h;
+    }
+
+    /** The flown drone and its wingmen go back to the swarm. */
+    private String end(String reason) {
+        Flight f = flight;
+        State state = simulator.getState();
+        logSwarm("hand-back");
+        flight = null;
+        for (Wingman w : f.wing) release(w, "HFWOFF", "flight over");
+        AgentVirtual a = f.agent;
+        double lat = a.getCoordinate().getLatitude(), lng = a.getCoordinate().getLongitude();
+        String to = release(f, null, reason);
+        LOGGER.info(String.format("%s; HFBACK; Drone handed back (id, reason, task it goes to, simulated seconds, real seconds, metres flown, lat, lng); %s; %s; %s; %.1f; %.1f; %.0f; %s; %s;",
+                state.getTime(), a.getId(), reason, to, state.getTime() - f.startedAt, (now() - f.startedMs) / 1000.0, f.distance, lat, lng));
+        return to;
+    }
+
+    /** A drone goes back to its own task if that is still waiting, otherwise it is free for the next one. */
+    private String release(Borrowed b, String code, String reason) {
+        State state = simulator.getState();
+        AgentVirtual a = b.agent;
+        a.setManuallyControlled(false);
+        a.setAltitude(b.altitudeBefore);
+        Task task = b.taskId == null || a.isTimedOut() || a.getBattery() < LOW_BATTERY ? null : state.getTask(b.taskId);
+        if (task != null && !task.getAgents().isEmpty()) task = null;      // someone else is on it
+        if (task != null) {
+            a.setAllocatedTaskId(task.getId());
+            task.addAgent(a);
+            Coordinate to = task instanceof PatrolTask p ? p.getNearestPointAbsolute(a) : task.getCoordinate();
+            if (task.getType() != Task.TASK_DEEP_SCAN) {      // a deep scan sets its own
+                a.setRoute(Collections.singletonList(to));
+                a.setTempRoute(Collections.singletonList(to));
+            }
+            state.getAllocation().put(a.getId(), task.getId());
+            state.getTempAllocation().put(a.getId(), task.getId());
+            a.resume();
+        } else {
+            a.stop();
+        }
+        String to = task == null ? null : task.getId();
+        if (code != null) LOGGER.info(String.format("%s; %s; Wingman goes back to the swarm (id, reason, task it goes to); %s; %s; %s;", state.getTime(), code, a.getId(), reason, to));
+        return to;
+    }
+
+    /** What the others are doing, for the pilot's page and the log. */
+    private Map<String, Object> swarm(Flight f) {
+        State state = simulator.getState();
+        int busy = 0, idle = 0, unattended = 0;
+        for (Agent a : state.getAgents()) {
+            if (isFlying(a) || a instanceof Hub || a instanceof AgentProgrammed) continue;
+            if (a.getTask() == null) idle++;
+            else busy++;
+        }
+        Collection<Task> tasks = state.getTasks();
+        synchronized (tasks) {
+            for (Task t : tasks) if (t.getAgents().isEmpty()) unattended++;
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("busy", busy);
+        m.put("idle", idle);
+        m.put("tasks", tasks.size());
+        m.put("unattended", unattended);
+        m.put("completed", state.getCompletedTasks().size() - f.completedBefore);
+        m.put("scans", state.getStoredImages().size());
+        return m;
+    }
+
+    private void logSwarm(String when) {
+        Map<String, Object> s = swarm(flight);
+        LOGGER.info(String.format("%s; HFSWRM; The other drones during hand flight (when, busy, idle, open tasks, tasks with no drone, completed since take-over, scans to review); %s; %s; %s; %s; %s; %s; %s;",
+                simulator.getState().getTime(), when, s.get("busy"), s.get("idle"), s.get("tasks"), s.get("unattended"), s.get("completed"), s.get("scans")));
+    }
+
+    private Flight mine(String token) throws Refused {
+        if (flight == null || !flight.token.equals(token)) throw new Refused(410, "The drone is back with the swarm");
+        return flight;
+    }
+
+    private static double towards(double v, double wanted, double dt) {
+        return v + Math.max(-ACCELERATION * dt, Math.min(ACCELERATION * dt, wanted - v));
+    }
+
+    private static double number(Object o, double otherwise, double min, double max) {
+        return o instanceof Number n && !Double.isNaN(n.doubleValue()) ? Math.max(min, Math.min(max, n.doubleValue())) : otherwise;
+    }
+}

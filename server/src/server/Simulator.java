@@ -58,6 +58,7 @@ public class Simulator {
     private final ScoutingController scoutingController;
     private final FeedController feedController;
     private final CompanionController companionController;
+    private final HandFlightController handFlightController;
     private final server.vehicles.VehicleGateway vehicleGateway;
     private final server.vehicles.FieldMission fieldMission;
     private final EpisodeController episodeController;
@@ -112,6 +113,7 @@ public class Simulator {
         scoutingController = new ScoutingController(this);
         feedController = new FeedController(this);
         companionController = new CompanionController(this);
+        handFlightController = new HandFlightController(this);
         vehicleGateway = new server.vehicles.VehicleGateway(this);
         fieldMission = new server.vehicles.FieldMission(this);
         episodeController = new EpisodeController(this);
@@ -280,6 +282,7 @@ public class Simulator {
                 // Real vehicles: link checks and their commands follow the allocation (server.vehicles)
                 vehicleGateway.tick();
                 vehicleGateway.allocateForLateHandover();
+                handFlightController.tick();
 
 
                 if (state.getAllocationStyle().equals("dynamic")) {
@@ -309,7 +312,9 @@ public class Simulator {
                     } else {
                         synchronized (state.getAgents()) {
                             for (Agent agent : state.getAgents()) {
-                                if (agent instanceof AgentVirtual av) {
+                                if (agent instanceof AgentVirtual av && handFlightController.isFlying(av)) {
+                                    av.step(false);
+                                } else if (agent instanceof AgentVirtual av) {
                                     if (agentController.modelFailure(av)) {
                                         //modeller.failRecord(agent.getId(), agent.getAllocatedTaskId());
                                     }
@@ -601,6 +606,7 @@ public class Simulator {
         LOGGER.info(String.format("%s; SVRST; Server temporarily reset ", getState().getTime()));
         imageController.reset();
         companionController.reset();
+        handFlightController.configure(null);
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -696,6 +702,7 @@ public class Simulator {
         LOGGER.info(String.format("%s; SVRST; Server reset ", getState().getTime()));
         imageController.reset();
         companionController.reset();
+        handFlightController.configure(null);
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -729,6 +736,7 @@ public class Simulator {
             scoutingController.resetLogger(fileHandler);
             feedController.resetLogger(fileHandler);
             companionController.resetLogger(fileHandler);
+            handFlightController.resetLogger(fileHandler);
             vehicleGateway.resetLogger(fileHandler);
             episodeController.resetLogger(fileHandler);
             stratTacController.resetLogger(fileHandler);
@@ -1233,6 +1241,7 @@ public class Simulator {
             }
 
             this.state.setGameSpeed((int) BASE_TICK_RATE);
+            handFlightController.configure(GsonUtils.getValue(obj, "handFlight"));
             companionController.loaded();
 
             return true;
@@ -1359,6 +1368,10 @@ public class Simulator {
 
     public server.vehicles.VehicleGateway getVehicleGateway() {
         return vehicleGateway;
+    }
+
+    public HandFlightController getHandFlightController() {
+        return handFlightController;
     }
 
     public CompanionController getCompanionController() {

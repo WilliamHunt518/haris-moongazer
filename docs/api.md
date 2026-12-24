@@ -115,6 +115,10 @@ Details in [Camera and video feeds](video-feeds.md).
 
 For the program that draws the mission in 3D and takes the scan pictures; refused in the online demo. Every endpoint is in [3D companion](companion.md#protocol).
 
+## Flying by hand (`/flight`)
+
+For scenarios with a `handFlight` block. See [Flying one drone by hand](hand-flight.md#requests).
+
 ## Strategic/tactical study (`/strattac`)
 
 Available when the loaded scenario has a `strattac` block. See [HARIS Studio](studio.md).

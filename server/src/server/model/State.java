@@ -92,6 +92,7 @@ public class State {
     private Map<String, Double> noiseOptions = new HashMap<>();
     private double uncertaintyRadius = 0;
     private double communicationRange = 0;
+    private Map<String, Object> handFlight;         // Limits when drones can be flown by hand in this scenario, or null
     private Double flyingHeight;                    // Scenario "flyingHeight": metres above the ground for simulated drones, or null
     private boolean communicationConstrained = false;
     private double successChance;
@@ -959,6 +960,10 @@ public class State {
     public void setTerrain(String file, String attribution) {
         this.terrainFile = file;
         this.terrainAttribution = attribution;
+    }
+
+    public void setHandFlight(Map<String, Object> handFlight) {
+        this.handFlight = handFlight;
     }
 
     /** Metres above the ground for simulated drones, or null when the scenario doesn't say. */

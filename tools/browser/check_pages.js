@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Checks HARIS's pages in a browser: the Mission page from an empty map to a flown path, with a drone that this script plays,
- * what the weather card says when it is windy or nothing is known, and that every other page opens without an error.
+ * one drone of a swarm flown by hand, what the weather card says when it is windy or nothing is known, and that every other page opens without an error.
  * No key, no drone, no internet; about a minute.
  *
  *   (cd server && ./gradlew installDist)
@@ -8,7 +8,7 @@
  *   pip install pillow                                   (for the pretend weather, tools/vehicles/fake_weather.py)
  *   node tools/browser/check_pages.js [--shots folder]
  *
- * It starts its own HARIS on ports 45300 and 45301. The browser is an installed Chrome, or the one CHROME names. */
+ * It starts its own HARIS on ports 45300 to 45302. The browser is an installed Chrome, or the one CHROME names. */
 "use strict";
 const {spawn} = require("child_process"), fs = require("fs"), os = require("os"), path = require("path");
 const {chromium} = (() => { try { return require("playwright-core"); } catch (e) { return require("playwright"); } })();
@@ -252,6 +252,52 @@ function watch(page, errors, outside) {
     });
 }
 
+/** One drone of the swarm is flown by hand, gets wingmen, and goes back to its task. */
+async function flight(browser) {
+    const base = "http://localhost:" + (PORT + 2) + "/", haris = startHaris(PORT + 2), errors = [];
+    const form = (where, fields) => fetch(base + where, {method: "POST", body: new URLSearchParams(fields || {})});
+    const drones = async () => Object.fromEntries((await http("GET", "state.json", undefined, {}, base)).agents.map(a => [a.id, a]));
+    try {
+        await until(() => http("GET", "mission", undefined, {}, base), 40);
+        await form("mode/scenario", {"file-name": "SwarmPilot_Demo.json"});
+        await form("mode/scenario/start");
+        await form("tasks", {type: 1, lat: 50.9318, lng: -1.4122});
+        await form("allocation/auto-allocate");
+        await form("allocation/confirm");
+        const busy = await until(async () => Object.values(await drones()).find(a => a.allocatedTaskId));
+        if (!check("a drone has a task to leave", busy)) return;
+        const page = await browser.newPage({viewport: {width: 1300, height: 800}});
+        watch(page, errors, new Set());
+        await page.goto(base + "sandbox.html");
+        await until(() => page.evaluate(() => simulator.state.agents.length > 0));
+        await page.evaluate(id => App.Flight.offer(simulator.state, simulator.state.agents.get(id)), busy.id);
+        await page.click("#mg-fly-offer");
+        check("the pilot's view opens", await until(() => page.locator(".mg-fly-hud dd").first().innerText().then(t => t === "40 m")));
+        check("the camera view is drawn", await until(() => page.evaluate(() => { const p = App.Flight.pilot; return !!p && !!p.camera && !!p.camera.view; }), 15));
+        check("its task is free meanwhile", !(await drones())[busy.id].allocatedTaskId);
+        const from = (await drones())[busy.id].coordinate;
+        await page.keyboard.press("2");
+        await page.keyboard.down("w");
+        await sleep(3000);
+        if (shots) await page.screenshot({path: path.join(shots, "flight.png")});
+        await page.keyboard.up("w");
+        const now = await drones(), to = now[busy.id].coordinate;
+        check("holding W moves it", Math.hypot(to.latitude - from.latitude, to.longitude - from.longitude) > 0.0001, [from, to]);
+        check("two others fly along", Object.values(now).filter(a => a.manuallyControlled).length === 3);
+        await page.keyboard.press("Escape");
+        check("handed back, it has its task again and the wingmen are free", await until(async () => {
+            const d = await drones();
+            return d[busy.id].allocatedTaskId === busy.allocatedTaskId && !Object.values(d).some(a => a.manuallyControlled);
+        }), await drones());
+        check("the map is back", await until(async () => await page.locator(".mg-fly").count() === 0));
+        await sleep(1000);
+        check("flying by hand gives no page errors", !errors.length, errors);
+        await page.close();
+    } finally {
+        haris.kill();
+    }
+}
+
 async function others(browser) {
     const pages = [["index.html", "body"], ["sandbox.html", "#map_canvas"], ["deploy.html", "body"], ["fleet.html", "body"], ["watch.html", "body"], ["monitor.html", "body"], ["range.html", "body"], ["drone.html?id=UAV-1", "body"], ["studio.html", "body"]];
     await Promise.all(pages.map(async ([where, part]) => {
@@ -285,7 +331,7 @@ function startHaris(port, weather = "http://localhost:9") {
     try {
         if (!check("HARIS starts", await until(() => http("GET", "mission"), 40))) return;
         browser = await chromium.launch(process.env.CHROME ? {executablePath: process.env.CHROME} : {channel: "chrome"});
-        await Promise.all([mission(browser).then(() => others(browser)), weather(browser)]);
+        await Promise.all([mission(browser).then(() => others(browser)), weather(browser), flight(browser)]);
     } finally {
         if (browser) await browser.close();
         haris.kill();

@@ -425,6 +425,8 @@ public class Allocator {
     public void confirmAllocation(Map<String, String> allocation) {
         //Copy allocation to main allocation
         Map<String, String> newMainAllocation = new HashMap<>(allocation);
+        // A drone being flown by hand takes no task until it is handed back
+        newMainAllocation.keySet().removeIf(id -> simulator.getHandFlightController().isFlying(simulator.getState().getAgent(id)));
         simulator.getState().setAllocation(newMainAllocation);
 
         //Clear agents and tasks

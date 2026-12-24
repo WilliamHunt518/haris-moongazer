@@ -37,7 +37,10 @@ public class AgentVirtual extends Agent {
     @Override
     public void step(Boolean flockingEnabled) {
         //System.out.println(getId() + " (stp=" + isStopped() + ") -> route = " + getRoute());
-        if (goingHome) {
+        if (Simulator.instance.getHandFlightController().step(this)) {
+            super.step(false);     // no task: only what it has passed over
+            drainBattery();
+        } else if (goingHome) {
             // From dev_verification (PFM missions): an agent sent home with an empty route heads for the hub
             if (Simulator.instance.getState().isPfmMission()) {
                 if (route.isEmpty()) {
@@ -60,7 +63,7 @@ public class AgentVirtual extends Agent {
 
                 }
             }
-            this.battery = this.battery > 0 ? this.battery - (baseBatteryPerTick() + (batteryVariance + Simulator.instance.getState().calculateRandomValueFor("batteryPerStep")) * perTickScale()) : 0;
+            drainBattery();
         } else if (getTask() instanceof DeepScanTask) {
             //if (route.size() > 0) {
                 if (route.isEmpty()) {
@@ -84,12 +87,16 @@ public class AgentVirtual extends Agent {
             // A mission from here: like a real drone, it holds short of the fence or a no-fly area
         } else if (alive) {
             super.step(flockingEnabled);
-            this.battery = this.battery > 0 ? this.battery - (baseBatteryPerTick() + (batteryVariance + Simulator.instance.getState().calculateRandomValueFor("batteryPerStep")) * perTickScale()) : 0;
+            drainBattery();
         }
 
         //Simulate things that would be done by a real drone
         if (!isTimedOut())
             heartbeat();
+    }
+
+    private void drainBattery() {
+        this.battery = this.battery > 0 ? this.battery - (baseBatteryPerTick() + (batteryVariance + Simulator.instance.getState().calculateRandomValueFor("batteryPerStep")) * perTickScale()) : 0;
     }
 
     public boolean isFinalDestinationReached() {
