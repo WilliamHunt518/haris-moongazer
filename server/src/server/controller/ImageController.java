@@ -88,6 +88,8 @@ public class ImageController extends AbstractController {
                     timeToAdd = simulator.getState().getTime() + SHALLOW_SCAN_TIME;
                 }
 
+                // Two drones can scan in the same tick: without this, one of the two images was lost
+                while (scheduledImages.containsKey(timeToAdd)) timeToAdd = Math.nextUp(timeToAdd);
                 scheduledImages.put(timeToAdd, new ScheduledImage(at.getId(), fileToAdd, isDeep));
                 LOGGER.info(String.format("%s; TKIMG; Taking image for target of deep/shallow type with actual classification (id, filename, isDeep, isReal); %s; %s; %s; %s", Simulator.instance.getState().getTime(), at.getId(), fileToAdd, isDeep, at.isReal()));
 
