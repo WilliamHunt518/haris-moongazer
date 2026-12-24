@@ -165,14 +165,14 @@ def two_drones(one, two):
     one.restart()
     out = one.setup()
     check("after a restart it is recognised, with nothing to change", "This is Drone 1" in out and "Nothing to change" in out, out)
-    out = two.setup(answers="1\n2\nDrone 2 - SB\nyes\n")
+    out = two.setup(answers="1\n2\nDrone 2 - SG\nyes\n")
     check("second drone: the clash is explained, and number 1 refused", "Drone 1's number" in out and "already has number 1" in out, out)
     check("second drone: becomes number 2, although the number changes mid-conversation", agreed(two.params(), 2), out)
     check("second drone: identical calibration is reported, not touched", len(re.findall("the same as Drone 1 had", out)) == 2, out)
     two.restart()
     out = two.setup()
-    check("second drone: after a restart it is Drone 2 - SB, with nothing to change",
-          "This is Drone 2 - SB (number 2)" in out and "Nothing to change" in out, out)
+    check("second drone: after a restart it is Drone 2 - SG, with nothing to change",
+          "This is Drone 2 - SG (number 2)" in out and "Nothing to change" in out, out)
 
 
 def going_wrong(sim):
