@@ -227,7 +227,7 @@ async function weather(browser) {
         service.stdin.write("nowind\n");
         await sleep(300);
         await hub(HUB.lat + 0.5, HUB.lng);      // far enough for HARIS to ask again at once
-        check("weather: without a forecast it is unknown", await until(is("unknown"), 40), await seen());
+        check("weather: without a forecast it is unknown", await until(async () => /no (wind )?forecast/i.test(await seen()), 40) && await is("unknown")(), await seen());
         haris.kill();
         check("weather: and with HARIS stopped, with no old hours shown", await until(async () => /isn't answering/.test(await seen()), 20) && await is("unknown")() && !await page.locator("#wx-hours").isVisible(), await seen());
         check("weather: no error on the page, and no other site asked", !errors.length && !outside.size, [errors, [...outside]]);
