@@ -8,7 +8,7 @@
 | `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; every other page opens without an error; the weather card warns of gusts and never shows green without a forecast; nothing is asked of another site | Every pull request | 1 min |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
 | `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk, what is said aloud | Every pull request | 75 s |
-| `tools/vehicles/check_flights.py` | Eighteen simulated flights, below | When drone code changes, and nightly | 8 min |
+| `tools/vehicles/check_flights.py` | Twenty simulated flights, below | When drone code changes, and nightly | 9 min |
 | `tools/vehicles/check_drone_setup.py`, `tools/vehicles/check_calibration.py` | The Drones page's set-up and calibration | When drone code changes, and nightly | 1 and 9 min |
 
 The nightly run needs `moongazer` to be the repository's default branch: GitHub starts scheduled runs only from there. Until then, start it from the Actions tab or by changing drone code.
@@ -28,6 +28,8 @@ Each one starts its own HARIS server, the MAVLink adapter and ArduPilot's own fl
 | `bad_radio` | The radio is out for a moment just as Fly or Stop is pressed: both still get through. A hand-over that arrives late moves nothing |
 | `gps_lost`, `gps_jumps` | HARIS stops the drone when its GPS fails or is suddenly 20 m out, and doesn't carry on by itself afterwards |
 | `drones_page` | The adapter run by the Drones page's helper, as on the laptop: a drone with an open ready-to-fly list is refused, and an adapter that gets stuck in flight is replaced |
+| `switch_patrol` | A patrol flown from the SD switch while the link, the GPS and the battery fail in turn: HARIS never flies on by itself, and says what is really wrong |
+| `switch_outside` | A path recorded with SD that leaves the fence: said at once, and never flown |
 | `two_drones` | Two pilots and two drones pass at different heights; Stop, a take-over or a lost link of one leaves the other alone |
 | `limits` | Fence, no-fly areas and heights, for tasks, manual control and hand-overs, and the drone's own fence |
 | `low_battery` | The drone lands itself, HARIS lets go, and refuses it with another tired pack but not with a fresh one |
