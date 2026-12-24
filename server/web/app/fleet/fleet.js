@@ -548,6 +548,7 @@ if (c.stage === "right" || c.stage === "differs") parts.push(afterFlight(c, ask)
     /** Why no drone is on this link, as plainly as the evidence allows. A list of things to check, most likely first. */
     function whyNoDrone(k) {
         if (!k.running) return ["HARIS can't open this port. Is the radio plugged in, and is another program (Mission Planner, QGroundControl) using it?"];
+        if (k.stale) return ["The listener on this link has stopped answering, so what it last said is " + k.stale + " seconds old. HARIS is opening the link again by itself; give it a few seconds."];
         if (k.heard != null) return ["The drone was here and has gone quiet. It may be switched off or out of range, or the remote has been switched on and taken over its receiver."];
         if (k.radio && k.radioLinked) return ["The radio is connected to a receiver, but no drone data is coming through it.",
             "Check that the receiver is wired to a serial port on the flight controller that is set to MAVLink."];
@@ -576,6 +577,7 @@ if (c.stage === "right" || c.stage === "differs") parts.push(afterFlight(c, ask)
         var t = portTrouble(k, windows);
         if (t) return [t[0], t[3] ? "" : "bad"];
         if (!k.running) return ["Can't open it", "bad"];
+        if (k.stale) return ["Not answering: opening it again", "warn"];
         if (k.heard == null || k.heard > 10) return [k.radio ? "Radio on, no drone yet" : k.heard == null ? "Listening" : "Silent", ""];
         if (k.board && !k.known) return ["Not set up", "warn"];
         return [k.name || "Drone found", "ok"];
@@ -628,7 +630,7 @@ if (c.stage === "right" || c.stage === "differs") parts.push(afterFlight(c, ask)
             return drones.length ? drones.map(droneCard) : empty(on ? "None yet. The first one you set up appears here." : "Shown when the helper is running.");
         });
         var links = (s.links || []).map(function (k) {
-            return {address: k.address, running: k.running, port: k.port, radio: k.radio, radioLinked: k.radioLinked, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
+            return {address: k.address, running: k.running, port: k.port, radio: k.radio, radioLinked: k.radioLinked, stale: k.stale ? Math.round(k.stale / 5) * 5 : 0, heard: k.heard == null ? null : k.heard > 10 ? 99 : 0, board: k.board, known: k.known, name: k.name,
                 log: k.running ? [] : k.log};
         });
         // Said at the top too: outdoors, a radio that isn't there must not look like nothing happening

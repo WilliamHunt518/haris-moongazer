@@ -154,25 +154,38 @@ def digest(changes):
     return hashlib.sha256(json.dumps(sorted((p, "%.6g" % v) for p, v in changes.items())).encode()).hexdigest()[:16]
 
 
+STUCK, STUCK_AT_START = 10, 45      # seconds without a report before an adapter counts as stuck; opening a Bluetooth port is slow
+SILENT_PORT = 25                    # seconds with nothing at all arriving before a link's port is opened afresh
+
+
 class Link:
     """One radio link and the adapter that runs on it."""
 
     def __init__(self, address, a):
         self.address, self.a = address, a
         self.p, self.state, self.log, self.next_start, self.quiet = None, {}, [], 0.0, False
+        self.told, self.began, self.why = 0.0, 0.0, None     # when the adapter last reported, when it was started, why it was restarted
 
     def tend(self, keep=False):
         """Starts the adapter, and starts it again if it stopped or if its drone has gone for good (unless keep)."""
         now = time.time()
         if self.p and self.p.poll() is None:
+            # It reports once a second. One that has stopped reporting is stuck, most likely in a write to a port whose other end
+            # has gone: what it last said is not news, and only a fresh start opens the port again
+            if now - max(self.told, self.began) > (STUCK if self.told > self.began else STUCK_AT_START):
+                self.again("it had stopped reporting for %d seconds" % (now - max(self.told, self.began)), kill=True)
+            # A port that brings nothing at all, not even the radio's own chatter, may be a connection that has died quietly
+            # (a Bluetooth port after the remote was switched off and on). Opening it afresh costs two seconds
+            elif (self.state.get("silent") or 0) > SILENT_PORT:
+                self.again("nothing at all had arrived on the port for %d seconds" % self.state["silent"])
             # It listens to one drone only. If that one was landed and has been silent a while, make room for another
-            if not keep and self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
+            elif not keep and self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
                 self.stop()
             return
         self.state = {}
         if now < self.next_start:
             return
-        self.next_start = now + 5
+        self.next_start, self.began = now + 5, now
         if not self.quiet:                          # said once, not at every try of a port that isn't there
             trail("[%s] Starting the adapter that listens on this link; it is tried again every 5 seconds until it answers" % self.address)
         self.quiet = True
@@ -187,7 +200,9 @@ class Link:
             line = line.rstrip()
             if line.startswith("@{"):
                 if p is self.p:
-                    self.state, self.quiet = json.loads(line[1:]), False
+                    self.state, self.told = json.loads(line[1:]), time.time()
+                    if self.state.get("radio") or self.state.get("heard") is not None:
+                        self.quiet = self.why = False       # it works again: the next trouble is worth saying
             elif line:
                 self.log = (self.log + [line])[-30:]
                 # Of a Python error the last line says what went wrong; of an answer from HARIS, the first. The adapter's own
@@ -200,6 +215,16 @@ class Link:
             self.p.stdin.write(line + "\n")
             self.p.stdin.flush()
 
+    def again(self, why, kill=False):
+        """Stops an adapter that can't be hearing anything, so that the next round starts one on a freshly opened port."""
+        if not self.why:                            # said once, not every half minute while the remote is simply off
+            trail("[%s] Opening this link again: %s" % (self.address, why))
+        self.why = why
+        if kill and self.p:
+            self.p.kill()                           # it is stuck, so it won't leave when asked
+        self.stop()
+        self.next_start = 0.0
+
     def stop(self):
         p, self.p, self.state = self.p, None, {}
         if p and p.poll() is None:
@@ -210,7 +235,12 @@ class Link:
                 p.kill()
 
     def view(self, ports=None):
-        return dict(self.state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:],
+        state, late = dict(self.state), time.time() - self.told
+        if state and late > 3:
+            # Never show an old report as now: the times in it have grown since, and the radio isn't known to be on
+            state["heard"] = None if state.get("heard") is None else round(state["heard"] + late, 1)
+            state.update(radio=False, radioLinked=None, stale=round(late))
+        return dict(state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:],
                     port=ports.about(self.address) if ports else None)
 
 
