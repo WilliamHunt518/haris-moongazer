@@ -299,6 +299,76 @@ class VehicleGatewayTest {
     }
 
     @Test
+    void aPlottedPathIsCheckedBeforeTakeOffAndFlownFromWhereTheDroneIs(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        FieldMission mission = sim.getFieldMission();
+        // outside the 60 m fence: not kept, with the reason
+        VehicleGateway.Refused no = org.junit.jupiter.api.Assertions.assertThrows(VehicleGateway.Refused.class, () -> mission.path("plot",
+                Map.of("points", java.util.List.of(java.util.List.of(50.9295, -1.4080), java.util.List.of(50.9310, -1.4080)))));
+        assertTrue(no.getMessage().contains("Not kept"), no.getMessage());
+        // a 22 m leg north of the hub, plotted before any drone has joined
+        mission.path("plot", Map.of("points", java.util.List.of(java.util.List.of(50.9295, -1.4080), java.util.List.of(50.9297, -1.4080))));
+        Map<?, ?> p = (Map<?, ?>) ((java.util.List<?>) mission.view().get("paths")).get(0);
+        assertEquals(true, p.get("plotted"));
+        assertNull(p.get("problem"));
+        Map<?, ?> check = (Map<?, ?>) p.get("check");
+        assertTrue(check.get("fromHub") instanceof Map<?, ?>);
+
+        // a drone 11 m south of its first corner, with a pack too short for it, then one long enough
+        Map<String, Object> r = g.register(flying("haris", 1.0, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        g.telemetry(id, token, flying("haris", 1.0, 50.9294));
+        mission.setPack(Map.of("name", "Drone 1", "flightSeconds", 30, "landsAt", 35));
+        p = (Map<?, ?>) ((java.util.List<?>) mission.view().get("paths")).get(0);
+        Map<?, ?> d = (Map<?, ?>) ((java.util.List<?>) ((Map<?, ?>) p.get("check")).get("drones")).get(0);
+        assertTrue(((Number) d.get("seconds")).doubleValue() > 30, String.valueOf(d));       // about 67 m at 1 m/s, and the landing
+        assertTrue(String.valueOf(((Map<?, ?>) p.get("notReady")).get(id)).contains("the pack has about"));
+        mission.setPack(Map.of("name", "Drone 1", "flightSeconds", 240, "landsAt", 35));
+        p = (Map<?, ?>) ((java.util.List<?>) mission.view().get("paths")).get(0);
+        assertNull(((Map<?, ?>) p.get("notReady")).get(id));          // no "fly it to the start first": it starts where the drone is
+        mission.path("fly", Map.of("vehicle", id, "path", p.get("id"), "speed", 1.0));
+        Map<?, ?> cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
+        java.util.List<?> wps = (java.util.List<?>) cmd.get("waypoints");
+        Map<?, ?> last = (Map<?, ?>) wps.get(wps.size() - 1);
+        assertEquals(50.9294, ((Number) last.get("lat")).doubleValue(), 1e-6);                // and it comes back there
+    }
+
+    @Test
+    void aPatrolGivenToALandedDroneByNameStartsAtTheHandOver(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        FieldMission mission = sim.getFieldMission();
+        // Drone 1 is on the ground with the pilot in control, as on the day
+        Map<String, Object> ground = flying("pilot", 1.0, 50.9294);
+        ground.put("flightState", "landed");
+        Map<String, Object> r = g.register(ground);
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        g.telemetry(id, token, ground);
+        String patrol = sim.getTaskController().createPatrolTask(java.util.List.of(new server.model.Coordinate(50.92945, -1.4080),
+                new server.model.Coordinate(50.92955, -1.4080), new server.model.Coordinate(50.92955, -1.4079))).getId();
+        // Run Auto Allocation passes over a drone that HARIS isn't flying: the task gets no drone, which the page now says
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        Map<?, ?> t = (Map<?, ?>) ((java.util.List<?>) mission.view().get("tasks")).get(0);
+        assertEquals("patrol", t.get("kind"));
+        assertEquals(java.util.List.of(), t.get("drones"));
+        // given by name, it has the task while still on the ground
+        mission.give(Map.of("task", patrol, "vehicle", id));
+        t = (Map<?, ?>) ((java.util.List<?>) mission.view().get("tasks")).get(0);
+        assertEquals(java.util.List.of(id), t.get("drones"));
+        assertNull(g.telemetry(id, token, ground).get("command"));
+        // take-off and Loiter: still nothing sent. Hand-over: the patrol goes out
+        assertNull(g.telemetry(id, token, flying("pilot", 1.0, 50.9294)).get("command"));
+        Map<?, ?> cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
+        assertEquals("mission", cmd.get("type"));
+        assertEquals(patrol, cmd.get("taskId"));
+        // taken off again by name: it holds
+        mission.give(Map.of("task", patrol));
+        assertEquals("hold", ((Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command")).get("type"));
+    }
+
+    @Test
     void aWarningComesBeforeTheLandingCharge(@TempDir File dir) throws Exception {
         Simulator sim = mission(dir);
         VehicleGateway g = sim.getVehicleGateway();

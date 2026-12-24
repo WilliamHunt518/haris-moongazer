@@ -434,6 +434,20 @@ public class FieldMission {
             if (t.getAgents().isEmpty()) open.add(t.getId());
         open.removeIf(setAside::containsKey);
         m.put("openTasks", open);
+        // Every task with the drones that have it, so that the page can offer "Give Task-1 to Drone 1" by name
+        List<Map<String, Object>> tasks = new ArrayList<>();
+        for (Task t : new ArrayList<>(simulator.getState().getTasks())) {
+            if (t.getType() == Task.TASK_GROUND) continue;
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("id", t.getId());
+            x.put("kind", t.getType() == Task.TASK_PATROL ? "patrol" : t.getType() == Task.TASK_REGION ? "area" : t.getType() == Task.TASK_WAYPOINT ? "point" : "task");
+            List<String> has = new ArrayList<>();
+            for (Agent a : new ArrayList<>(simulator.getState().getAgents())) if (t.getId().equals(a.getAllocatedTaskId())) has.add(a.getId());
+            x.put("drones", has);
+            x.put("setAside", setAside.containsKey(t.getId()));
+            tasks.add(x);
+        }
+        m.put("tasks", tasks);
         // Tasks left over from before a drone's pack change: not shared out until the operator puts them back
         setAside.keySet().removeIf(id -> simulator.getState().getTask(id) == null);
         List<Map<String, Object>> aside = new ArrayList<>();
@@ -491,6 +505,143 @@ public class FieldMission {
         return new File(folder, "paths");
     }
 
+    // ----- Giving a task to a drone by name -----
+
+    /**
+     * JSON {task, vehicle}: that drone has that task from now on, without the proposal-and-confirm round of the
+     * allocator. A drone the pilot is flying keeps the task and starts it at the hand-over, which the page says.
+     * Without a vehicle, the task is taken off whichever drone has it.
+     */
+    public synchronized void give(Map<?, ?> body) throws VehicleGateway.Refused {
+        requireActive();
+        Task task = simulator.getState().getTask(String.valueOf(body.get("task")));
+        if (task == null) throw new VehicleGateway.Refused(404, "That task is no longer on the map");
+        if (body.get("vehicle") == null) {
+            for (Agent a : new ArrayList<>(simulator.getState().getAgents()))
+                if (task.getId().equals(a.getAllocatedTaskId())) {
+                    simulator.getAllocator().moveToDroppedAllocation(a.getId());
+                    simulator.getState().getTempAllocation().remove(a.getId());
+                    a.setAllocatedTaskId(null);
+                }
+            LOGGER.info(String.format("%s; FLDGIV; Task taken off its drone (task); %s;", time(), task.getId()));
+            return;
+        }
+        Agent agent = simulator.getState().getAgent(String.valueOf(body.get("vehicle")));
+        if (agent == null || agent instanceof server.model.agents.Hub) throw new VehicleGateway.Refused(404, "That drone is not in the mission");
+        if (agent.isTimedOut()) throw new VehicleGateway.Refused(409, "That drone's link is lost");
+        for (Map<String, Object> v : simulator.getVehicleGateway().list())
+            if (agent.getId().equals(v.get("id")) && v.get("battery") instanceof Map<?, ?> b && Boolean.TRUE.equals(b.get("low")))
+                throw new VehicleGateway.Refused(409, v.get("name") + " is down on low battery. Fit a fresh pack first");
+        simulator.getAllocator().copyRealAllocToTempAlloc();          // confirming replaces everything: keep what the others have
+        simulator.getAllocator().putInTempAllocation(agent.getId(), task.getId());
+        simulator.getAllocator().confirmAllocation(simulator.getState().getTempAllocation());
+        LOGGER.info(String.format("%s; FLDGIV; Task given to a drone (task, drone); %s; %s;", time(), task.getId(), agent.getId()));
+    }
+
+    // ----- A path plotted on the map -----
+    // The same thing as a flown path, made from points the person clicked, at the mission's flying height. It is flown
+    // from wherever the drone is when the person presses the button: straight up or down to its flying height, out
+    // along the points, and back to above where it started, where it holds for the pilot.
+
+    static final String PLOTTED = "plotted";
+    static final double PLOT_STEP = 2;              // metres between the points it is stored as (FlownPath.MAX_JUMP is 3)
+    static final int MOST_CORNERS = 40;
+
+    /** Adds a straight stretch to a path, as points close enough together to count as known ground. */
+    private static void stretch(FlownPath f, double lat, double lng, double alt) {
+        if (f.points.isEmpty()) {
+            f.points.add(new FlownPath.Point(0, lat, lng, alt));
+            return;
+        }
+        FlownPath.Point a = f.points.get(f.points.size() - 1), b = new FlownPath.Point(0, lat, lng, alt);
+        int steps = (int) Math.ceil(FlownPath.metres(a, b) / PLOT_STEP);
+        for (int i = 1; i <= steps; i++) {
+            double k = (double) i / steps;
+            f.points.add(new FlownPath.Point(a.t() + i, a.lat() + (b.lat() - a.lat()) * k, a.lng() + (b.lng() - a.lng()) * k, a.alt() + (b.alt() - a.alt()) * k));
+        }
+    }
+
+    /** JSON {points: [[lat, lng], ...]}: keeps a plotted path, or refuses it with the reason (outside the fence, too short). */
+    private void plot(Map<?, ?> body) throws VehicleGateway.Refused {
+        if (limits == null) throw new VehicleGateway.Refused(409, "Set the fence first");
+        if (!(body.get("points") instanceof List<?> list) || list.size() < 2 || list.size() > MOST_CORNERS)
+            throw new VehicleGateway.Refused(400, "A plotted path needs 2 to " + MOST_CORNERS + " points");
+        double height = SafetyPolicy.num(limits, "cruiseAltitude", Double.NaN);
+        FlownPath f = new FlownPath();
+        for (Object o : list) {
+            if (!(o instanceof List<?> x) || x.size() != 2 || !(x.get(0) instanceof Number lat) || !(x.get(1) instanceof Number lng)
+                    || !Double.isFinite(lat.doubleValue()) || !Double.isFinite(lng.doubleValue()))
+                throw new VehicleGateway.Refused(400, "Each point is [latitude, longitude]");
+            stretch(f, lat.doubleValue(), lng.doubleValue(), height);
+        }
+        f.source = PLOTTED;
+        f.drone = "Plotted";
+        String why = simulator.getVehicleGateway().pathProblem(f);
+        if (why != null) throw new VehicleGateway.Refused(409, "Not kept: " + why);
+        try {
+            f.write(pathsFolder());
+        } catch (IOException e) {
+            throw new VehicleGateway.Refused(500, "Couldn't save the path: " + e.getMessage());
+        }
+        LOGGER.info(String.format("%s; FLDPLT; Path plotted (points, metres, height); %s; %.0f; %s;", time(), list.size(), f.length(), height));
+    }
+
+    /** A plotted path as one drone would fly it now: from where it is, at its flying height, and back. A flown path is left as it is. */
+    private FlownPath forDrone(FlownPath f, String vehicle) {
+        Agent agent = simulator.getState().getAgent(vehicle);
+        if (!PLOTTED.equals(f.source) || agent == null || limits == null) return f;
+        return roundTrip(f, agent.getCoordinate(), Math.max(agent.getAltitude(), FlownPath.LOWEST), simulator.getVehicleGateway().flyingHeight(vehicle));
+    }
+
+    private static FlownPath roundTrip(FlownPath f, Coordinate from, double fromHeight, double height) {
+        FlownPath out = new FlownPath();
+        out.id = f.id;
+        out.source = f.source;
+        out.drone = f.drone;
+        out.recordedAt = f.recordedAt;
+        stretch(out, from.getLatitude(), from.getLongitude(), fromHeight);
+        stretch(out, from.getLatitude(), from.getLongitude(), height);
+        for (FlownPath.Point p : f.waypoints()) stretch(out, p.lat(), p.lng(), height);
+        stretch(out, from.getLatitude(), from.getLongitude(), height);
+        return out;
+    }
+
+    /**
+     * What can be said about a plotted path before anyone takes off: how far and how long the round trip is from the
+     * hub (or from a drone that is already up), and whether that fits one full pack of each drone that has figures.
+     */
+    private Map<String, Object> plotCheck(FlownPath f) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        VehicleGateway gateway = simulator.getVehicleGateway();
+        double height = SafetyPolicy.num(limits, "cruiseAltitude", 0);
+        m.put("height", height);
+        m.put("maxAltitude", SafetyPolicy.num(limits, "maxAltitude", 0));
+        m.put("speed", PATH_SPEED);
+        List<Map<String, Object>> drones = new ArrayList<>();
+        for (Map<String, Object> v : gateway.list()) {
+            String id = String.valueOf(v.get("id")), name = String.valueOf(v.get("name"));
+            Agent agent = simulator.getState().getAgent(id);
+            if (agent == null || "lost".equals(v.get("link"))) continue;
+            FlownPath trip = roundTrip(f, agent.getCoordinate(), FlownPath.LOWEST, gateway.flyingHeight(id));
+            Map<String, Object> d = new LinkedHashMap<>();
+            d.put("id", id);
+            d.put("name", name);
+            d.put("metres", Math.round(trip.length()));
+            d.put("seconds", Math.round(VehicleGateway.pathSeconds(trip, PATH_SPEED)));
+            d.put("problem", gateway.pathProblem(trip));          // the way out and back is checked against the fence too
+            double[] pack = pack(name);
+            d.put("packSeconds", pack == null ? null : pack[0]);
+            d.put("left", v.get("battery") instanceof Map<?, ?> b && b.get("left") instanceof Number n ? n.doubleValue() : null);
+            drones.add(d);
+        }
+        m.put("drones", drones);
+        if (drones.isEmpty() && hubIfPlaced() != null) {
+            FlownPath trip = roundTrip(f, hubIfPlaced(), FlownPath.LOWEST, height);
+            m.put("fromHub", Map.of("metres", Math.round(trip.length()), "seconds", Math.round(VehicleGateway.pathSeconds(trip, PATH_SPEED))));
+        }
+        return m;
+    }
+
     private FlownPath path(Map<?, ?> body) throws VehicleGateway.Refused {
         // looked up in the list, so that a name can't point outside the folder
         for (FlownPath f : FlownPath.list(pathsFolder(), Integer.MAX_VALUE)) if (f.id.equals(body.get("path"))) return f;
@@ -518,12 +669,13 @@ public class FieldMission {
                     throw new VehicleGateway.Refused(500, "Couldn't save the path: " + e.getMessage());
                 }
             }
-            case "fly" -> gateway.flyPath(vehicle, path(body), SafetyPolicy.num(body, "speed", PATH_SPEED));
+            case "fly" -> gateway.flyPath(vehicle, forDrone(path(body), vehicle), SafetyPolicy.num(body, "speed", PATH_SPEED));
+            case "plot" -> plot(body);
             case "delete" -> {
                 FlownPath f = path(body);
                 if (!new File(pathsFolder(), f.id + ".json").delete()) throw new VehicleGateway.Refused(500, "Couldn't delete it");
             }
-            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly or delete");
+            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot or delete");
         }
     }
 
@@ -550,9 +702,13 @@ public class FieldMission {
             Map<String, Object> notReady = new LinkedHashMap<>();
             for (Map<String, Object> v : gateway.list()) {
                 String id = String.valueOf(v.get("id"));
-                notReady.put(id, gateway.refusePath(id, f, PATH_SPEED));
+                notReady.put(id, gateway.refusePath(id, forDrone(f, id), PATH_SPEED));
             }
             m.put("notReady", notReady);
+            if (PLOTTED.equals(f.source)) {
+                m.put("plotted", true);
+                m.put("check", plotCheck(f));
+            }
             out.add(m);
         }
         return out;
