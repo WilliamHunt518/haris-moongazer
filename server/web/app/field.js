@@ -438,6 +438,7 @@
         var box = $("fm-speak"), V = window.HarisVoice, note = function () { $("fm-speak-note").textContent = V ? V.note() : "The voice file didn't load."; };
         if (!V) { box.disabled = true; return note(); }
         V.start({rank: 2, changed: note});
+        $("fm-speak-note").after(V.dialControls());
         box.disabled = !V.available();
         box.checked = V.available() && V.on();
         note();
@@ -454,6 +455,7 @@
         vehicles.forEach(function (v) {
             var k = linkFor(v), b = v.battery || {}, charge = k && k.battery != null ? k.battery : b.charge;
             if (!k) return;                 // a simulated drone, or one on its own app: nothing here knows its switches
+            V.channels(k.channels);         // a dial on the remote sets how loud it speaks
             var fix = k.fix != null ? k.fix >= 3 : null, complaints = (k.prearm || []).slice();
             V.status(v.name, {quiet: v.link === "lost" || k.heard == null || k.heard > 3, armed: !!k.armed, mode: k.mode,
                 battery: charge != null ? Math.round(charge * 100) : null, landsAt: b.landsAt != null ? Math.round(b.landsAt * 100) : null, low: !!b.low,
