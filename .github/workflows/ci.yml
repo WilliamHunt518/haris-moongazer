@@ -42,7 +42,11 @@ jobs:
       - name: Unit tests
         run: ./gradlew --no-daemon test
 
-      - name: The pages in a browser (the Mission page with a made-up drone, and every other page opens)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow==12.0.0
+      - name: The pages in a browser (the Mission page with a made-up drone, the weather card, and every other page opens)
         working-directory: .
         run: |
           npm install --no-save --no-package-lock --prefix tools/browser playwright-core@1.66.1

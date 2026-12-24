@@ -43,6 +43,7 @@ then({waiting: false, notReady: "no recent position from the drone"}, ["hand-ove
 then({control: "haris", mode: "GUIDED", notReady: null}, ["HARIS flying"]);
 then({mode: "BRAKE"}, []);
 then({message: "Mission cut short: next waypoint is outside the geofence"}, ["stopped short, the next point is outside the geofence"]);
+then({message: "Take over, mode switch to the middle: the GPS has no fix, so HARIS has stopped. The middle needs no GPS"}, ["Take over, mode switch to the middle: the G P S has no fix, so HARIS has stopped"]);
 then({battery: 89}, ["battery 90 percent"], 30);
 then({battery: 79}, ["battery 80 percent, about 3 minutes"], 40);
 then({quiet: true}, ["(cut)", "link lost"]);

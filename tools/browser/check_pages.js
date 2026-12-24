@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /* Checks HARIS's pages in a browser: the Mission page from an empty map to a flown path, with a drone that this script plays,
- * and that every other page opens without an error. No key, no drone, no internet; about half a minute.
+ * what the weather card says when it is windy or nothing is known, and that every other page opens without an error.
+ * No key, no drone, no internet; about a minute.
  *
  *   (cd server && ./gradlew installDist)
  *   npm install --no-save playwright-core
+ *   pip install pillow                                   (for the pretend weather, tools/vehicles/fake_weather.py)
  *   node tools/browser/check_pages.js [--shots folder]
  *
- * It starts its own HARIS on port 45300. The browser is an installed Chrome, or the one CHROME names. */
+ * It starts its own HARIS on ports 45300 and 45301. The browser is an installed Chrome, or the one CHROME names. */
 "use strict";
 const {spawn} = require("child_process"), fs = require("fs"), os = require("os"), path = require("path");
 const {chromium} = (() => { try { return require("playwright-core"); } catch (e) { return require("playwright"); } })();
@@ -29,8 +31,8 @@ async function until(f, seconds = 8) {
     return null;
 }
 
-async function http(method, where, body, headers = {}) {
-    const r = await fetch(BASE + where, {method, body: body === undefined ? undefined : JSON.stringify(body), headers: {"Content-Type": "application/json", "X-HARIS-Fleet": "1", "X-HARIS-Mission": "1", ...headers}});
+async function http(method, where, body, headers = {}, base = BASE) {
+    const r = await fetch(base + where, {method, body: body === undefined ? undefined : JSON.stringify(body), headers: {"Content-Type": "application/json", "X-HARIS-Fleet": "1", "X-HARIS-Mission": "1", ...headers}});
     const text = await r.text();
     return {status: r.status, ...(text.trim().startsWith("{") ? JSON.parse(text) : {text})};
 }
@@ -174,9 +176,68 @@ async function mission(browser) {
         await shot("stopped");
     }
     drone.stop();
+    // Nothing answers this HARIS about the weather
+    const card = await page.locator("#wx-card").getAttribute("class").catch(() => "no card");
+    check("the weather is shown as unknown when no service answers", /wx-unknown/.test(card), card);
     check("no error on the page", !errors.length, errors);
     check("nothing was asked of any other site", !outside.size, [...outside]);
     await page.close();
+}
+
+/** With pretend weather: gusts over the limit, no forecast, and HARIS gone. Never green without knowing. */
+async function weather(browser) {
+    const base = "http://localhost:" + (PORT + 1) + "/", errors = [], outside = new Set();
+    const service = start("python3", [path.join(ROOT, "tools/vehicles/fake_weather.py"), "gusty"], "weather.log", {stdin: "pipe"});
+    const haris = startHaris(PORT + 1, "http://localhost:8099");
+    const post = (where, body) => http("POST", where, body, {}, base);
+    const hub = (lat, lng) => post("mission/hub", {lat, lng});
+    try {
+        if (!check("weather: HARIS and the pretend weather start", await until(() => http("GET", "mission", undefined, {}, base), 40)
+            && await until(async () => (await fetch("http://localhost:8099/v1/forecast?latitude=51.5&longitude=-0.12")).ok, 20))) return;
+        await post("mission/start", {});
+        await hub(HUB.lat, HUB.lng);
+        const page = await browser.newPage({viewport: {width: 1400, height: 1000}});
+        await page.addInitScript(() => {
+            window.spoken = [];
+            localStorage.setItem("haris-voice", "on");
+            speechSynthesis.speak = u => window.spoken.push(u.text);
+        });
+        watch(page, errors, outside);
+        await page.goto(base + "sandbox.html?field=1");
+        const card = page.locator("#wx-card"), is = level => async () => (await card.getAttribute("class")).split(" ").includes("wx-" + level);
+        const seen = async () => (await card.getAttribute("class").catch(() => "no card")) + ": " + await page.locator("#wx-line").innerText().catch(() => "");
+        check("weather: gusts over the limit are a warning", await until(is("warn"), 30) && /gust/i.test(await seen()), await seen());
+        await sleep(11000);                     // the card has asked again by now
+        const spoken = (await page.evaluate(() => window.spoken)).filter(l => /^Weather, gusts .*above your limit/i.test(l));
+        check("weather: which is said aloud, once", spoken.length === 1, spoken);
+
+        const deploy = await browser.newPage(), chip = deploy.locator("#wx-chip"), lines = [];
+        watch(deploy, errors, outside);
+        await deploy.goto(base + "deploy.html");
+        await until(() => chip.isVisible(), 20);
+        const tabs = deploy.locator("[id^=dp-tab-]");
+        for (let i = 0; i < await tabs.count(); i++) {
+            await tabs.nth(i).click();
+            lines.push(await chip.isVisible() && await chip.innerText());
+        }
+        const line = (await page.locator("#wx-line").innerText()).replace(/^\S+ Weather\.\s*/, "").replace(/\s*PRETEND WEATHER\s*$/, "").trim();
+        check("weather: the deployment window shows the same line on every tab", lines.length > 2 && line && lines.every(l => l && l.includes(line)), [line, lines]);
+        await deploy.close();
+
+        service.stdin.write("nowind\n");
+        await sleep(300);
+        await hub(HUB.lat + 0.5, HUB.lng);      // far enough for HARIS to ask again at once
+        check("weather: without a forecast it is unknown", await until(async () => /no (wind )?forecast/i.test(await seen()), 40) && await is("unknown")(), await seen());
+        haris.kill();
+        check("weather: and with HARIS stopped, with no old hours shown", await until(async () => /isn't answering/.test(await seen()), 20) && await is("unknown")() && !await page.locator("#wx-hours").isVisible(), await seen());
+        check("weather: no error on the page, and no other site asked", !errors.length && !outside.size, [errors, [...outside]]);
+        await page.close();
+    } catch (e) {
+        check("weather: the check can go on: " + e.message, false);
+    } finally {
+        haris.kill();
+        service.kill();
+    }
 }
 
 /** Notes errors, answers for Google's map with the stand-in, and stops and notes anything else that would leave this computer. */
@@ -204,19 +265,27 @@ async function others(browser) {
     }));
 }
 
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "check-pages-"));
+
+function start(program, args, log, {cwd = ROOT, env = {}, stdin = "ignore"} = {}) {
+    return spawn(program, args, {cwd, env: {...process.env, ...env}, stdio: [stdin, fs.openSync(path.join(DATA, log), "w"), "inherit"]});
+}
+
+/** Weather comes from the service given, or from nowhere: nothing listens on port 9. */
+function startHaris(port, weather = "http://localhost:9") {
+    return start("java", ["-Dharis.weather=" + weather, "-cp", path.join(ROOT, "server/build/install/haris-moongazer/lib/*"), "server.Simulator", String(port)], "server-" + port + ".log",
+        {cwd: path.join(ROOT, "server"), env: {HARIS_LOCAL_DATA: path.join(DATA, String(port)), HARIS_MAPS_KEY: "check-placeholder"}});
+}
+
 (async () => {
     if (shots) fs.mkdirSync(shots, {recursive: true});
-    const data = fs.mkdtempSync(path.join(os.tmpdir(), "check-pages-"));
     fs.mkdirSync(path.join(ROOT, "server/log"), {recursive: true});
-    // No weather service either: nothing listens there
-    const haris = spawn("java", ["-Dharis.weather=http://localhost:9", "-cp", path.join(ROOT, "server/build/install/haris-moongazer/lib/*"), "server.Simulator", String(PORT)],
-        {cwd: path.join(ROOT, "server"), env: {...process.env, HARIS_LOCAL_DATA: data, HARIS_MAPS_KEY: "check-placeholder"}, stdio: ["ignore", fs.openSync(path.join(data, "server.log"), "w"), "inherit"]});
+    const haris = startHaris(PORT);
     let browser;
     try {
         if (!check("HARIS starts", await until(() => http("GET", "mission"), 40))) return;
         browser = await chromium.launch(process.env.CHROME ? {executablePath: process.env.CHROME} : {channel: "chrome"});
-        await mission(browser);
-        await others(browser);
+        await Promise.all([mission(browser).then(() => others(browser)), weather(browser)]);
     } finally {
         if (browser) await browser.close();
         haris.kill();

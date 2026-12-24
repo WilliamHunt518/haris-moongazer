@@ -21,6 +21,7 @@ Who flies:
   * Every target is checked here as well as in HARIS: geofence and no-fly areas (the whole straight line, not just its end),
     height and speed.
   * HARIS silent for linkLossSeconds: hold, or return home, as the scenario says.
+  * The GPS lost or jumping for a second while HARIS flies: it stops the drone, says so, and doesn't carry on by itself.
   * The drone silent: telemetry to HARIS stops, so HARIS shows the link as stale, then lost. What the drone does about a lost
     radio is up to its own failsafe: set FS_GCS_ENABLE on the drone.
 
@@ -107,6 +108,8 @@ RADIO_STALE = 2.5                # seconds without a position: stop reporting to
 CHARGE_RISE = 0.05                          # the charge must be this much higher than at the failsafe
 FULL_CELL, FRESH_CELL, RISE_CELL = 4.25, 4.0, 0.1   # volts a cell: never above, a fresh pack, and more than a tired pack recovers
 FRESH_WAIT = 20                             # seconds for the readings to settle after it is switched on
+HOLD_AGAIN = 10.0                # seconds a hold is repeated for, every half second: the radio may lose the first ones
+GPS_BAD = 1.0                    # seconds of a lost or jumping GPS before HARIS stops the drone
 LINK_GONE = 15.0                 # seconds without the drone: when it comes back, the pilot must hand it over again
 
 
@@ -238,6 +241,8 @@ class Drone:
         self.channels, self.channels_seen = [], 0.0
         self.params = {}                    # settings of the drone that say what its channels do
         self.param_ask = 0.0
+        self.unheard = None                 # (command, its numbers, when) until the drone has acknowledged it
+        self.holding = None                 # (where, until when) while a hold is being repeated
         self.handovers = 0                  # how often that has happened; HARIS is told, in case one falls between reports
         self.on_mode = lambda old, new: None
         # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
@@ -350,6 +355,7 @@ class Drone:
                 old, self.mode = self.mode, x.custom_mode
                 self.log("mode:", self.mode_name())
                 if self.mode != self.ap.haris:
+                    self.holding = self.unheard = None
                     self.legs = []                  # the pilot (or a failsafe) has it: forget the target for good
                     self.handover_at = None
                 if self.mode != self.ap.rtl:
@@ -370,6 +376,9 @@ class Drone:
             self.channels, self.channels_seen = [getattr(x, "chan%d_raw" % i) for i in range(1, 1 + min(x.chancount, 16))], now
         elif t == "PARAM_VALUE":
             self.params[x.param_id] = x.param_value
+        elif t == "COMMAND_ACK":
+            if self.unheard and x.command == self.unheard[0]:
+                self.unheard = None
         elif t == "ATTITUDE":
             self.tilts.append((now, math.degrees(x.roll), math.degrees(x.pitch)))
         elif t == "SYS_STATUS":
@@ -468,6 +477,11 @@ class Drone:
         p = list(params) + [0] * (7 - len(params))
         self.m.mav.command_long_send(self.sysid, 1, cmd, 0, *p)
 
+    def must_hear(self, cmd, *params):
+        """Sent again every second until the drone acknowledges it, HARIS asks for something else, or the pilot takes over."""
+        self.unheard = cmd, params, time.time()
+        self.command(cmd, *params)
+
     def tick(self):
         """Keep-alive, telemetry requests, and the current target."""
         now = time.time()
@@ -515,13 +529,19 @@ class Drone:
                 self.send_velocity()
         elif self.legs and streaming and now - self.last_send >= self.ap.repeat_s:
             self.send_leg()                         # targets have no acknowledgement, so repeat them
+        if self.unheard and not self.haris_control:
+            self.unheard = None
+        elif self.unheard and now - self.unheard[2] >= 1:
+            self.must_hear(self.unheard[0], *self.unheard[1])
+        if self.holding and not self.vel and not self.legs and self.haris_control and now < self.holding[1] and now - self.last_send >= 0.5:
+            self.send_leg(self.holding[0])          # nor does a hold, and a lost one would leave the drone flying on
         if self.handover_at and now >= self.handover_at:
             # Go on streaming until the heartbeat shows OFFBOARD: PX4 switches before we hear that it has
             self.handover_at, self.handover_wait = None, now + 3.0
             self.command(M.MAV_CMD_DO_SET_MODE, M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, *self.ap.set_mode)
 
-    def send_leg(self):
-        (lat, lng), alt = self.legs[0]
+    def send_leg(self, leg=None):
+        (lat, lng), alt = leg or self.legs[0]
         self.last_send = time.time()
         mask, vn, ve, yaw = POSITION_ONLY, 0.0, 0.0, 0.0
         if self.ap.paced and self.pos and self.alt is not None:
@@ -560,7 +580,7 @@ class Drone:
         if (vu > 0 and z > limits.max_alt) or (vu < 0 and z < limits.min_alt):
             vu = 0.0
             note = "Stopped at the height limit"
-        self.legs, self.reached = [], False
+        self.legs, self.reached, self.holding = [], False, None
         if not (vn or ve or vu or yaw_rate):
             self.vel = None
             self.hold()
@@ -578,7 +598,7 @@ class Drone:
     def fly(self, points, speed, as_flown=False):
         """Height first, then across, so it never cuts diagonally through something it should have climbed over. A path that
         was flown with the remote (as_flown) goes straight from point to point, since that is where the drone has been."""
-        self.legs, at, alt, self.reached, self.vel = [], self.pos, self.alt, False, None
+        self.legs, at, alt, self.reached, self.vel, self.holding = [], self.pos, self.alt, False, None, None
         for p, z in points:
             if abs(z - alt) > 0.7 and not as_flown:
                 self.legs.append((at, z))
@@ -586,7 +606,7 @@ class Drone:
             at, alt = p, z
         self.speed, self.as_flown = speed, as_flown
         self.leg_from, self.leg_at = (self.pos, self.alt), time.time()
-        self.command(M.MAV_CMD_DO_CHANGE_SPEED, 1, speed, -1)
+        self.must_hear(M.MAV_CMD_DO_CHANGE_SPEED, 1, speed, -1)
         self.send_leg()
 
     def passed(self, p, z):
@@ -629,12 +649,27 @@ class Drone:
         self.legs, self.reached, self.vel, self.yaw, self.as_flown = [], False, None, None, False
         if self.haris_control:
             self.legs = [(self.pos, self.alt)]
+            self.holding, self.unheard = (self.legs[0], time.time() + HOLD_AGAIN), None
             self.send_leg()
 
     def return_home(self):
         self.rtl_by_haris = True
-        self.legs, self.vel = [], None
-        self.command(M.MAV_CMD_NAV_RETURN_TO_LAUNCH)
+        self.legs, self.vel, self.holding = [], None, None
+        self.must_hear(M.MAV_CMD_NAV_RETURN_TO_LAUNCH)
+
+    def lost_gps(self):
+        """What is wrong with the GPS itself, or None. The drone goes on for about 10 s by its other sensors, further and
+        further out, and then believes whatever the GPS says."""
+        if self.fix < 3:
+            return "the GPS has no fix"
+        if self.ekf is not None and self.ekf & (M.ESTIMATOR_GPS_GLITCH if self.ap.name == "PX4" else M.EKF_GPS_GLITCHING):
+            return "the GPS position has jumped"
+        return None
+
+    def stand_still(self):
+        """No speed in any direction, rather than a place to hold: while the GPS is wrong a place is wrong too. For half a second."""
+        self.legs, self.holding, self.unheard, self.reached, self.as_flown = [], None, None, False, False
+        self.vel, self.vel_until = (0.0, 0.0, 0.0, 0.0), time.time() + 0.5
 
     def not_ready(self, limits):
         """Why HARIS must not take control now, or None."""
@@ -646,6 +681,7 @@ class Drone:
                          (not self.airborne, "not in the air: the pilot takes off first (at least %g m)" % AIRBORNE),
                          (self.fix < 3 or self.sats < 8 or self.hdop > 1.5,
                           "GPS not good enough (%d satellites, HDOP %.1f)" % (self.sats, self.hdop)),
+                         (self.ap is not None and self.lost_gps(), self.ap is not None and self.lost_gps()),
                          (not good_ekf, "the drone has no reliable position estimate")):
             if bad:
                 return why
@@ -790,6 +826,8 @@ class Adapter:
         self.path = None                    # (points, arrival radius) while repeating a path that was flown
         self.message = ""
         self.lost_haris = False
+        self.gps_since = None               # when the GPS went wrong while HARIS had the drone
+        self.gps_stopped = False
         self.last_report = 0.0
         self.switch = None                  # {channel, on} of the remote switch that has HARIS fly, as HARIS sends it; on is what it reads then
         self.asked = self.refused = None    # the newest hand-over asked for by it: its id, and why it was refused
@@ -928,6 +966,27 @@ class Adapter:
             self.log("switch no longer on: giving it back in", self.drone.ap.still_name)
             self.drone.give_back()
 
+    def watch_gps(self):
+        """HARIS flies by position alone, so it stops when that can't be trusted, and tells the pilot, who can fly without."""
+        why = self.drone.lost_gps() if self.drone.haris_control else None
+        now = time.time()
+        if not why:
+            if self.gps_stopped:
+                self.message = "The GPS is back. HARIS had stopped the drone" if self.drone.haris_control else ""
+            self.gps_since, self.gps_stopped = None, False
+            return
+        self.gps_since = self.gps_since or now
+        if now - self.gps_since < GPS_BAD:
+            return
+        self.drone.stand_still()
+        if not self.gps_stopped:
+            self.gps_stopped = True
+            self.message = "Take over, mode switch to the middle: %s, so HARIS has stopped. The middle needs no GPS" % why
+            self.log(self.message)
+            if self.status and self.status["status"] == "accepted":
+                self.status = dict(self.status, status="failed", reason=why)
+            self.path = None
+
     def path_stopped(self, why):
         """A repeat of a flown path that is broken off stays off: HARIS is told, and the person starts it again."""
         if self.path and self.status and self.status["status"] == "accepted":
@@ -1013,6 +1072,7 @@ class Adapter:
             self.log("arrived, holding")
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="done")
+        self.watch_gps()
         self.watch_switch()
         off = d.stuck() if self.path else None
         if off is not None:
