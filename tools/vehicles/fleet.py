@@ -405,6 +405,8 @@ class Bench:
             out[m.NAME] = {"chosen": {k: v for k, v in t.items() if k not in ("values", "all", "when", "beforeFrom")} if t else None,
                            "says": m.says(t) if t else None, "on": on, "when": t.get("when"), "from": t.get("beforeFrom"),
                            "more": len(t.get("all") or {}) - len(t.get("values") or {}) if t else 0,
+                           "count": len(t.get("values") or {}),
+                           "toWrite": sum(1 for p, v in (t.get("values") or {}).items() if p in params and not ds.same(params[p], v)),
                            "goingBack": m.NAME in (known.get("putBack") or {}),
                            "canPutBack": bool(t) and bool(self.before_set(known, m.NAME))}
         out[sv.NAME]["sizes"] = [{"id": i, "name": z["name"]} for i, z in sv.SIZES.items()]
@@ -518,7 +520,7 @@ class Bench:
             book.save()
             trail("%s chosen for %s: %s. Nothing was written" % (m.TITLE, known["name"], m.says(c)))
             self.show(key, board, book, params)
-        self.on_board(key, work, "Reading the drone, to work out the changes...")
+        self.on_board(key, work, "Reading all of the drone's settings to compare them with these. This takes about 10 seconds. Nothing is being written.")
 
     def choose_set(self, key, x):
         """Ticks or unticks a set of settings for this drone only. It only notes the choice: the card then shows what would change,
