@@ -30,7 +30,7 @@
             <input id="wa-goal" maxlength="200" placeholder="Hover for 30 seconds at about 1.5 m, in AltHold" autocomplete="off"></label>
     </section>
     <section>
-        <label class="fl-check"><input type="checkbox" id="wa-speak"> Say the important changes out loud: waiting for GPS, ready to arm, armed, disarmed, flight mode, battery with the time left, and the link going quiet</label>
+        <label class="fl-check"><input type="checkbox" id="wa-speak"> Say the important changes out loud, as "Drone 1, armed": the link going quiet, battery with the time left, who is flying it, armed, disarmed, flight mode, and GPS on the ground</label>
         <p id="wa-speak-note" class="fl-small">This uses the laptop's own voice, so it works without the internet. Turn the laptop's volume up. It is a help, not a warning system: the remote's own alarms come first.</p>
         <p id="wa-awake" class="fl-small" role="status"></p>
         <p id="wa-said" class="wa-said" role="status" hidden></p>
@@ -61,6 +61,7 @@
         </details>
     </section>
 </main>
+<script src="app/voice.js"></script>
 <script src="app/fleet/watch.js"></script>
 </body>
 </html>

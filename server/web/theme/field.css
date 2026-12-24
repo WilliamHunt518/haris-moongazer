@@ -49,3 +49,5 @@
 .fm-pack b { display: block; }
 .fm-pack label { display: inline-block; margin: 2px 6px 2px 0; }
 .fm-pack input { width: 64px; padding: 3px 5px; border: 1px solid var(--mg-line-strong, #a9c0c8); border-radius: 4px; font: inherit; }
+
+.fm-check { display: block; margin-top: 10px; font-size: 13px; }
