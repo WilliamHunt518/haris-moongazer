@@ -455,8 +455,9 @@ class Drone:
                             (M.MAVLINK_MSG_ID_GPS_RAW_INT, 1), (M.MAVLINK_MSG_ID_ATTITUDE, 4),
                             (M.MAVLINK_MSG_ID_ESTIMATOR_STATUS if self.ap.name == "PX4" else M.MAVLINK_MSG_ID_EKF_STATUS_REPORT, 1)):
                 self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, msg, 1e6 / hz)
-            if self.want_channels:
-                self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5)
+            # Under the Drones page the channels are always heard, slowly: a dial on the remote sets how loud the readouts are
+            if self.want_channels or self.fleet:
+                self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / (5 if self.want_channels else 2))
         if self.want_channels and now - self.param_ask > 0.3:
             for name in CHANNEL_SETTINGS:           # one at a time, on a slow link
                 if name not in self.params:
@@ -622,7 +623,7 @@ class Drone:
         if wanted == self.want_channels or self.ap is None:
             return
         self.want_channels = wanted
-        self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5 if wanted else -1)
+        self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5 if wanted else 1e6 / 2 if self.fleet else -1)
 
     def channel(self, number):
         """What the drone hears on one of the remote's channels now, in microseconds, or None."""
@@ -950,6 +951,7 @@ class Adapter:
             "satellites": d.sats, "fix": d.fix, "heading": d.heading, "hdop": d.hdop,
             "steady": d.steadiness(now), "drift": d.drift(), "flying": round(now - d.armed_at) if d.armed_at else None,
             "silent": round(now - d.port_seen, 1),
+            "channels": d.channels if d.channels and now - d.channels_seen < 3 else None,     # the remote's, as the drone hears them
             "prearm": sorted(text for text, when in d.prearm.items() if now - when < 45), "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
             "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)
 

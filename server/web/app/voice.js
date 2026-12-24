@@ -12,6 +12,9 @@ var HarisVoice = (function () {
     var MEASURE = [60, 4];      // seconds flown and percent used before a time left is worth saying
     var AGAIN = 60;             // seconds between reminders while waiting for GPS on the ground
     var KEY = "haris-voice";    // the on/off choice, kept in this browser
+    var DIAL = "haris-voice-dial", LOUD = "haris-voice-volume";    // the remote's channel that sets the volume, and the volume last set
+    var FLOOR = 0.5;            // an urgent line is never quieter than this, whatever the dial says
+    var volume = 1, dial = null, finding = null, heard = null, told = {at: 0, volume: 1};
     var who = null, drones = {}, rank = 0, me = String(Math.random()).slice(2), louder = {}, channel = null, listeners = [];
 
     function available() { return !!window.speechSynthesis; }
@@ -70,13 +73,13 @@ var HarisVoice = (function () {
     }
 
     /** Says it, if the readouts are on and no other page is the speaker. An urgent line is said now: what was waiting is dropped. */
-    function say(text, urgent) {
+    function say(text, urgent, loud) {
         if (!text || !on() || !available() || silenced()) return false;
         if (urgent) window.speechSynthesis.cancel();
         var u = new SpeechSynthesisUtterance(text);
         if (who) u.voice = who;
         u.lang = who ? who.lang : "en-GB";
-        u.rate = 1.05; u.volume = 1;
+        u.rate = 1.05; u.volume = urgent || loud ? Math.max(volume, FLOOR) : volume;
         window.speechSynthesis.speak(u);
         return true;
     }
@@ -186,14 +189,106 @@ var HarisVoice = (function () {
             + (!w.armed && w.gps === false ? ", G P S configuring" : !w.armed && w.ready ? ", ready to arm" : "");
     }
 
+    // ----- A dial on the remote as the volume -----
+    // The pages pass on the remote's channels as the drone hears them (microseconds, channel 1 first), a few times a second.
+    // The dial is found by turning it: the one channel that sweeps from end to end through the values between, which a switch
+    // doesn't. Its place is kept in this browser, as is the volume, so a dial or a link that goes missing changes nothing.
+
+    function keep(key, value) {
+        try { if (value == null) window.localStorage.removeItem(key); else window.localStorage.setItem(key, String(value)); } catch (e) { /* lasts as long as the page */ }
+    }
+
+    function kept(key) {
+        try { var v = window.localStorage.getItem(key); return v == null || v === "" || isNaN(Number(v)) ? null : Number(v); } catch (e) { return null; }
+    }
+
+    function fresh() { return heard != null && Date.now() - heard < 3000; }
+
+    /** Starts looking for the dial: turn it slowly from one end to the other within half a minute. */
+    function findDial() {
+        finding = {until: Date.now() + 30000, seen: {}, failed: null};
+        listeners.forEach(function (f) { f(); });
+    }
+
+    function forgetDial() {
+        dial = finding = null;
+        keep(DIAL, null);
+        listeners.forEach(function (f) { f(); });
+    }
+
+    /** Takes the remote's channels (or nothing, when none are heard) and sets the volume from the dial. */
+    function channels(list) {
+        var now = Date.now(), ok = function (v) { return v >= 800 && v <= 2200; };
+        if (!list || !list.length) return;
+        heard = now;
+        if (finding && !finding.failed) {
+            var found = [];
+            for (var n = 5; n <= Math.min(16, list.length); n++) {
+                if (!ok(list[n - 1])) continue;
+                var s = finding.seen[n] = finding.seen[n] || {};
+                s[Math.round(list[n - 1] / 25)] = true;
+                var values = Object.keys(s).map(Number), lo = Math.min.apply(null, values), hi = Math.max.apply(null, values);
+                var between = values.filter(function (v) { return v > lo + 3 && v < hi - 3; }).length;
+                if ((hi - lo) * 25 >= 600 && between >= 2) found.push(n);
+            }
+            if (found.length === 1) { dial = found[0]; keep(DIAL, dial); finding = null; told.at = 0; say("Volume dial found"); }
+            else if (found.length > 1) finding.failed = "More than one thing moved. Press the button again and turn only the dial.";
+            else if (now > finding.until) finding.failed = "Nothing swept from end to end in half a minute. If the dial is turned and nothing happens here, it has no channel on the remote yet.";
+            listeners.forEach(function (f) { f(); });
+        }
+        if (dial == null || finding || !ok(list[dial - 1])) return;         // no dial, or its channel is missing: the last volume stands
+        var v = Math.round(Math.max(0, Math.min(1, (list[dial - 1] - 1000) / 1000)) * 20) / 20;
+        if (v !== volume) { volume = v; keep(LOUD, v); told.at = now; listeners.forEach(function (f) { f(); }); }
+        // Once the dial has been still for a second after a real change, the new volume is said, at that volume
+        else if (told.at && now - told.at >= 1000) {
+            if (Math.abs(volume - told.volume) >= 0.1) { say(volume ? "Volume " + Math.round(volume * 100) + " percent" : "Volume off. Link and battery warnings are still said", false, true); told.volume = volume; }
+            told.at = 0;
+        }
+    }
+
+    /** A line about the volume for the page to show, and what its button should say. */
+    function dialNote() {
+        var loud = "Volume " + Math.round(volume * 100) + "%";
+        if (finding && finding.failed) return finding.failed;
+        if (finding) return fresh() ? "Turn the dial slowly from one end to the other, and nothing else." : "Waiting to hear the remote through a drone: switch on a drone and the remote.";
+        if (dial == null) return loud + ". To set it from a dial on the remote, such as S2, press Find the volume dial with a drone and the remote switched on.";
+        return loud + ", from the dial on channel " + dial + " of the remote" + (fresh() ? "" : " (not heard just now, so the last volume stands)")
+            + ". At zero the link and battery warnings are still said.";
+    }
+
+    /** The volume line and its buttons, for a page to place under its tick box. */
+    function dialControls() {
+        var p = document.createElement("p"), text = document.createElement("span"), find = document.createElement("button"), drop = document.createElement("button");
+        find.type = drop.type = "button";
+        drop.textContent = "Stop using the dial";
+        find.style.marginLeft = drop.style.marginLeft = "8px";
+        find.onclick = findDial;
+        drop.onclick = function () { forgetDial(); volume = 1; keep(LOUD, 1); draw(); };
+        var draw = function () {
+            text.textContent = dialNote();
+            find.textContent = dial == null ? "Find the volume dial" : "Find it again";
+            find.disabled = !!finding && !finding.failed;
+            drop.hidden = dial == null;
+        };
+        listeners.push(draw);
+        setInterval(draw, 1000);
+        p.appendChild(text); p.appendChild(find); p.appendChild(drop);
+        draw();
+        return p;
+    }
+
     /** Called once by each page. A higher rank speaks when several pages are open; changed() is called when the voice is known. */
     function start(options) {
         rank = (options && options.rank) || 0;
         if (options && options.changed) listeners.push(options.changed);
         listen();
+        dial = kept(DIAL);
+        volume = kept(LOUD) == null ? 1 : Math.max(0, Math.min(1, kept(LOUD)));
+        told.volume = volume;
         if (available()) { pick(); window.speechSynthesis.addEventListener("voiceschanged", pick); }
     }
 
     return {start: start, available: available, on: on, setOn: setOn, say: say, status: status, summary: summary, note: note, silenced: silenced,
+        channels: channels, findDial: findDial, dialControls: dialControls, dialNote: dialNote, volume: function () { return volume; },
         forget: function (name) { delete drones[name]; }};
 })();
