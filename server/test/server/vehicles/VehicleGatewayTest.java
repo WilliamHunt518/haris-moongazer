@@ -170,6 +170,11 @@ class VehicleGatewayTest {
         landed.put("flightState", "landed");
         g.telemetry(id, token, landed);
         mission.setPack(Map.of("name", "Drone 1", "newPack", true));
+        // ...once the operator has put it back: a task from before a pack change is set aside
+        sim.getAllocator().runAutoAllocation();
+        assertTrue(sim.getState().getTempAllocation().isEmpty());
+        assertEquals(1, ((java.util.List<?>) mission.view().get("setAside")).size());
+        mission.putBack(Map.of());
         sim.getAllocator().runAutoAllocation();
         sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
         answer = g.telemetry(id, token, flying("haris", 1.0, 50.9294));
@@ -247,8 +252,50 @@ class VehicleGatewayTest {
         cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
         assertEquals("hold", cmd.get("type"));
         assertNull(sim.getState().getAgent(id).getTask());
-        // the task is still there, and the mission page is told that no drone has it
-        assertEquals(java.util.List.of(task), sim.getFieldMission().view().get("openTasks"));
+        // the task is still there, set aside until the operator puts it back
+        assertTrue(sim.getFieldMission().isSetAside(task));
+        assertEquals(java.util.List.of(), sim.getFieldMission().view().get("openTasks"));
+    }
+
+    @Test
+    void afterAPackChangeOnlyTheNewTaskIsSharedOut(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        FieldMission mission = sim.getFieldMission();
+        Map<String, Object> r = g.register(flying("haris", 0.9, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        // two tasks drawn during the flight; the first is being flown when the battery failsafe goes off
+        String first = sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.92945, -1.4080).getId();
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        g.telemetry(id, token, flying("haris", 0.9, 50.9294));
+        String second = sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.92949, -1.4080).getId();
+        Map<String, Object> low = flying("pilot", 0.36, 50.9294);
+        low.put("lowBattery", true);
+        low.put("flightState", "landing");
+        g.telemetry(id, token, low);
+        Map<String, Object> ground = flying("pilot", 1.0, 50.9294);
+        ground.put("flightState", "landed");
+        ground.put("lowBattery", true);
+        g.telemetry(id, token, ground);
+        ground.remove("lowBattery");
+        g.telemetry(id, token, ground);                      // pack changed, drone on again
+        assertEquals(2, ((java.util.List<?>) mission.view().get("setAside")).size());
+        assertEquals(java.util.List.of(), mission.view().get("openTasks"));
+
+        // a new task after the pack change, take-off, hand-over, Run Auto Allocation, Confirm
+        String third = sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.92953, -1.4080).getId();
+        g.telemetry(id, token, flying("pilot", 1.0, 50.9294));
+        g.telemetry(id, token, flying("haris", 1.0, 50.9294));
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        assertEquals(third, sim.getState().getAgent(id).getAllocatedTaskId());
+        Map<?, ?> cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
+        assertEquals(third, cmd.get("taskId"));
+        // the old ones wait until the operator puts them back
+        mission.putBack(Map.of("tasks", java.util.List.of(second)));
+        assertEquals(java.util.List.of(second), mission.view().get("openTasks"));
+        assertTrue(mission.isSetAside(first));
     }
 
     @Test

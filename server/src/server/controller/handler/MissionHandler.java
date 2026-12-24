@@ -68,6 +68,7 @@ public class MissionHandler extends RestHandler {
                 case "/hub" -> mission().setHub(m);
                 case "/limits" -> mission().setLimits(m);
                 case "/pack" -> mission().setPack(m);
+                case "/putback" -> mission().putBack(m);
                 case "/simulated" -> {
                     FleetHandler.sendJson(resp, 200, Map.of("ok", true, "id", mission().addSimulated()));
                     return;

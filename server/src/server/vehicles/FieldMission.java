@@ -16,6 +16,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 /**
@@ -74,6 +76,39 @@ public class FieldMission {
         savedSignature = "";
     }
 
+    // ----- Tasks set aside -----
+    // After a drone has landed and had its pack changed, the tasks that were about during its flight and that no drone
+    // has are old news: the allocator leaves them alone until the operator puts them back (or drags one onto a drone).
+    // Not synchronized: the gateway calls in while it holds its own lock.
+
+    private final Map<String, String> setAside = new ConcurrentHashMap<>();     // task id -> the drone's name
+
+    public void setAside(Set<String> tasks, String drone) {
+        if (!active) return;
+        List<String> now = new ArrayList<>();
+        for (Task t : new ArrayList<>(simulator.getState().getTasks()))
+            if (tasks.contains(t.getId()) && t.getAgents().isEmpty() && !simulator.getState().getTempAllocation().containsValue(t.getId())
+                    && setAside.putIfAbsent(t.getId(), drone) == null) now.add(t.getId());
+        if (!now.isEmpty())
+            LOGGER.info(String.format("%s; FLDASD; Tasks set aside after a pack change (drone, tasks); %s; %s;", time(), drone, String.join(" ", now)));
+    }
+
+    public boolean isSetAside(String taskId) {
+        return setAside.containsKey(taskId);
+    }
+
+    /** The operator wants them flown after all: all of them, or those in {@code tasks}. */
+    public void putBack(Map<?, ?> body) {
+        Object ids = body == null ? null : body.get("tasks");
+        List<String> back = new ArrayList<>();
+        for (String id : new ArrayList<>(setAside.keySet()))
+            if (!(ids instanceof List<?> l) || l.contains(id)) {
+                setAside.remove(id);
+                back.add(id);
+            }
+        if (!back.isEmpty()) LOGGER.info(String.format("%s; FLDBCK; Tasks put back (tasks); %s;", time(), String.join(" ", back)));
+    }
+
     /** An empty mission in real time, with real vehicles refused until {@link #setLimits}. Not while one is in the air. */
     public synchronized void start() throws VehicleGateway.Refused {
         String up = simulator.getVehicleGateway().airborne();
@@ -83,6 +118,7 @@ public class FieldMission {
         simulator.setTiming(1.0, null);
         simulator.getState().setGameId("Mission from here");
         active = true;
+        setAside.clear();
         LOGGER.info(String.format("%s; FLDST; Mission from here started;", time()));
     }
 
@@ -396,7 +432,14 @@ public class FieldMission {
         List<String> open = new ArrayList<>();
         for (server.model.task.Task t : new ArrayList<>(simulator.getState().getTasks()))
             if (t.getAgents().isEmpty()) open.add(t.getId());
+        open.removeIf(setAside::containsKey);
         m.put("openTasks", open);
+        // Tasks left over from before a drone's pack change: not shared out until the operator puts them back
+        setAside.keySet().removeIf(id -> simulator.getState().getTask(id) == null);
+        List<Map<String, Object>> aside = new ArrayList<>();
+        setAside.forEach((id, drone) -> aside.add(Map.of("id", id, "drone", drone)));
+        aside.sort(java.util.Comparator.comparing(a -> String.valueOf(a.get("id"))));
+        m.put("setAside", aside);
         m.put("saved", describeSaved());
         save();
         return m;

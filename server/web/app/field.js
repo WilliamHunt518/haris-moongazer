@@ -275,7 +275,7 @@
 
     /** What an OpenStreetMap answer holds, as no-fly areas within `reach` metres of `centre`. Nothing here is certain. */
     function guessesFrom(answer, centre, reach) {
-        var out = [];
+        var out = asideTurn ? [asideTurn] : [];
         var near = function (pts) { return pts.some(function (p) { return metres(centre, p) <= reach; }); };
         var outline = function (geometry) {
             var pts = (geometry || []).map(function (g) { return {lat: g.lat, lng: g.lon}; });
@@ -465,15 +465,28 @@
         if (!taskCount()) return [turn(true, (editing ? "Draw a task inside the fence: choose" : "Press Task Edit, below. Then draw a task inside the fence: choose")
             + " a tool at the right-hand edge of the map, then click or drag on the map.",
             up.length ? "There are no tasks left, so the drones are holding still. You can also land them with your remote." : null)];
+        var aside = mission.setAside || [];
+        var low = vehicles.filter(function (v) { return v.battery && v.battery.low; });
+        var names = function (ids) { return ids.join(" and ") + (ids.length > 1 ? " have" : " has"); };
+        var asideTurn = !aside.length ? null : turn(true, aside.map(function (a) { return a.id; }).join(" and ") + (aside.length > 1 ? " are" : " is") + " left over from before " + aside[0].drone
+                + "'s pack change, so HARIS has set " + (aside.length > 1 ? "them" : "it") + " aside and will not share " + (aside.length > 1 ? "them" : "it") + " out.",
+                ["To fly " + (aside.length > 1 ? "them" : "it") + " after all: ", el("button", {type: "button", id: "fm-putback", onclick: function () {
+                    post("mission/putback", {}).then(refresh).catch(function (e) { say(e.message); }); }}, aside.length > 1 ? "Put them back" : "Put it back"),
+                    " Or delete " + (aside.length > 1 ? "them" : "it") + " in Task Edit. Dragging one onto a drone also puts it back."]);
+        if (!up.length && low.length) return [turn(true, "Fit a fresh pack in " + low[0].name + " and switch the drone on again.",
+            "Its battery failsafe went off, so HARIS will not fly it on this pack. A pack change needs no button here."), asideTurn].filter(Boolean);
         if (!up.length) return [turn(true, "Take off with your remote and hold at about " + mission.limits.cruiseAltitude + " m.",
-            "HARIS never takes off or arms a drone." + (mission.limits.layerSpacing ? " After the hand-over each drone goes straight up to its own flying height, then moves off." : ""))];
+            "HARIS never takes off or arms a drone." + (mission.limits.layerSpacing ? " After the hand-over each drone goes straight up to its own flying height, then moves off." : "")), asideTurn].filter(Boolean);
         var mine = up.filter(function (v) { return v.control !== "haris"; });
         var ready = mine.filter(function (v) { var k = linkFor(v); return k && !k.notReady; });
         var out = [];
         var open = mission.openTasks || [], working = {};
         (mission.drones || []).forEach(function (d) { working[d.id] = d.working; });
         var idle = up.filter(function (v) { return v.control === "haris" && !working[v.id] && !(v.battery && v.battery.low); });
-        if (open.length && idle.length && !count("tempAllocation"))
+        if (open.length && !idle.length && low.length && !up.some(function (v) { return v.control === "haris" && !(v.battery && v.battery.low); }))
+            out.push(turn(true, names(open) + " no drone: " + low[0].name + " is down on low battery, and HARIS will not give it a task until a fresh pack is fitted.",
+                "Fit a fresh pack and switch the drone on again, take off and hand over. Then share out the tasks."));
+        else if (open.length && idle.length && !count("tempAllocation"))
             out.push(turn(true, open.join(" and ") + (open.length > 1 ? " have" : " has") + " no drone, and " + idle[0].name + " is holding with nothing to do. "
                 + (editing ? "Press" : "Press Task Edit, then") + " Run Auto Allocation, then Confirm Allocation.",
                 "A task drawn while every drone is busy waits until you share the tasks out again. HARIS does not start it by itself."));
@@ -485,8 +498,9 @@
             var k = linkFor(mine[0]);
             out.push(turn(true, k ? "Get " + mine[0].name + " ready to hand over: " + k.notReady + "." : "Switch " + mine[0].name + " to HARIS control on its own remote or app."));
         }
-        var flown = up.length - mine.length;
-        if (flown) out.push(turn(false, "HARIS is flying " + flown + " drone" + (flown > 1 ? "s" : "") + ".", "Keep the remote in your hand and the throttle stick in the middle. To take a drone back, move its mode switch to the middle, hold it for a beat, then move it back."));
+        var flown = up.length - mine.length, busy = flown - idle.length;
+        if (flown) out.push(turn(false, (busy > 0 ? "HARIS is flying " + busy + " drone" + (busy > 1 ? "s" : "") + (idle.length ? " and holding " + idle.length + " still" : "")
+            : "HARIS is holding " + flown + " drone" + (flown > 1 ? "s" : "") + " still") + ".", "Keep the remote in your hand and the throttle stick in the middle. To take a drone back, move its mode switch to the middle, hold it for a beat, then move it back."));
         return out;
     }
 
