@@ -507,6 +507,7 @@ class GuidedFlightTest {
         assertTrue(prompt().startsWith("The link has gone quiet"), prompt());
         g.tick();
         assertTrue(said().startsWith("the link has gone quiet"), said());
+        assertTrue(said().contains("may fly on for a few seconds"), said());
         fly(1);
         assertEquals("the link is back", said());
         assertTrue(prompt().startsWith("HARIS is flying"), prompt());
@@ -558,6 +559,12 @@ class GuidedFlightTest {
             fly(1);
             assertFalse(prompt().contains("fly " + patrol), prompt());
         }
+        sd(2000);                             // tried all the same
+        assertTrue(said().contains("Nothing to fly"), said());
+        sd(1500);
+        fly(3);
+        assertTrue(prompt().startsWith("It has no task now"), prompt());
+        assertEquals(1, String.valueOf(g.describeGuided().get("lines")).split("it has no task now", -1).length - 1);
         mission.give(Map.of("task", patrol, "vehicle", id));
         fly(3);
         assertTrue(prompt().contains("has HARIS fly " + patrol), prompt());

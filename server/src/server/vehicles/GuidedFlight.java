@@ -80,6 +80,7 @@ final class GuidedFlight {
 
     private Step step;
     private boolean flown, wasArmed, over, noGps, strayed;
+    private String noTask = "";                 // told that there is nothing to fly: once is enough, however often SD moves
     private long heardAt;                       // the last report from the drone; 0 before the first
     private boolean quiet, harisHadIt;          // none for a few seconds, and who had the drone then
     private String prompt = "", detail = "", spoken = "";
@@ -215,7 +216,7 @@ final class GuidedFlight {
     }
 
     private String quietWords() {
-        return harisHadIt ? "the link has gone quiet. The drone should stop by itself. To take it back, S G: middle, then back"
+        return harisHadIt ? "the link has gone quiet. The drone may fly on for a few seconds before it stops by itself. To take it back, S G: middle, then back"
                 : "the laptop has lost the link. You have the drone";
     }
 
@@ -341,10 +342,14 @@ final class GuidedFlight {
         }
         if (ordinary() && !stillGiven(l)) {
             if (step == Step.READY) go(Step.TAKE_OFF);
-            ask(job.task.getStatus() == Task.STATUS_DONE ? what() + " is done. You can land" : "it has no task now. You can land",
+            String text = job.task.getStatus() == Task.STATUS_DONE ? what() + " is done. You can land" : "it has no task now. You can land";
+            if (text.equals(noTask)) spoken = text;
+            noTask = text;
+            ask(text,
                     "To fly another one, press Stop, give it a task and press Start again.", false);
             return;
         }
+        noTask = "";
         String todo = ordinary() ? "SD towards you has HARIS fly " + what() : "SD away from you records" + (path == null && job == null ? "" : ", towards you has HARIS fly " + what());
         if (step == Step.READY) {
             if (braking(remote)) {
