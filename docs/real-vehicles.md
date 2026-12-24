@@ -295,7 +295,7 @@ Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the pan
 Card 4 of the Mission panel. You fly a path with the remote; HARIS then flies the same path, once. It suits a first flight under HARIS, because HARIS only goes where the drone has just been.
 
 1. Set the hub and the fence as above (greatest height above the path, speed limit 1 m/s or more). Draw no tasks.
-2. Take off and hold in Loiter where the path should start. Press **Record what I fly**. It can also be pressed on the ground: recording starts once the drone is above 2 m.
+2. Take off and hold in Loiter where the path should start. Press **Record what I fly**. It can also be pressed on the ground: recording starts once the drone reads half a metre or more. The card shows the height and the metres recorded so far; when nothing is kept it says why until the next recording.
 3. Fly the path slowly, well clear of everything. For a loop, finish where you began. Hold still and press **Stop recording**. The blue line on the map is what HARIS will fly; S is the start.
 4. Bring the drone to the start if it isn't there, hold in Loiter, throttle stick in the middle, and press **Hand over to HARIS**. It holds still.
 5. Press **Fly this path**. It flies the line at 1 m/s unless changed, then holds at the end. Take over with the mode switch and land.
@@ -304,9 +304,9 @@ What HARIS checks. The drone must be within 3 m of the start (1.5 m in height), 
 
 A repeat that is broken off, by you, by **Stop and hold here**, by a lost link or by HARIS going quiet, is never taken up again by itself. It starts again from the start, when you press the button.
 
-The path is flown at the heights it was recorded at, not at the mission's flying height, and height layers don't apply to it. Heights count from the take-off spot and GPS wanders by a metre or more, so repeat a path on the same flight if you can. The page warns about one that is more than 15 minutes old.
+The path is flown at the heights it was recorded at, not at the mission's flying height, even where that is below the 2 m that HARIS would choose itself. Anything lower than 1 m is flown at 1 m. A low path (under 2 m) or a very short one (under 5 m) is flown with a warning on the page; height layers don't apply to it. Heights count from the take-off spot and GPS wanders by a metre or more, so repeat a path on the same flight if you can. The page warns about one that is more than 15 minutes old.
 
-**From the drone's own log.** The recording depends on the radio link. When that drops, read the flight's log on the Drones page, then run `python tools/vehicles/flown_path.py`: it takes the longest flight above 2 m out of the newest log and lists it on the page. `--from 40 --to 95` keeps only that part, in seconds.
+**From the drone's own log.** The recording depends on the radio link. When that drops, read the flight's log on the Drones page, then run `python tools/vehicles/flown_path.py`: it takes the longest flight above 0.5 m out of the newest log and lists it on the page. `--from 40 --to 95` keeps only that part, in seconds.
 
 Paths are saved in `local-data/missions/paths` on this computer only, because they hold where you are.
 

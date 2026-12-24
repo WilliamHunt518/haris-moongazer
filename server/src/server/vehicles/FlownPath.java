@@ -25,13 +25,17 @@ import java.util.Map;
  */
 final class FlownPath {
 
+    static final double FLOOR = 0.5;            // metres above take-off: lower than this counts as on the ground
+    static final double LOWEST = 1;             // metres: anything flown lower is repeated at this height
+    static final double LOW = 2;                // metres: a path with less than this under it gets a warning
+    static final double SHORT = 5;              // metres: so does one so short that GPS wander matters
     static final double GAP_SECONDS = 1.5;      // this long without a new position is a gap worth telling
     static final double MAX_JUMP = 3;           // metres between two positions; further apart, nobody knows how it got there
-    static final double STILL = 1.0;            // metres: the hover before and after the path is cut off to this
+    static final double STILL = 0.5;            // metres: the hover before and after the path is cut off to this, climb and landing included
     static final double[] SLACK = {0.3, 0.5, 0.75, 1.0};   // metres the thinned path may be from the flown one, smallest first
     static final int MOST_WAYPOINTS = 99;
     static final int MOST_POINTS = 6000;        // about 25 minutes at four a second
-    static final double SHORTEST = 3;           // metres
+    static final double SHORTEST = 1;           // metres
 
     /** One position: seconds from the start of the recording, latitude, longitude, metres above take-off. */
     record Point(double t, double lat, double lng, double alt) {
@@ -44,8 +48,8 @@ final class FlownPath {
     private List<Point> thinned;                // the waypoints, worked out when first asked for
 
     /** Adds a position. False if it is too old to be a new one, too low, or there are too many. */
-    boolean add(double t, double lat, double lng, double alt, double floor) {
-        if (alt < floor && points.isEmpty()) return false;          // the climb to the first safe height isn't part of it
+    boolean add(double t, double lat, double lng, double alt) {
+        if (alt < FLOOR && points.isEmpty()) return false;          // the climb to the first safe height isn't part of it
         if (points.size() >= MOST_POINTS) return false;
         Point last = points.isEmpty() ? null : points.get(points.size() - 1);
         if (last != null && t - last.t < 0.1) return false;
@@ -55,12 +59,12 @@ final class FlownPath {
     }
 
     /** Ends a recording: the landing is cut off, and so is the hovering at either end. */
-    void finish(double floor) {
-        while (!points.isEmpty() && points.get(points.size() - 1).alt < floor) points.remove(points.size() - 1);
+    void finish() {
+        while (!points.isEmpty() && points.get(points.size() - 1).alt < FLOOR) points.remove(points.size() - 1);
         if (points.size() > 2) {
             int from = 0, to = points.size() - 1;
-            while (from < to && metres(points.get(0), points.get(from + 1)) < STILL) from++;
-            while (to > from && metres(points.get(points.size() - 1), points.get(to - 1)) < STILL) to--;
+            while (from < to && points.get(0).at().getDistance(points.get(from + 1).at()) < STILL) from++;
+            while (to > from && points.get(points.size() - 1).at().getDistance(points.get(to - 1).at()) < STILL) to--;
             List<Point> kept = new ArrayList<>(points.subList(from, to + 1));
             points.clear();
             points.addAll(kept);
@@ -102,6 +106,7 @@ final class FlownPath {
             for (int i = 0; i < keep.length; i++) if (keep[i]) out.add(points.get(i));
             if (out.size() <= MOST_WAYPOINTS) break;
         }
+        out.replaceAll(p -> p.alt >= LOWEST ? p : new Point(p.t, p.lat, p.lng, LOWEST));
         return thinned = out;
     }
 
@@ -155,11 +160,22 @@ final class FlownPath {
         if (p == null) return "the fence isn't set yet";
         Coordinate before = null;
         for (Point x : w) {
-            String why = p.checkLeg(before, x.at(), x.alt);
+            // The mission's lowest height is for heights that HARIS chooses. This one was flown by a person a moment ago
+            String why = p.checkLeg(before, x.at(), Math.max(x.alt, p.minAltitude));
             if (why != null) return "part of it is " + why;
             before = x.at();
         }
         return null;
+    }
+
+    /** What to tell the person about a path that HARIS will fly all the same, or null. */
+    String warning() {
+        List<String> w = new ArrayList<>();
+        double lowest = points.stream().mapToDouble(Point::alt).min().orElse(LOW);
+        if (lowest < LOW) w.add(String.format("It is low: %.1f m at its lowest%s. The height reading can be half a metre or more out, so expect it to pass lower or higher than you did",
+                lowest, lowest < LOWEST ? String.format(", and what was under %.0f m is flown at %.0f m", LOWEST, LOWEST) : ""));
+        if (length() < SHORT) w.add("It is so short that GPS wander can be as big as the path");
+        return w.isEmpty() ? null : String.join(". ", w);
     }
 
     Map<String, Object> toJson() {

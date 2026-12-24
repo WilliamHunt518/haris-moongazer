@@ -18,12 +18,12 @@ from pathlib import Path
 import drone_setup as ds
 
 EVERY = 0.2                 # seconds between the positions that are kept
-FLOOR = 2.0                 # metres: lower than this HARIS doesn't fly, so the take-off and landing are cut off
-STILL = 1.0                 # metres: hovering at either end is cut off to this
+FLOOR = 0.5                 # metres: lower than this counts as on the ground, so the take-off and landing are cut off
+STILL = 0.5                 # metres: hovering at either end is cut off to this
 
 
-def apart(a, b):
-    return math.hypot((a[1] - b[1]) * 111320, (a[2] - b[2]) * 111320 * math.cos(math.radians(a[1])), a[3] - b[3])
+def apart(a, b, height=1):
+    return math.hypot((a[1] - b[1]) * 111320, (a[2] - b[2]) * 111320 * math.cos(math.radians(a[1])), (a[3] - b[3]) * height)
 
 
 def positions(rows):
@@ -44,9 +44,9 @@ def positions(rows):
 
 def trimmed(points):
     first, last = 0, len(points) - 1
-    while first < last and apart(points[0], points[first + 1]) < STILL:
+    while first < last and apart(points[0], points[first + 1], 0) < STILL:
         first += 1
-    while last > first and apart(points[-1], points[last - 1]) < STILL:
+    while last > first and apart(points[-1], points[last - 1], 0) < STILL:
         last -= 1
     return points[first:last + 1]
 
@@ -59,7 +59,7 @@ def read(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("log", nargs="?", help="a .bin log (default: the newest one the Drones page has read)")
-    ap.add_argument("--from", dest="start", type=float, default=0, help="seconds after the drone passed 2 m")
+    ap.add_argument("--from", dest="start", type=float, default=0, help="seconds after the drone passed 0.5 m")
     ap.add_argument("--to", dest="end", type=float, default=math.inf)
     ap.add_argument("--data", default=ds.DATA, help="where the Drones page keeps its files")
     ap.add_argument("--out", help="folder for the path (default: missions/paths in HARIS's local-data)")

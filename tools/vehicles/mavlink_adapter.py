@@ -92,7 +92,9 @@ MAX_CLIMB, MAX_YAW_RATE = 2.0, 45.0   # m/s and degrees a second, as the gateway
 LOOK_AHEAD = 2.0                 # seconds: manual control stops anything that would leave the limits within this
 USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
-AIRBORNE = 1.5                   # metres above take-off; below this HARIS never gets control
+AIRBORNE = 1.0                   # metres above take-off; below this HARIS never gets control
+STILL_AIRBORNE = 0.5             # once it has control, a dip in the height reading doesn't take it away above this
+FLOWN_FLOOR = 1.0                # the lowest a path that was flown with the remote is repeated at, whatever the mission's own minimum
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
 LINK_GONE = 15.0                 # seconds without the drone: when it comes back, the pilot must hand it over again
 
@@ -148,14 +150,15 @@ class Limits:
             return self.within(self.polygon, p)
         return self.centre is not None and dist(self.centre, p) <= self.radius
 
-    def refuse(self, start, end, alt):
+    def refuse(self, start, end, alt, lowest=None):
         """Why the straight line from start to end at this height is not allowed, or None if it is."""
         if not all(map(math.isfinite, (*end, alt))):
             return "not a number"
         if alt > self.max_alt + 0.01:
             return "above the %g m limit" % self.max_alt
-        if alt < self.min_alt - 0.01:
-            return "below the %g m minimum" % self.min_alt
+        lowest = self.min_alt if lowest is None else lowest
+        if alt < lowest - 0.01:
+            return "below the %g m minimum" % lowest
         n = max(1, int(dist(start, end)))     # about every metre
         if not all(self.inside((start[0] + (end[0] - start[0]) * i / n, start[1] + (end[1] - start[1]) * i / n)) for i in range(n + 1)):
             return "outside the geofence, or across a no-fly area"
@@ -229,7 +232,7 @@ class Drone:
 
     @property
     def airborne(self):
-        return self.armed and self.alt is not None and self.alt >= AIRBORNE
+        return self.armed and self.alt is not None and self.alt >= (STILL_AIRBORNE if self.taken else AIRBORNE)
 
     @property
     def haris_control(self):
@@ -712,7 +715,7 @@ class Adapter:
             at = d.pos
             for w in c.get("waypoints", []):
                 p, z = (float(w["lat"]), float(w["lng"])), float(w.get("alt", d.alt))
-                why = self.limits.refuse(at, p, z)
+                why = self.limits.refuse(at, p, z, min(FLOWN_FLOOR, self.limits.min_alt) if c.get("asFlown") is True else None)
                 if why:
                     break
                 points.append((p, z))

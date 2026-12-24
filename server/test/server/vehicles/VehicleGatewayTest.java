@@ -280,7 +280,7 @@ class VehicleGatewayTest {
         double t = 0;
         for (double d = 0; d <= 18; d += 0.5) {
             Map<?, ?> p = (Map<?, ?>) at("pilot", Math.min(10, d), Math.max(0, d - 10), 0).get("position");
-            f.add(t += 0.5, (Double) p.get("lat"), (Double) p.get("lng"), lowest + d / 18, 0);
+            f.add(t += 0.5, (Double) p.get("lat"), (Double) p.get("lng"), lowest + d / 18);
         }
         return f;
     }
@@ -354,7 +354,11 @@ class VehicleGatewayTest {
     void aPathWithAMissingStretchOrOutsideTheLimitsIsRefused(@TempDir File dir) throws Exception {
         VehicleGateway g = mission(dir).getVehicleGateway();
         assertNull(g.pathProblem(flown(3)));
-        assertTrue(g.pathProblem(flown(1.5)).contains("below the minimum altitude"));
+        assertNull(g.pathProblem(flown(1.2)));                                       // lower than HARIS's own flying heights
+        assertNull(g.pathProblem(flown(0.6)));
+        assertEquals(1.0, flown(0.6).waypoints().get(0).alt());                       // never repeated lower than 1 m
+        assertTrue(flown(0.6).warning().contains("0.6 m at its lowest"));
+        assertNull(flown(3).warning());
         assertTrue(g.pathProblem(flown(500)).contains("above the altitude limit"));
         FlownPath gap = flown(3);
         for (int i = 0; i < 12; i++) gap.points.remove(10);
@@ -374,8 +378,17 @@ class VehicleGatewayTest {
             g.telemetry(id, token, at("pilot", p[0], p[1], p[2]));
         }
         FlownPath f = g.stopRecording(id);
+        // too low, and too short: nothing is kept, and the page goes on saying why until the next recording
+        for (double height : new double[]{0.4, 1.5}) {
+            g.record(id);
+            assertNull(path(g, id).get("note"));
+            Thread.sleep(110);
+            g.telemetry(id, token, at("pilot", 0, 0, height));
+            assertThrows(VehicleGateway.Refused.class, () -> g.stopRecording(id));
+            assertTrue(String.valueOf(path(g, id).get("note")).contains(height < 1 ? "never read higher than 0.4 m" : "moved less than"));
+        }
         assertEquals(8, f.length(), 0.5);
-        assertTrue(f.points.stream().allMatch(p -> p.alt() >= 2));                    // no take-off or landing in it
+        assertTrue(f.points.stream().allMatch(p -> p.alt() >= 2.5));                    // no take-off or landing in it
         assertNull(g.pathProblem(f));
         f.write(dir);
         assertEquals(f.waypoints(), FlownPath.list(dir, 5).get(0).waypoints());
