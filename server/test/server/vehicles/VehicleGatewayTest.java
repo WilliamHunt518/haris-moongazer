@@ -112,11 +112,11 @@ class VehicleGatewayTest {
         VehicleGateway g = sim.getVehicleGateway();
         Map<String, Object> r = g.register(report("Drone 1", "36002900", "pilot", 0));
         String id = (String) r.get("id"), token = (String) r.get("token");
-        // the pilot has handed over, but HARIS hasn't heard yet: the allocator passes the drone over
+        // the pilot has handed over, but HARIS hasn't heard yet: the drone gets the task all the same
         sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.9295, -1.4080);
         sim.getAllocator().runAutoAllocation();
         sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
-        assertNull(sim.getState().getAgent(id).getTask());
+        assertNotNull(sim.getState().getAgent(id).getTask());
 
         g.telemetry(id, token, report("Drone 1", "36002900", "haris", 1));
         g.allocateForLateHandover();                                     // the simulator does this on its next tick
@@ -353,9 +353,6 @@ class VehicleGatewayTest {
         g.telemetry(id, token, ground);
         String patrol = sim.getTaskController().createPatrolTask(java.util.List.of(new server.model.Coordinate(50.92945, -1.4080),
                 new server.model.Coordinate(50.92955, -1.4080), new server.model.Coordinate(50.92955, -1.4079))).getId();
-        // Run Auto Allocation passes over a drone that HARIS isn't flying: the task gets no drone, which the page now says
-        sim.getAllocator().runAutoAllocation();
-        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
         Map<?, ?> t = (Map<?, ?>) ((java.util.List<?>) mission.view().get("tasks")).get(0);
         assertEquals("patrol", t.get("kind"));
         assertEquals(java.util.List.of(), t.get("drones"));
@@ -377,6 +374,92 @@ class VehicleGatewayTest {
         // taken off again by name: it holds
         mission.give(Map.of("task", patrol));
         assertEquals("hold", ((Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command")).get("type"));
+    }
+
+    private static Map<String, Object> at(String name, String board, String control, double lat, double lng) {
+        Map<String, Object> m = report(name, board, control, 1);
+        m.put("position", Map.of("lat", lat, "lng", lng, "alt", 8.0));
+        m.put("battery", 1.0);
+        return m;
+    }
+
+    @Test
+    void autoAllocationGivesATaskToADroneItsPilotStillHasAndItWaitsForFlyIt(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        // Drone 1 is on the ground with its pilot; Drone 2 has been handed over and holds with a task given by name
+        Map<String, Object> ground = at("Drone 1", "36002900", "pilot", 50.9294, -1.4080);
+        ground.put("flightState", "landed");
+        Map<String, Object> r = g.register(ground);
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        g.telemetry(id, token, ground);
+        Map<String, Object> r2 = g.register(at("Drone 2", "46003D00", "pilot", 50.9296, -1.4081));
+        String id2 = (String) r2.get("id"), token2 = (String) r2.get("token");
+        g.telemetry(id2, token2, at("Drone 2", "46003D00", "pilot", 50.9296, -1.4081));
+        String first = sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.92965, -1.40815).getId();
+        sim.getFieldMission().give(Map.of("task", first, "vehicle", id2));
+        g.telemetry(id2, token2, at("Drone 2", "46003D00", "haris", 50.9296, -1.4081));
+        assertEquals("hold", ((Map<?, ?>) g.telemetry(id2, token2, at("Drone 2", "46003D00", "haris", 50.9296, -1.4081)).get("command")).get("type"));
+
+        // Run Auto Allocation and Confirm: Drone 1 gets the patrol although its pilot has it
+        String patrol = sim.getTaskController().createPatrolTask(List.of(new server.model.Coordinate(50.92945, -1.4080),
+                new server.model.Coordinate(50.92955, -1.4080), new server.model.Coordinate(50.92955, -1.4079))).getId();
+        assertEquals(true, sim.getState().getAgent(id).takesTasks());
+        sim.getAllocator().runAutoAllocation();
+        assertEquals(patrol, sim.getState().getTempAllocation().get(id));
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
+        assertEquals(patrol, sim.getState().getAgent(id).getAllocatedTaskId());
+        assertNull(g.telemetry(id, token, ground).get("command"));
+        // that confirm changed nothing for Drone 2, so it goes on waiting for its own go
+        assertEquals("hold", ((Map<?, ?>) g.telemetry(id2, token2, at("Drone 2", "46003D00", "haris", 50.9296, -1.4081)).get("command")).get("type"));
+        assertEquals(true, listed(g, id2).get("awaitingGo"));
+        // Drone 1: take-off, hand-over, it holds; "Fly it" starts the patrol
+        g.telemetry(id, token, at("Drone 1", "36002900", "pilot", 50.9294, -1.4080));
+        Map<?, ?> cmd = (Map<?, ?>) g.telemetry(id, token, at("Drone 1", "36002900", "haris", 50.9294, -1.4080)).get("command");
+        assertEquals("hold", cmd.get("type"));
+        assertEquals(true, listed(g, id).get("awaitingGo"));
+        g.operatorCommand(id, "resume");
+        cmd = (Map<?, ?>) g.telemetry(id, token, at("Drone 1", "36002900", "haris", 50.9294, -1.4080)).get("command");
+        assertEquals("mission", cmd.get("type"));
+        assertEquals(patrol, cmd.get("taskId"));
+    }
+
+    @Test
+    void aDroneHarisHoldsWithNoTaskStartsWhenAnAllocationIsConfirmed(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(flying("pilot", 1.0, 50.9294));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        g.telemetry(id, token, flying("pilot", 1.0, 50.9294));
+        g.telemetry(id, token, flying("haris", 1.0, 50.9294));
+        Thread.sleep(5);
+        sim.getTaskController().createTask(Task.TASK_WAYPOINT, 50.92945, -1.4080);
+        sim.getAllocator().runAutoAllocation();
+        sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());   // the operator's go for this drone
+        assertEquals("mission", ((Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command")).get("type"));
+    }
+
+    @Test
+    void aPatrolCountsFullLapsAndNotAFirstPartLap(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        double[][] p = {{50.92945, -1.4080}, {50.92955, -1.4080}, {50.92955, -1.4079}};
+        server.model.task.PatrolTask patrol = (server.model.task.PatrolTask) sim.getTaskController().createPatrolTask(List.of(
+                new server.model.Coordinate(p[0][0], p[0][1]), new server.model.Coordinate(p[1][0], p[1][1]), new server.model.Coordinate(p[2][0], p[2][1])));
+        // the drone joins at the third corner
+        Map<String, Object> r = g.register(at("Drone 1", "36002900", "pilot", p[2][0], p[2][1]));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        g.telemetry(id, token, at("Drone 1", "36002900", "pilot", p[2][0], p[2][1]));
+        sim.getFieldMission().give(Map.of("task", patrol.getId(), "vehicle", id));
+        g.telemetry(id, token, at("Drone 1", "36002900", "haris", p[2][0], p[2][1]));
+        g.operatorCommand(id, "resume");
+        int[] order = {2, 0, 1, 2, 0, 1, 2, 0};
+        int[] laps = {0, 0, 0, 0, 1, 1, 1, 2};       // the first pass of the start is not a full lap
+        for (int i = 0; i < order.length; i++) {
+            g.telemetry(id, token, at("Drone 1", "36002900", "haris", p[order[i]][0], p[order[i]][1]));
+            for (int k = 0; k < 3; k++) patrol.step();
+            assertEquals(laps[i], patrol.getLaps(), "after stop " + i);
+        }
     }
 
     @Test

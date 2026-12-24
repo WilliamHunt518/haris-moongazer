@@ -97,6 +97,7 @@ public class VehicleGateway {
         // After a hand-over, or after a task is given by name, the drone holds until a person says go ("Fly it", or
         // confirming an allocation): being given a task never makes a drone move by itself
         volatile boolean awaitGo;
+        String awaitTask;                    // the task it had when it began to wait
         long clearedAt;                      // when a low battery was last cleared, or a fresh pack reported
         boolean lowReported;                 // its last report still said so
         boolean lowBattery;                  // it has started its own low-battery landing: HARIS leaves it alone
@@ -936,6 +937,7 @@ public class VehicleGateway {
         link.commandSignature = "low battery";
         release(link);
         link.agent.setManuallyControlled(true);      // the allocator passes it over
+        link.agent.setTakesTasks(false);
         LOGGER.info(String.format("%s; VBATT; Low battery, vehicle is landing by itself (id); %s;", time(), link.id));
         note(link, "VBATT", "Low battery: landing by itself. HARIS has let go of it");
     }
@@ -996,20 +998,28 @@ public class VehicleGateway {
     /** Called by the allocator when an allocation is confirmed. */
     public void allocationConfirmed() {
         allocationConfirmedAt = System.currentTimeMillis();
-        for (Link l : links.values()) l.awaitGo = false;         // Confirm Allocation is the operator saying go
+        // Confirm Allocation is the operator saying go, for the drones whose task it changed. One that waits with a task
+        // given earlier goes on waiting: confirming something for another drone must not start it
+        for (Link l : links.values())
+            if (l.awaitGo && !java.util.Objects.equals(l.agent.getAllocatedTaskId(), l.awaitTask)) l.awaitGo = false;
     }
 
     /** The drone has a task that a person gave it by name: it holds until they say go. */
     public void holdUntilGo(String id) {
         Link l = links.get(id);
         if (l != null) {
-            l.awaitGo = true;
+            await(l);
             l.commandSignature = "";
         }
     }
 
-    private void handedOver(Link link) {
+    private void await(Link link) {
         link.awaitGo = true;
+        link.awaitTask = link.agent.getAllocatedTaskId();
+    }
+
+    private void handedOver(Link link) {
+        await(link);
         // not for an allocation from before a low-battery landing or a pack change: that would be a surprise
         if (System.currentTimeMillis() - allocationConfirmedAt <= LATE_HANDOVER_MS && allocationConfirmedAt >= link.clearedAt) lateHandover = link.id;
     }
@@ -1032,7 +1042,7 @@ public class VehicleGateway {
         synchronized (this) { note(link, "VLATE", "Handed over just after an allocation: allocating again"); }
         simulator.getAllocator().runAutoAllocation();
         simulator.getAllocator().confirmAllocation(simulator.getState().getTempAllocation());
-        link.awaitGo = true;                 // that confirm was from before the hand-over: the task is kept, and waits for go
+        await(link);                         // that confirm was from before the hand-over: the task is kept, and waits for go
     }
 
     // ----- Every sim tick -----
@@ -1142,6 +1152,8 @@ public class VehicleGateway {
             release(link);
         }
         if (link.lowBattery) link.agent.setManuallyControlled(true);
+        // its pilot has it, in the air or on the ground: it can be given a task, which waits for the hand-over and for go
+        link.agent.setTakesTasks(link.agent.isManuallyControlled() && !link.lowBattery);
         if (!fs.equals(link.agent.getFlightState())) {
             link.agent.setFlightState(fs);
             LOGGER.info(String.format("%s; VFLT; Vehicle flight state (id, state); %s; %s;", time(), link.id, fs));

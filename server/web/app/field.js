@@ -528,7 +528,7 @@
         var has = function (v) { return tasks.filter(function (t) { return t.drones.indexOf(v.id) >= 0; })[0]; };
         var without = on.filter(function (v) { return !has(v) && !taskOf(v); });
         var giveTurn = free.length && without.length ? turn(true, "Choose a drone for " + free[0].id + ": press Give " + free[0].id + " to " + without[0].name + ", under 4 in this panel.",
-            on.length > 1 ? "With several drones and tasks, Run Auto Allocation and Confirm Allocation share them all out at once." : null) : null;
+            "Or drag the drone onto the task on the map, or press Run Auto Allocation, and then Confirm Allocation. That works for a drone you are still flying too: it waits for the hand-over and for Fly.") : null;
         if (!up.length) {
             var first = on.filter(has)[0];
             return [giveTurn || turn(true, (first ? first.name + " has " + has(first).id + ". " : "") + "Take off with your remote and hold in Loiter at about " + mission.limits.cruiseAltitude + " m. Then press Hand over to HARIS.",

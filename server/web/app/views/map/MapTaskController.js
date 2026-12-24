@@ -256,6 +256,7 @@ var MapTaskController = {
                 delete marker;
             }
         } else if (task.getType() === this.state.tasks.TASK_PATROL) {
+            MapTaskController.updateLapCounter(task, true);
             var polyline = this.$el.gmap("get", "overlays > Polyline", [])[task.getId()];
             if (polyline) {
                 polyline.setMap(null);
@@ -367,6 +368,30 @@ var MapTaskController = {
         MapAgentController.taskIdToAllocateManually = null;
         this.updateAllocationRendering();
     },
+    // A patrol's lap counter: a disc at its start point with the number of full laps flown, green once there is one
+    lapCounters: {},
+    updateLapCounter: function (task, gone, map) {
+        var counter = MapTaskController.lapCounters[task.getId()];
+        var points = task.getPoints(), laps = task.get("laps");
+        if (gone || !points || !points.length || laps === undefined || MapController.isHeatmapMode()) {
+            if (counter) counter.setMap(null);
+            delete MapTaskController.lapCounters[task.getId()];
+            return;
+        }
+        if (!counter) {
+            counter = new google.maps.Marker({map: map, clickable: false, zIndex: 5});
+            MapTaskController.lapCounters[task.getId()] = counter;
+        }
+        var position = _.position(points[0].latitude, points[0].longitude);
+        if (!counter.getPosition() || !counter.getPosition().equals(position)) counter.setPosition(position);
+        if (counter.laps !== laps) {
+            counter.laps = laps;
+            counter.setIcon({path: google.maps.SymbolPath.CIRCLE, scale: 13, fillColor: laps > 0 ? "#2e9d5b" : "#5a6672", fillOpacity: 1, strokeColor: "white", strokeWeight: 2,
+                anchor: new google.maps.Point(1.5, -1.5)});      // beside the start point, clear of its drag handle
+            counter.setLabel({text: String(laps), color: "white", fontSize: "13px", fontWeight: "bold"});
+            counter.setTitle(task.getId() + ": " + laps + (laps === 1 ? " full lap flown" : " full laps flown"));
+        }
+    },
     updateAllTaskIcons: function(newChange) {
         var self = this;
         if (newChange) {
@@ -418,6 +443,7 @@ var MapTaskController = {
             MapTaskController.updateTaskMarkerIcon(taskId, colourOptions);
             var marker = this.$el.gmap("get", "markers")[taskId];
             marker.setVisible(MapAgentController.isManuallyAllocating);
+            MapTaskController.updateLapCounter(task, false, this.map);
         }
         else if(task.getType() === this.state.tasks.TASK_REGION) {
             var polyline = this.$el.gmap("get", "overlays > Polyline", [])[taskId];
