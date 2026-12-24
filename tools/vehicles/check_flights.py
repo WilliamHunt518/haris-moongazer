@@ -22,7 +22,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from sim_flight import ALT_HOLD, FLY, LOITER, MIDDLE, RECORD, ROLL, SD, SG, THROTTLE, Failed, Flight, off_line, place
+from sim_flight import ACROSS, ALT_HOLD, FLY, LOITER, MIDDLE, RECORD, ROLL, SD, SG, THROTTLE, Failed, Flight, off_line, place
 
 
 def take_over(f):
@@ -118,6 +118,178 @@ def lost_laptop(f):
     f.stays("and doesn't fly on until the pilot has handed it over", 6, 1.2, lambda: f.control() == "pilot")
     f.take_over()
     f.need("the pilot has it", f.until(lambda: f.mode == "LOITER", 3) is not None, f.mode)
+    f.land()
+
+
+def two_drones(f):
+    """Two drones, two pilots: they pass at different heights, and what is asked of one, or goes wrong with it, leaves the other alone."""
+    f.limits(layerSpacing=3)
+    time.sleep(3)
+    f.need("the drone joins again with the new limits", f.until(lambda: f.view().get("link") == "ok", 20) is not None, f.view())
+    f.vehicle = f.view()["id"]
+    with Flight(f.sitl, f.defaults, f.folder / "second", f.n + 20, leader=f) as g:
+        f.check("HARIS has both, at different heights", abs(f.view()["flyingHeight"] - g.view()["flyingHeight"]) >= 3, (f.view(), g.view()))
+        f.take_off()
+        g.take_off()
+        f.waypoint(0, 14)                       # head-on: each to beyond where the other one is
+        g.waypoint(0, -4)
+        f.hand_over()
+        f.check("handing over one leaves the other with its pilot", g.mode == "LOITER" and g.control() == "pilot", (g.mode, g.view()))
+        g.hand_over()
+        f.command("resume")
+        begun = g.here()
+        f.need("Fly, for one", f.until(lambda: f.speed > 0.5 or f.at[2] > 3.8, 10) is not None, f.at)
+        time.sleep(1)
+        f.check("doesn't send the other", g.moved(begun) < 1.2, g.moved(begun))
+        g.command("resume")
+        apart = []
+        def passed():
+            apart.append(math.dist(f.at, g.at))
+            return f.at[1] > 10 and g.at[1] < 0
+        f.need("they fly past each other", f.until(passed, 40) is not None, (f.at, g.at))
+        f.check("never closer than 2 m (%.1f m)" % min(apart), min(apart) > 2)
+
+        f.waypoint(18, 12)
+        g.waypoint(18, -4)
+        f.command("resume"), g.command("resume")
+        f.need("both are on their way", f.until(lambda: f.speed > 1.2 and g.speed > 1.2, 20) is not None, (f.speed, g.speed))
+        f.command("hold")
+        f.need("Stop, for one", f.until(lambda: f.speed < 0.3, 6) is not None, f.speed)
+        f.check("leaves the other flying", g.mode == "GUIDED" and (g.speed > 1 or g.at[0] > 14), (g.mode, g.speed, g.at))
+        f.take_over()
+        f.need("and so does a take-over", f.until(lambda: f.mode == "LOITER", 3) is not None and g.mode == "GUIDED" and g.control() == "haris", (f.mode, g.mode))
+        f.hand_over()
+        f.freeze("adapter")
+        f.need("one loses its radio link and brakes", f.until(lambda: f.mode == "BRAKE", 9) is not None, f.mode)
+        f.check("the other is still HARIS's", g.mode == "GUIDED" and g.control() == "haris", (g.mode, g.view()))
+        f.thaw("adapter")
+        f.take_over()
+        g.take_over()
+        f.need("both pilots have their drones", f.until(lambda: f.mode == g.mode == "LOITER", 3) is not None, (f.mode, g.mode))
+        f.land()
+        g.land()
+    for what in g.failed:
+        f.failed.append("second drone: " + what)
+
+
+def on_its_way(f):
+    """In the air, handed over, and flying to a task 23 m north."""
+    f.take_off()
+    f.waypoint(23, 0)
+    f.hand_over()
+    f.command("resume")
+    f.need("it is on its way", f.until(lambda: f.speed > 1.2 and f.at[0] > 3, 25) is not None, f.at)
+
+
+def laptop_asleep(f):
+    """The laptop sleeps, HARIS and the adapter together: the drone brakes, and waking up doesn't take it back."""
+    on_its_way(f)
+    f.freeze("server")
+    f.freeze("adapter")
+    f.need("the drone brakes by itself", f.until(lambda: f.mode == "BRAKE", 9) is not None, f.mode)
+    time.sleep(20)
+    f.signal("adapter", signal.SIGCONT)
+    f.thaw("server")
+    f.stays("when the laptop wakes up HARIS leaves it alone", 8, 1, lambda: f.mode == "BRAKE" and f.control() == "pilot")
+    f.take_over()
+    f.need("the pilot has it", f.until(lambda: f.mode == "LOITER", 2) is not None, f.mode)
+    f.hand_over()
+    f.stays("handed over again, it waits to be told", 5, 1.2, lambda: f.mode == "GUIDED")
+    f.take_over()
+    f.need("and the pilot has it back", f.until(lambda: f.mode == "LOITER", 3) is not None, f.mode)
+    f.land()
+
+
+def haris_restarted(f):
+    """HARIS crashes and is started again while the drone flies: it holds, and flies again only when a person says so."""
+    on_its_way(f)
+    f.freeze_ok = True
+    f.signal("server", signal.SIGKILL)
+    f.processes["server"].wait()
+    f.log("(HARIS has crashed)")
+    f.need("the drone stops", f.until(lambda: f.speed < 0.3, 12) is not None, f.speed)
+    f.check("short of the task it was flying to (%.1f of 23 m)" % f.at[0], f.at[0] < 20)
+    f.start_server()
+    f.need("HARIS is started again", f.until(lambda: f.http("GET", "mission", quiet=True) is not None, 60) is not None)
+    f.freeze_ok = False
+    f.until(lambda: f.speed < 0.2, 5)
+    f.stays("and the drone stays where it is", 8, 1.2)
+    f.post("mission/start", {})
+    f.post("mission/hub", place(0, 0))
+    f.limits()
+    f.need("with a new mission it joins again", f.until(lambda: f.view().get("link") == "ok", 20) is not None, f.view())
+    f.vehicle = f.view()["id"]
+    f.waypoint(-15, 0)
+    f.stays("and with a new task it still waits to be told", 6, 1.2)
+    f.command("resume")
+    f.need("then it flies", f.until(lambda: f.speed > 1.2, 10) is not None, f.speed)
+    f.take_over()
+    f.need("the pilot has it", f.until(lambda: f.mode == "LOITER", 3) is not None, f.mode)
+    f.land()
+
+
+def gps_jumps(f):
+    """The GPS is suddenly 20 m out, as it can be beside buildings: HARIS stops the drone at once instead of flying on blind."""
+    on_its_way(f)
+    before = f.here()
+    f.set("SIM_GPS1_GLTCH_Y", 20 / ACROSS)
+    f.need("the drone stops", f.until(lambda: f.speed < 0.3, 6) is not None, f.speed)
+    f.check("within 10 m (%.1f m)" % f.moved(before), f.moved(before) <= 10)      # up to 3 s at 2 m/s to be sure of it, then braking
+    f.check("the page says why", f.until(lambda: "GPS" in (f.view().get("message") or ""), 3) is not None, f.view())
+    f.command("resume")
+    f.stays("and it isn't sent on meanwhile", 3, 1.5)
+    f.set("SIM_GPS1_GLTCH_Y", 0)
+    f.stays("nor by itself when the GPS is right again", 8, 1.5)
+    f.take_over()
+    f.need("the pilot has it", f.until(lambda: f.mode == "LOITER", 3) is not None, f.mode)
+    f.land()
+
+
+def gps_lost(f):
+    """The GPS fails while HARIS is flying: the drone looks after itself, and HARIS doesn't take it back when the GPS returns."""
+    on_its_way(f)
+    before = f.here()
+    f.set("SIM_GPS1_ENABLE", 0)
+    f.need("HARIS stops it", f.until(lambda: f.speed < 0.3, 6) is not None, f.speed)
+    f.need("the drone lands by itself", f.until(lambda: f.mode == "LAND", 20) is not None, (f.mode, f.said[-5:]))
+    f.check("HARIS lets go of it", f.until(lambda: f.control() == "pilot", 5) is not None, f.view())
+    f.set("SIM_GPS1_ENABLE", 1)
+    f.command("resume")
+    f.need("and lands, though the GPS is back", f.until(lambda: not f.armed, 60) is not None, (f.mode, f.at))
+    f.check("never back in GUIDED", all(m != "GUIDED" for t, m in f.modes if t > before["t"]), f.modes)
+
+
+def bad_radio(f):
+    """The radio drops out, or holds messages back, just as something is asked: Stop still stops it, and a late hand-over moves nothing."""
+    f.take_off()
+    f.waypoint(23, 0)
+    f.hand_over()
+    f.radio.up = False
+    f.command("resume")
+    time.sleep(1.5)
+    f.radio.up = True
+    f.need("Fly gets through, though the radio was out when it was pressed", f.until(lambda: f.speed > 1.2 and f.at[0] > 3, 25) is not None, f.at)
+    before = f.here()
+    f.radio.up = False
+    f.command("hold")
+    time.sleep(1.5)                             # shorter than the drone's own failsafe
+    f.radio.up = True
+    f.need("and so does Stop", f.until(lambda: f.speed < 0.4, 5) is not None, "%.1f m/s, at %s" % (f.speed, f.at))
+    f.check("within 6 m (%.1f m)" % f.moved(before), f.moved(before) <= 6)
+    f.until(lambda: f.speed > 0.4, 2)           # it goes back to where it was when Stop was pressed
+    f.until(lambda: f.speed < 0.2, 10)
+    f.stays("and it stays stopped", 4, 1.2)
+
+    f.take_over()
+    f.need("the pilot has it", f.until(lambda: f.mode == "LOITER", 2) is not None, f.mode)
+    f.radio.late = []
+    f.ask_handover()
+    time.sleep(3)
+    f.take_over()                               # nothing seemed to happen: the pilot flicks the switch, and only then it arrives
+    f.radio.release()
+    f.stays("a hand-over that arrives late moves nothing", 5, 1.2)
+    f.take_over()
+    f.need("and the switch takes the drone back as ever", f.until(lambda: f.mode == "LOITER" and f.control() == "pilot", 3) is not None, (f.mode, f.view()))
     f.land()
 
 
@@ -473,7 +645,7 @@ def switch_trouble(f):
     f.stays("after that SD does nothing", 3, 0.5, lambda: not f.armed and f.mode != "GUIDED")
 
 
-CASES = [switch_trouble, switch, low_battery, lost_laptop, repeat_path, limits, switch_wrong, take_over, plotted_path, lost_haris, lost_remote]    # the longest first
+CASES = [two_drones, laptop_asleep, haris_restarted, gps_lost, gps_jumps, switch_trouble, switch, low_battery, lost_laptop, repeat_path, limits, switch_wrong, take_over, plotted_path, lost_haris, bad_radio, lost_remote]    # the longest first
 
 
 def one(name, n, sitl, defaults, out):

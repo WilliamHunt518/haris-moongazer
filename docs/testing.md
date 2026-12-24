@@ -8,7 +8,7 @@
 | `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; every other page opens without an error; the weather card warns of gusts and never shows green without a forecast; nothing is asked of another site | Every pull request | 1 min |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
 | `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk, what is said aloud | Every pull request | 75 s |
-| `tools/vehicles/check_flights.py` | Eleven simulated flights, below | When drone code changes, and nightly | 6 min |
+| `tools/vehicles/check_flights.py` | Seventeen simulated flights, below | When drone code changes, and nightly | 8 min |
 | `tools/vehicles/check_drone_setup.py`, `tools/vehicles/check_calibration.py` | The Drones page's set-up and calibration | When drone code changes, and nightly | 1 and 9 min |
 
 The nightly run needs `moongazer` to be the repository's default branch: GitHub starts scheduled runs only from there. Until then, start it from the Actions tab or by changing drone code.
@@ -23,6 +23,11 @@ Each one starts its own HARIS server, the MAVLink adapter and ArduPilot's own fl
 | `lost_haris` | HARIS stops answering: the drone holds, the pilot can take it, and nothing resumes |
 | `lost_laptop` | The laptop's link drops: the drone brakes by itself. The adapter crashes and restarts: the drone isn't flown until it is handed over again |
 | `lost_remote` | The remote goes silent: the drone lands, whatever HARIS says |
+| `laptop_asleep` | HARIS and the adapter both stop for a while: the drone brakes, and waking up doesn't take it back |
+| `haris_restarted` | HARIS crashes and is started again: the drone holds until a person sends it somewhere |
+| `bad_radio` | The radio is out for a moment just as Fly or Stop is pressed: both still get through. A hand-over that arrives late moves nothing |
+| `gps_lost`, `gps_jumps` | HARIS stops the drone when its GPS fails or is suddenly 20 m out, and doesn't carry on by itself afterwards |
+| `two_drones` | Two pilots and two drones pass at different heights; Stop, a take-over or a lost link of one leaves the other alone |
 | `limits` | Fence, no-fly areas and heights, for tasks, manual control and hand-overs, and the drone's own fence |
 | `low_battery` | The drone lands itself, HARIS lets go, and refuses it with another tired pack but not with a fresh one |
 | `repeat_path` | A path flown by hand is flown again on the same line; a repeat that is broken off never goes on by itself |
@@ -47,7 +52,7 @@ npm install --no-save --no-package-lock --prefix tools/browser playwright-core  
 node tools/browser/check_pages.js --shots /tmp/pages
 
 tools/vehicles/get_sitl.sh ~/sitl                        # once: builds the simulator, about 6 minutes
-python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm              # all of them, four at a time
+python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm              # all of them, as many at a time as there are processors
 python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm take_over    # or one
 ```
 
@@ -61,7 +66,7 @@ ArduPilot is GPLv3: it is fetched and built when it is needed, and never copied 
 
 - Real radios: range, interference, Bluetooth, and a remote's own switches.
 - Wind, bad GPS, vibration, and how a real drone is tuned.
-- Two drones in the air at once, and the height kept between them.
+- More than two drones in the air at once, and several drones through one drone helper (`fleet.py`).
 - PX4 in flight: only the adapter's rules for it are checked.
 - Windows: the drone helper's COM ports and `start-drones.bat`.
 - Google's own map: the browser check uses a stand-in, `tools/browser/fake_maps.js`.

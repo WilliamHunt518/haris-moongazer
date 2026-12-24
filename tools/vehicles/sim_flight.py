@@ -9,6 +9,7 @@ Positions are metres (north, east, up) from the take-off spot, which is a made-u
 import json
 import math
 import os
+import select
 import signal
 import socket
 import struct
@@ -63,10 +64,47 @@ def off_line(p, line):
     return best
 
 
+class Radio(threading.Thread):
+    """The radio link between the drone and the laptop, which can go silent one way or the other, or hold messages back."""
+
+    def __init__(self, laptop, drone):
+        super().__init__(daemon=True)
+        self.laptop = ("127.0.0.1", laptop)     # where the adapter listens
+        self.near, self.far = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2))
+        self.far.bind(("127.0.0.1", drone))     # where the drone sends
+        self.drone = None
+        self.up = self.down = True              # laptop to drone, drone to laptop
+        self.late = None                        # a list while messages to the drone are held back
+        self.running = True
+
+    def run(self):
+        while self.running:
+            for s in select.select([self.near, self.far], [], [], 0.5)[0]:
+                try:
+                    data, sender = s.recvfrom(4096)
+                    if s is self.far:
+                        self.drone = sender
+                        if self.down:
+                            self.near.sendto(data, self.laptop)
+                    elif self.late is not None:
+                        self.late.append(data)
+                    elif self.up and self.drone:
+                        self.far.sendto(data, self.drone)
+                except OSError:
+                    pass                        # nobody there just now: a radio doesn't mind
+
+    def release(self):
+        late, self.late = self.late, None
+        for data in late:
+            self.far.sendto(data, self.drone)
+
+
 class Flight:
-    def __init__(self, sitl, defaults, folder, n):
-        self.sitl, self.defaults, self.folder, self.n = sitl, defaults, Path(folder), n
-        self.port = 45200 + n
+    def __init__(self, sitl, defaults, folder, n, leader=None):
+        """leader: another flight, whose HARIS and mission this one joins with a drone and a pilot of its own."""
+        self.sitl, self.defaults, self.folder, self.n, self.leader = sitl, defaults, Path(folder), n, leader
+        self.port = leader.port if leader else 45200 + n
+        self.home = place(0, 10 if leader else 0)
         self.failed, self.passed = [], 0
         self.t0 = time.time()
         self.running, self.vehicle = True, None
@@ -78,7 +116,7 @@ class Flight:
 
     # --- saying and checking ---
     def log(self, *words):
-        print("[%5.1f]" % (time.time() - self.t0), *words, flush=True)
+        print("[%5.1f]%s" % (time.time() - self.t0, " (second)" if self.leader else ""), *words, flush=True)
 
     def check(self, what, ok, seen=""):
         self.log("  ok  " if ok else " FAIL ", what, "" if ok or seen == "" else "-- saw: %s" % (seen,))
@@ -120,14 +158,17 @@ class Flight:
         settings.update(EXTRA)
         (self.folder / "drone.parm").write_text("".join("%s %s\n" % x for x in settings.items()))
         (SERVER / "log").mkdir(exist_ok=True)
-        self.start("server", ["java", "-Xmx400m", "-Dharis.weather=http://localhost:9", "-cp", str(SERVER / "build/install/haris-moongazer/lib/*"), "server.Simulator", self.port], cwd=SERVER,
-                   env=dict(os.environ, HARIS_LOCAL_DATA=str(self.folder / "local-data"), HARIS_MAPS_KEY=""))
+        if not self.leader:
+            self.start_server()
+        self.radio = Radio(14600 + self.n, 14800 + self.n)
+        self.radio.start()
         self.start_drone()
         threading.Thread(target=self.send_remote, daemon=True).start()
         self.need("HARIS answers", self.until(lambda: self.http("GET", "mission", quiet=True) is not None, 60) is not None)
-        self.post("mission/start", {})
-        self.post("mission/hub", place(0, 0))
-        self.limits()
+        if not self.leader:
+            self.post("mission/start", {})
+            self.post("mission/hub", place(0, 0))
+            self.limits()
         self.start_adapter()
         threading.Thread(target=self.listen, daemon=True).start()
         self.need("the drone has joined the mission", self.until(lambda: self.view().get("link") == "ok", 90) is not None, self.view())
@@ -136,8 +177,8 @@ class Flight:
 
     def start_drone(self):
         """Its battery is connected. The adapter's link is UDP: like a radio, it carries on when either end goes away."""
-        self.start("sitl", [self.sitl, "--model", "quad", "-I%d" % self.n, "--speedup", BOOT_SPEED, "--home", "%f,%f,20,0" % HOME,
-                            "--serial0", "udpclient:127.0.0.1:%d" % (14600 + self.n), "--defaults", "%s,%s" % (self.defaults, self.folder / "drone.parm")])
+        self.start("sitl", [self.sitl, "--model", "quad", "-I%d" % self.n, "--speedup", BOOT_SPEED, "--home", "%f,%f,20,0" % tuple(self.home.values()),
+                            "--serial0", "udpclient:127.0.0.1:%d" % (14800 + self.n), "--defaults", "%s,%s" % (self.defaults, self.folder / "drone.parm")])
         self.clock, self.at, self.armed, self.mode = 0.0, None, False, None
         self.drone = self.connect()
 
@@ -175,6 +216,8 @@ class Flight:
 
     def stop(self):
         self.running = False
+        if hasattr(self, "radio"):
+            self.radio.running = False
         time.sleep(1.1)                         # the listener stops by itself, before the drone hangs up on it
         for p in self.processes.values():
             for s in (signal.SIGCONT, signal.SIGKILL):
@@ -223,13 +266,19 @@ class Flight:
             raise Failed("HARIS refused %s: %s" % (path, r))
         return r
 
+    def start_server(self):
+        self.start("server", ["java", "-Xmx400m", "-Dharis.weather=http://localhost:9", "-cp", str(SERVER / "build/install/haris-moongazer/lib/*"), "server.Simulator", self.port], cwd=SERVER,
+                   env=dict(os.environ, HARIS_LOCAL_DATA=str(self.folder / "local-data"), HARIS_MAPS_KEY=""))
+
     def limits(self, **changed):
         return self.http("POST", "mission/limits", dict({"geofence": {"centre": place(0, 0), "radius": FENCE}, "maxAltitude": TOP, "cruiseAltitude": CRUISE, "maxSpeed": SPEED}, **changed))
 
     def view(self):
         """This drone in HARIS."""
-        r = self.http("GET", "vehicles", quiet=True) or {}
-        return (r.get("vehicles") or [{}])[0]
+        drones = (self.http("GET", "vehicles", quiet=True) or {}).get("vehicles") or []
+        if self.leader:
+            drones = [d for d in drones if d["id"] != self.leader.vehicle]
+        return next((d for d in drones if d["id"] == self.vehicle), drones[0] if drones else {})
 
     def mission(self):
         return self.http("GET", "mission")

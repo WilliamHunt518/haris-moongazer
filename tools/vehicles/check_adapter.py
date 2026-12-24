@@ -156,6 +156,7 @@ def hand_over():
     for what, change, where in (
             ("disarmed", lambda r: r.beat(armed=False), {}), ("on the ground", lambda r: None, {"up": 0.4}),
             ("7 satellites", lambda r: r.gps(satellites=7), {}), ("no 3D fix", lambda r: r.gps(fix=2), {}), ("a poor HDOP", lambda r: r.gps(hdop=1.8), {}),
+            ("a GPS position that has jumped", lambda r: r.ekf(ma.M.EKF_POS_HORIZ_ABS | ma.M.EKF_GPS_GLITCHING), {}),
             ("no position estimate", lambda r: r.ekf(0), {}), ("a mode that isn't Loiter", lambda r: r.beat("other"), {}),
             ("an old position", lambda r: setattr(r, "now", r.now + 3), {}), ("outside the fence", lambda r: None, {"north": 0, "east": 26}),
             ("in a no-fly area", lambda r: None, {"north": 10}), ("above the greatest height", lambda r: None, {"up": 21}),
@@ -219,6 +220,65 @@ def orders():
     r.told()
     r.order(22, type="mission", waypoints=[dict(spot(0, 10), alt=9)])
     check("the same order again isn't started again", not r.told())
+
+
+def bad_radio():
+    """What is sent once can be lost."""
+    def a_while(r, seconds, north=0, east=0):
+        r.told()
+        for _ in range(int(seconds / 0.2)):
+            r.now += 0.2
+            r.haris.last_answer = r.now
+            r.beat("haris"), r.fly_at(north, east)
+            r.adapter.step()
+        return r.sent
+    speeds = lambda sent: [a[5] for n, a in sent if n == "command_long" and a[2] == M.MAV_CMD_DO_CHANGE_SPEED]
+    r = Rig().handed_over()
+    r.order(1, type="mission", waypoints=[dict(spot(0, 20), alt=5)], speed=1)
+    check("the speed is asked for until the drone has acknowledged it", speeds(a_while(r, 3)).count(1) >= 2)
+    r.hear(M.MAVLink_command_ack_message(M.MAV_CMD_DO_CHANGE_SPEED, 0))
+    check("and no longer", not speeds(a_while(r, 3)))
+    r.fly_at(east=5)
+    r.order(2, type="hold")
+    there = targets(a_while(r, 5, east=7))
+    check("a hold is repeated, for the place where it was asked for", len(there) >= 6 and all(math.dist(t, (0, 5, 5)) < 0.1 for t in there), there)
+    a_while(r, 6, east=5)
+    check("but not for ever", not targets(a_while(r, 3, east=5)))
+    r.order(3, type="hold")
+    r.beat("pilot")
+    r.told()
+    for _ in range(10):
+        r.now += 0.2
+        r.beat("pilot"), r.fly_at(east=5)
+        r.adapter.step()
+    check("nor once the pilot has it", not r.told())
+    r = Rig().handed_over()
+    r.order(1, type="hold")
+    r.order(2, type="mission", waypoints=[dict(spot(0, 20), alt=5)])
+    check("nor once it is sent somewhere", not [t for t in targets(a_while(r, 5)) if t[1] < 19])
+
+
+def bad_gps():
+    def flown(r, seconds, bad):
+        r.told()
+        for _ in range(int(seconds / 0.2)):
+            r.now += 0.2
+            r.haris.last_answer = r.now
+            r.beat("haris"), r.fly_at(east=5), r.gps(fix=1 if bad == "fix" else 3), r.ekf(M.EKF_POS_HORIZ_ABS | (M.EKF_GPS_GLITCHING if bad == "jump" else 0))
+            r.adapter.step()
+        return r.sent
+    for bad in ("fix", "jump"):
+        r = Rig().handed_over()
+        r.order(1, type="mission", waypoints=[dict(spot(0, 20), alt=5)])
+        flown(r, 0.6, bad)
+        check("%s: half a second of it changes nothing" % bad, r.drone.legs and not r.adapter.gps_stopped)
+        flown(r, 1, bad)
+        sent = flown(r, 3, bad)
+        check("%s: after a second it is told to stand still, not to go to a place" % bad, set(velocities(sent)) == {(0, 0, 0)} and not targets(sent), sent[-3:])
+        check("  and HARIS is told", r.adapter.status["status"] == "failed" and "GPS" in r.adapter.message, (r.adapter.status, r.adapter.message))
+        check("  an order is refused meanwhile", r.order(2, type="mission", waypoints=[dict(spot(0, 20), alt=5)])["status"] == "rejected")
+        flown(r, 3, None)
+        check("  and when it is right again, the drone holds where it is", all(math.dist(p + (z,), (*ma.offset(HOME, 0, 5), 5)) < 1 for p, z in r.drone.legs) and not velocities(flown(r, 2, None)))
 
 
 def by_hand():
@@ -335,7 +395,7 @@ def px4():
 
 
 if __name__ == "__main__":
-    for part in (limits, hand_over, who_flies, orders, by_hand, battery, packs, silence, px4):
+    for part in (limits, hand_over, who_flies, orders, bad_radio, bad_gps, by_hand, battery, packs, silence, px4):
         part()
     print("FAILED: " + ", ".join(failed) if failed else "All passed")
     sys.exit(bool(failed))
