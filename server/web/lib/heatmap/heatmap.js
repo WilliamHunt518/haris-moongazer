@@ -422,6 +422,8 @@ var Canvas2dRenderer = (function Canvas2dRendererClosure() {
         var x = point.x;
         var y = point.y;
         var radius = point.radius;
+        // HARIS: zoomed far out a point is under a pixel wide; drawing its empty template throws and stops the map redrawing
+        if (radius < 0.5) continue;
         // if value is bigger than max
         // use max as value
         var value = Math.min(point.value, max);
@@ -467,6 +469,7 @@ var Canvas2dRenderer = (function Canvas2dRendererClosure() {
       var y = this._renderBoundaries[1];
       var width = this._renderBoundaries[2] - x;
       var height = this._renderBoundaries[3] - y;
+      if (width <= 0 || height <= 0) return;   // HARIS: nothing was drawn
       var maxWidth = this._width;
       var maxHeight = this._height;
       var opacity = this._opacity;

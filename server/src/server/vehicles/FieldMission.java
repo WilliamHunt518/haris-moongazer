@@ -469,6 +469,11 @@ public class FieldMission {
         return m;
     }
 
+    /** Where the hub is, or null when no mission is running or none is placed. */
+    public Coordinate hub() {
+        return active ? hubIfPlaced() : null;
+    }
+
     private Coordinate hubIfPlaced() {
         Object hub = simulator.getState().getHub();
         return hub instanceof Agent a && simulator.getState().getAgents().contains(a) ? a.getCoordinate() : null;
