@@ -667,7 +667,7 @@ def remote_right(sim):
         d.calibrate, d.open = [], []
         d.fresh = lambda: False
         d.ekf, d.armed, d.alt, d.fix, d.sats, d.hdop = None, False, None, 0, 0, 99.0
-        d.low_battery = False
+        d.low_battery, d.ap = False, None
         d.recognise()
         return d.not_ready(None)
     check("ready to fly: HARIS won't take a drone with a check open, and says which", "not ready to fly (motor check)" in why_not(), why_not())
