@@ -527,6 +527,8 @@ class VehicleGatewayTest {
         done.put("command", Map.of("id", c.get("id"), "status", "done"));
         assertEquals("hold", ((Map<?, ?>) g.telemetry(id, token, done).get("command")).get("type"));
         assertNull(path(g, id).get("flying"));
+        assertEquals("a", path(g, id).get("last"));
+        assertEquals(true, path(g, id).get("finished"));                            // the map goes on showing it as flown
         g.telemetry(id, token, at("pilot", 10, 8, 4));
         assertNull(listed(g, id).get("override"));                                   // the next hand-over starts clean
     }

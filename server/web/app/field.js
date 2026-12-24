@@ -778,7 +778,8 @@
 
     function thePath() {
         var paths = mission.paths || [];
-        return paths.filter(function (p) { return p.id === chosenPath; })[0] || paths[0] || null;
+        var flying = vehicles.map(function (v) { return pathOf(v).flying; }).filter(Boolean)[0];
+        return paths.filter(function (p) { return p.id === flying; })[0] || paths.filter(function (p) { return p.id === chosenPath; })[0] || paths[0] || null;
     }
 
     /** Recorded before the flight the drone is on now (or before it was last armed). */
@@ -795,16 +796,43 @@
             .then(function () { button.disabled = false; return refresh(); });
     }
 
+    var pathFlown = null, pathEnd = null, FLOWN = "#2e9d5b";
+
+    /** The part of this path that has been flown: {line, whether that is all of it, where the drone is on it now}, or null. */
+    function flownOf(p) {
+        var on = vehicles.filter(function (v) { return pathOf(v).flying === p.id; })[0];
+        if (on) return {line: pathOf(on).flown || [], done: false, at: pathOf(on).toStart ? null : pathOf(on).at};
+        var last = vehicles.filter(function (v) { return !pathOf(v).flying && pathOf(v).last === p.id; })[0];
+        return last ? {line: pathOf(last).flown || [], done: !!pathOf(last).finished, at: null} : null;
+    }
+
+    /** A letter on a pole: tall enough to be seen above a drone that is standing on the spot, and it hides nothing. */
+    function pathMark(at, letter, title, done) {
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="58"><path d="M12 24V58" stroke="#fff" stroke-width="3"/><path d="M12 24V58" stroke="' + (done ? FLOWN : "#003b46") + '" stroke-width="1.5"/><circle cx="12" cy="12" r="10.5" fill="' + (done ? FLOWN : "#003b46") + '" stroke="#fff" stroke-width="2"/>'
+            + '<text x="12" y="16.5" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#fff">' + letter + "</text></svg>";
+        return new google.maps.Marker({map: map, position: at, clickable: false, title: title, optimized: false,
+            icon: {url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg), anchor: new google.maps.Point(12, 58)}});
+    }
+
+    /** The path: blue still to fly, green flown. S is its start and E its end, with a tick once all of it has been flown. A plotted one ends where the drone set out. */
     function drawPath(p) {
-        var key = p ? p.id : null;
+        var flown = p && flownOf(p), key = p ? JSON.stringify([p.id, flown && [flown.line.length, flown.done, flown.at]]) : null;
         if (key === pathKey) return;
         pathKey = key;
-        if (pathLine) { pathLine.setMap(null); pathStart.setMap(null); pathLine = null; }
+        [pathLine, pathFlown, pathStart, pathEnd].forEach(function (x) { if (x) x.setMap(null); });
+        pathLine = pathFlown = pathStart = pathEnd = null;
         if (!p) return;
-        var pts = p.line.map(function (x) { return {lat: x[0], lng: x[1]}; });
+        var pts = p.line.map(function (x) { return {lat: x[0], lng: x[1]}; }), done = !!flown && flown.done, behind = [], apart = p.open > 2 && !p.plotted;
         pathLine = new google.maps.Polyline({map: map, path: pts, strokeColor: "#00b8d4", strokeWeight: 5, strokeOpacity: 0.9, clickable: false, zIndex: 5,
             icons: [{icon: {path: "M -2,2 0,-2 2,2", strokeColor: "#003b46", strokeWeight: 2, scale: 1.6}, offset: "40px", repeat: "70px"}]});
-        pathStart = new google.maps.Marker({map: map, position: pts[0], clickable: false, title: "Start of the path", label: "S"});
+        if (flown && flown.line.length) {
+            behind = flown.line.map(function (x) { return {lat: x[0], lng: x[1]}; });
+            if (flown.at) behind.push({lat: flown.at[0], lng: flown.at[1]});
+            pathFlown = new google.maps.Polyline({map: map, path: behind, strokeColor: FLOWN, strokeWeight: 8, strokeOpacity: 1, clickable: false, zIndex: 6});
+        }
+        pathStart = pathMark(pts[0], done && !apart && !p.plotted ? "\u2713" : "S", "Start of the path", done);
+        if (p.plotted && done) pathEnd = pathMark(behind[behind.length - 1], "\u2713", "Finished: the drone holds here", true);
+        if (apart) pathEnd = pathMark(pts[pts.length - 1], done ? "\u2713" : "E", done ? "Finished: the drone holds here" : "End of the path: the drone holds here", done);
     }
 
     // What is said aloud about paths, once each: the person is looking at the drone. HarisVoice (voice.js) does the speaking, if it is there
@@ -901,13 +929,14 @@
         var rows = vehicles.filter(function (v) { return v.link !== "lost"; }).map(function (v) {
             var x = pathOf(v);
             return {id: v.id, name: v.name, recording: !!x.recording, seconds: x.recordedSeconds, metres: x.recordedMetres, height: x.height, gaps: x.gaps, flying: x.flying || null,
-                reached: x.reached, of: x.of, toStart: !!x.toStart, note: x.note || null, haris: v.control === "haris", why: p && p.notReady ? p.notReady[v.id] || null : null};
+                reached: x.reached, of: x.of, toStart: !!x.toStart, finished: !x.flying && !!x.finished && !!p && x.last === p.id, note: x.note || null, haris: v.control === "haris", why: p && p.notReady ? p.notReady[v.id] || null : null};
         });
         redraw("fm-paths-body", [rows, !!p], function () {
             if (!rows.length) return el("p", {class: "fm-small"}, "When a drone has joined, you can record what you fly and have HARIS fly the same path.");
             return rows.map(function (r) {
                 return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name),
-                    r.recording ? el("span", {class: "fm-pill bad"}, "Recording") : r.flying ? el("span", {class: "fm-pill ok"}, r.toStart ? "Going to the start" : "Repeating: point " + r.reached + " of " + r.of) : null),
+                    r.recording ? el("span", {class: "fm-pill bad"}, "Recording") : r.flying ? el("span", {class: "fm-pill ok"}, r.toStart ? "Going to the start" : "Repeating: point " + r.reached + " of " + r.of)
+                        : r.finished ? el("span", {class: "fm-pill ok"}, "\u2713 Finished") : null),
                     r.recording ? el("p", {class: "fm-small" + (r.gaps ? " fm-bad" : "")}, r.metres + " m in " + r.seconds + " s" + (r.gaps ? ". The link dropped " + r.gaps + " time" + (r.gaps > 1 ? "s" : "") : "")
                         + (r.seconds ? "" : ". It starts when the drone reads half a metre or more") + ". Height now: " + (r.height == null ? "?" : r.height.toFixed(1)) + " m") : null,
                     r.note && !r.recording && !r.flying ? el("p", {class: "fm-small" + (/^(Nothing kept|Not started|Path stopped)/.test(r.note) ? " fm-bad" : "")}, r.note + ".") : null,
@@ -930,7 +959,7 @@
                     x !== p ? null : [
                         x.plotted ? el("p", {class: "fm-small"}, "Plotted on the map. HARIS flies it at " + x.highest.toFixed(0) + " m, from where the drone is, along the blue line (S is its first corner) and back.")
                         : el("p", {class: "fm-small"}, "Flown at " + x.lowest.toFixed(1) + " to " + x.highest.toFixed(1) + " m high" + (x.source === "log" ? ", from the drone's own log" : "")
-                            + (x.gaps ? ". " + x.gaps + " gap" + (x.gaps > 1 ? "s" : "") + " in the recording, the longest " + x.longestGap + " s" : "") + ". The blue line is what HARIS will fly; S is the start."
+                            + (x.gaps ? ". " + x.gaps + " gap" + (x.gaps > 1 ? "s" : "") + " in the recording, the longest " + x.longestGap + " s" : "") + ". The line is what HARIS will fly, blue until it has been flown and then green. S is the start" + (x.open > 2 ? " and E the end." : ".")
                             + (x.open > 2 ? " It ends " + x.open + " m from its start, and HARIS will hold there." : "")),
                         x.problem ? el("p", {class: "fm-small fm-bad"}, "HARIS won't fly it: " + x.problem + ".") : null,
                         x.warning ? el("p", {class: "fm-small fm-bad"}, x.warning + ".") : null,

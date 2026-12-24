@@ -118,6 +118,9 @@ public class VehicleGateway {
         // drone on gives it a new GPS fix, so a path is only where the drone really went as long as this stays the same
         long flight;
         String pathNote = "";                // how the last one ended, or why it didn't start
+        String lastPath = "";                // the last one it flew, how far along it got, and whether that was all of it
+        List<List<Double>> lastFlown = List.of();
+        boolean lastFinished;
         long pathNoteAt;                     // when that was said, so that the page says each one once
 
         Link(String id, String token, String platform, String name, AgentReal agent) {
@@ -737,6 +740,9 @@ public class VehicleGateway {
     private void endPath(Link l, String why) {
         if (l.path == null) return;
         List<FlownPath.Point> w = l.path.waypoints();
+        l.lastPath = l.path.id;
+        l.lastFinished = why == null;
+        l.lastFlown = passed(l, l.lastFinished);
         l.path = null;
         l.approach = List.of();
         l.pathCommand = -1;
@@ -750,6 +756,13 @@ public class VehicleGateway {
         l.holdAfterPath = !pilot;
         LOGGER.info(String.format("%s; VPATH; Path ended (id, why); %s; %s;", time(), l.id, why == null ? "flown" : why));
         note(l, "VPATH", l.pathNote);
+    }
+
+    /** The points of its path that the drone has passed, for the map. */
+    private static List<List<Double>> passed(Link l, boolean all) {
+        List<FlownPath.Point> w = l.path.waypoints();
+        int n = all ? w.size() : Math.max(0, Math.min(w.size(), l.pathReached - l.approach.size()));
+        return w.subList(0, n).stream().map(p -> List.of(p.lat(), p.lng())).toList();
     }
 
     private Map<String, Object> describePath(Link l) {
@@ -766,11 +779,19 @@ public class VehicleGateway {
             m.put("flying", f.id);
             m.put("earlier", f.flight == 0 || f.flight != l.flight);
             m.put("reached", Math.max(0, l.pathReached - l.approach.size()));
+            m.put("flown", passed(l, false));
+            Coordinate at = l.agent.getCoordinate();
+            m.put("at", List.of(round(at.getLatitude()), round(at.getLongitude())));
             m.put("toStart", l.pathReached <= l.approach.size());
             m.put("of", f.waypoints().size());
         }
         m.put("note", l.pathNote.isEmpty() ? null : l.pathNote);
         m.put("noteAt", l.pathNoteAt);
+        if (f == null && !l.lastPath.isEmpty()) {
+            m.put("last", l.lastPath);
+            m.put("flown", l.lastFlown);
+            m.put("finished", l.lastFinished);
+        }
         return m;
     }
 
