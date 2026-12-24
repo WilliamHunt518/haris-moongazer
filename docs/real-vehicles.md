@@ -319,13 +319,13 @@ The path is flown at the heights it was recorded at, not at the mission's flying
 
 | SD | |
 |---|---|
-| Away from you | Records what you fly |
+| Away from you | Records what you fly. With a task such as a patrol there is nothing to record, and it says so |
 | Middle | You fly. Ends a recording and keeps it, and takes the drone back from HARIS, in Loiter |
-| Towards you | HARIS flies the path: the one just recorded, or the one you started with |
+| Towards you | HARIS flies the path just recorded, or does the task the drone was given: a recorded path, a plotted path, or a patrol, area or point |
 
 Once for each remote, press **Find the switch** with the drone on its battery and its motors off, and move SD from the middle to away, towards you and back when told. HARIS refuses a channel that already does something on the drone (arming, flight mode, a stick) and channel 7, which is kept for the in-air tune. The answer is kept in `local-data/missions/switches.json`.
 
-For each flight, on the ground: SD in the middle, press **Start**, take off and hold in Loiter. HARIS says "ready". Record and fly as often as you like in one flight. For "fly", HARIS says what is missing (which way the start is from the drone's nose, throttle stick in the middle, switch to Loiter) and takes the drone once it is within 3 m of the start and still; after 45 s it gives up. It ends when the drone is disarmed.
+For each flight, on the ground: give the drone its task if it is to have one, put SD in the middle, press **Start**, take off and hold in Loiter. HARIS says "ready". Record and fly as often as you like in one flight. For "fly", HARIS says what is missing (which way the start is from the drone's nose, throttle stick in the middle, switch to Loiter) and takes the drone once it is still, and for a recorded path within 3 m of the start. A plotted path and a task start from wherever the drone is; after 45 s it gives up. It ends when the drone is disarmed.
 
 - Moving SD out of "fly" gives the drone back at once. The adapter does that by itself, also when HARIS has stopped answering. If the throttle stick isn't in the middle it holds the drone still first and says so, because the drone would drop.
 - The flight mode switch (SG) always wins, as before. It is also the only way back after a lost laptop link, when the drone brakes by itself.

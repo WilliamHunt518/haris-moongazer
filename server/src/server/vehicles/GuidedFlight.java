@@ -1,6 +1,7 @@
 package server.vehicles;
 
 import server.model.Coordinate;
+import server.model.task.Task;
 import tool.GsonUtils;
 
 import java.io.File;
@@ -12,13 +13,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Recording a path and flying it, worked from a three-position switch on the remote with HARIS talking the pilot through it, so
  * that nobody touches the laptop between take-off and landing (docs/real-vehicles.md, "From the remote").
  *
- * <p>Away from the pilot records, the middle is the pilot flying, towards the pilot has HARIS fly the path. The laptop is used
- * once, on the ground, to start it. The rules that keep it safe:
+ * <p>Away from the pilot records, the middle is the pilot flying, towards the pilot has HARIS fly the path, or do the task the
+ * drone has been given (Job). The laptop is used once, on the ground, to start it. The rules that keep it safe:
  * <ul>
  *   <li>A position counts only when it was reached from the middle, and the middle only once it has been seen for a moment. So a
  *       switch that was left over, knocked right across, or flicked too fast for the link does nothing but say so.</li>
@@ -55,9 +57,16 @@ final class GuidedFlight {
         }
     }
 
+    /**
+     * What "fly" does when it isn't a path flown with the remote: an ordinary task, such as a patrol, or a plotted path, which
+     * is worked out from where the drone is at the moment HARIS takes it. One of the two is null.
+     */
+    record Job(Task task, Supplier<FlownPath> plotted) { }
+
     private final VehicleGateway gateway;
     final String vehicle, name;
     final double speed;
+    private Job job;                            // what to fly instead of a flown path; null for a flown path
     private FlownPath path;                     // what to fly; null while it still has to be recorded
     private final Coordinate from;              // where to start recording, if the person put that on the map
     private final Consumer<FlownPath> kept;     // called with a finished recording, to save it
@@ -82,13 +91,14 @@ final class GuidedFlight {
     private int found, away, towards, candidate;             // the channel (0: none yet), its two ends, and what is being held now
     private long candidateSince;
 
-    GuidedFlight(VehicleGateway gateway, String vehicle, String name, File switches, boolean learn, FlownPath path, Coordinate from, double speed,
+    GuidedFlight(VehicleGateway gateway, String vehicle, String name, File switches, boolean learn, FlownPath path, Job job, Coordinate from, double speed,
                  Consumer<FlownPath> kept, Runnable whenFlown, int askedBefore, int lineBefore) {
         this.gateway = gateway;
         this.vehicle = vehicle;
         this.name = name;
         this.switches = switches;
         this.path = path;
+        this.job = job;
         this.from = from;
         this.speed = speed;
         this.kept = kept;
@@ -104,6 +114,14 @@ final class GuidedFlight {
     boolean isOver() { return over; }
     boolean learning() { return step == Step.LEARN; }
 
+    /** An ordinary task rather than a path. */
+    boolean ordinary() { return job != null && job.task != null; }
+
+    private boolean plotted() { return job != null && job.plotted != null; }
+
+    /** "HARIS fly ..." */
+    private String what() { return ordinary() ? job.task.getId() : plotted() ? "the plotted path" : "the path"; }
+
     // ----- What the page and the adapter are told -----
 
     Map<String, Object> describe() {
@@ -112,6 +130,7 @@ final class GuidedFlight {
         m.put("name", name);
         m.put("step", over ? "OVER" : step.name());
         m.put("path", path == null ? null : path.id);
+        m.put("task", ordinary() ? job.task.getId() : null);
         m.put("prompt", prompt.isEmpty() ? null : written(prompt));
         m.put("detail", detail.isEmpty() ? null : detail);
         m.put("switch", sw == null ? null : Map.of("channel", sw.channel));
@@ -194,7 +213,7 @@ final class GuidedFlight {
         if (heard && sw != null && sw.channel <= channels.size()) readSwitch(channels.get(sw.channel - 1));
         if (wasArmed && !armed) {
             if (step == Step.RECORDING) stopRecording();
-            end("Landed. " + (path != null && !flown ? "The path is kept, but it is best flown without landing in between" : "This flight from the remote is over"));
+            end("Landed. " + (path != null && !plotted() && !flown ? "The path is kept, but it is best flown without landing in between" : "This flight from the remote is over"));
             return;
         }
         wasArmed |= armed;
@@ -259,12 +278,14 @@ final class GuidedFlight {
     private void free(VehicleGateway.Link l, Map<?, ?> remote) {
         if (position != Position.MIDDLE) {
             if (!up(l)) middleFirst("Put SD in the middle before you take off", "put S D in the middle", false);
+            else if (position == Position.RECORD && ordinary())
+                middleFirst("There is nothing to record: " + name + " has " + what() + ". Put SD in the middle", "nothing to record, it has " + what() + ". S D to the middle", false);
             else if (position == Position.RECORD) startRecording();
-            else if (path == null) middleFirst("There is no path to fly yet. Put SD in the middle, then away from you to record one", "no path yet. S D to the middle, then away to record", false);
+            else if (path == null && job == null) middleFirst("There is no path to fly yet. Put SD in the middle, then away from you to record one", "no path yet. S D to the middle, then away to record", false);
             else go(Step.TO_START);
             return;
         }
-        String todo = "SD away from you records" + (path == null ? "" : ", towards you has HARIS fly the path");
+        String todo = ordinary() ? "SD towards you has HARIS fly " + what() : "SD away from you records" + (path == null && job == null ? "" : ", towards you has HARIS fly " + what());
         if (step == Step.READY) {
             if (braking(remote)) {
                 ask(BRAKING, STICKS_DEAD, false);
@@ -282,7 +303,7 @@ final class GuidedFlight {
         } else if (settled(l)) {
             go(Step.READY);
             String start = from != null && path == null && l.agent.getCoordinate().getDistance(from) > RECORD_NEAR ? "The start is " + towards(l, from) + ". " : "";
-            say("ready. " + start + "S D away to record" + (path == null ? "" : ", towards to fly"), false);
+            say("ready. " + start + (ordinary() ? "S D towards you to fly " + what() : "S D away to record" + (path == null && job == null ? "" : ", towards to fly")), false);
         }
     }
 
@@ -325,6 +346,7 @@ final class GuidedFlight {
             FlownPath f = gateway.stopRecording(vehicle);
             kept.accept(f);
             path = f;
+            job = null;
             flown = false;
             return String.format("recorded, %.0f metres", f.length()) + (f.open() > VehicleGateway.ENDS_APART ? String.format(". It ends %.0f metres from its start", f.open()) : "");
         } catch (VehicleGateway.Refused | RuntimeException e) {
@@ -349,7 +371,12 @@ final class GuidedFlight {
         }
         String why = notYet(l, remote);
         boolean direction = false;
-        if (why == null) {
+        if (ordinary() && !stillGiven(l)) {
+            middleFirst(name + " no longer has " + what() + ". Give it a task on the laptop, then press Start again", what() + " is no longer its task. Nothing to fly", true);
+            return;
+        }
+        if (why == null && plotted()) path = job.plotted.get();         // from here
+        if (why == null && !ordinary()) {
             Coordinate start = path.waypoints().get(0).at();
             if (l.agent.getCoordinate().getDistance(start) > NEAR_START) {
                 why = "the start is " + towards(l, start);
@@ -358,7 +385,7 @@ final class GuidedFlight {
         }
         if (why == null && !Boolean.TRUE.equals(remote.get("throttleMiddle"))) why = "put the throttle stick in the middle";
         if (why == null) {
-            String refused = gateway.refusePath(vehicle, path, speed);
+            String refused = ordinary() ? gateway.refuseTask(vehicle) : gateway.refusePath(vehicle, path, speed);
             if (refused != null && !refused.startsWith("hand it over")) why = "can't fly it, " + refused;
         }
         if (why != null) {
@@ -388,12 +415,27 @@ final class GuidedFlight {
             if (steadySince == 0) steadySince = now;
             if (now - steadySince < STEADY_MS) return;
             steadySince = 0;
+            if (ordinary() && !stillGiven(l)) {
+                go(Step.HOLDING);
+                prompt = name + " no longer has " + what() + ". SD to the middle gives you the drone";
+                say(what() + " is no longer its task, holding. S D to the middle to take it back", true);
+                return;
+            }
             try {
+                if (ordinary()) {
+                    gateway.operatorCommand(vehicle, "resume");
+                    go(Step.FLYING);
+                    prompt = "HARIS is flying " + what();
+                    detail = "SD to the middle stops it and gives you the drone. SG does too: middle, then back.";
+                    say(what() + " started", true);
+                    return;
+                }
+                if (plotted()) path = job.plotted.get();
                 gateway.flyPath(vehicle, path, speed);
                 go(Step.FLYING);
-                prompt = "HARIS is flying your path";
+                prompt = "HARIS is flying " + (plotted() ? "the plotted path" : "your path");
                 detail = "SD to the middle stops it and gives you the drone. SG does too: middle, then back.";
-                say("path started" + (gateway.fromEarlierFlight(vehicle, path) ? ". It is from an earlier flight, so it may be a few metres out" : ""), true);
+                say("path started" + (!plotted() && gateway.fromEarlierFlight(vehicle, path) ? ". It is from an earlier flight, so it may be a few metres out" : ""), true);
             } catch (VehicleGateway.Refused e) {
                 go(Step.HOLDING);
                 prompt = e.getMessage() + ". SD to the middle gives you the drone";
@@ -408,7 +450,30 @@ final class GuidedFlight {
             middleFirst("The hand-over was refused: " + why + ". Put SD in the middle, then try again", "hand-over refused, " + why + ". S D to the middle, then try again", true);
     }
 
+    private boolean stillGiven(VehicleGateway.Link l) {
+        return job.task.getId().equals(l.agent.getAllocatedTaskId()) && job.task.getStatus() != Task.STATUS_DONE;
+    }
+
+    /** An ordinary task goes on until it is done, someone takes the drone, or HARIS itself lets it go. */
+    private void flyingTask(VehicleGateway.Link l, Map<?, ?> remote) {
+        boolean pilot = "pilot".equals(l.agent.getControl()), away = position != Position.FLY;
+        String why = job.task.getStatus() == Task.STATUS_DONE ? "done" : pilot ? away ? "stopped, you took it back" : "stopped, you took over"
+                : l.lowBattery ? "stopped, the battery is low" : !stillGiven(l) ? l.batteryNote.isEmpty() ? "stopped, it is no longer its task" : "not flown, the battery won't last for it"
+                : l.override != null || l.awaitGo ? "stopped on the laptop" : null;
+        if (why == null) return;
+        if (why.equals("done")) whenFlown.run();
+        go(pilot ? Step.MIDDLE_FIRST : Step.HOLDING);
+        if (pilot && braking(remote)) return;            // nobody took over: waitForMiddle says what to do
+        prompt = what() + " " + why + (away ? "" : ". Put SD in the middle" + (pilot ? "" : " to take the drone back"));
+        detail = "";
+        say(what() + " " + why + (pilot || l.lowBattery ? "" : ", holding") + (away ? "" : ". S D to the middle" + (pilot ? "" : " to take it back")), true);
+    }
+
     private void flying(VehicleGateway.Link l, Map<?, ?> remote) {
+        if (ordinary()) {
+            flyingTask(l, remote);
+            return;
+        }
         if (l.path != null) return;
         String note = l.pathNote;
         boolean pilot = "pilot".equals(l.agent.getControl()), away = position != Position.FLY;

@@ -638,6 +638,14 @@ public class VehicleGateway {
     }
 
     /** Why this drone can't start on this path now, or null. */
+    /** Why this drone can't do the task it has at the moment, or null. The route itself is checked as it is sent. */
+    synchronized String refuseTask(String id) {
+        Link l = links.get(id);
+        if (l == null || policy == null) return "the drone isn't in the mission";
+        if (!"ok".equals(l.agent.getLink())) return "the drone's link is " + l.agent.getLink();
+        return l.lowBattery ? "its battery is low" : null;
+    }
+
     synchronized String refusePath(String id, FlownPath f, double speed) {
         Link l = links.get(id);
         SafetyPolicy p = policy;
@@ -777,7 +785,7 @@ public class VehicleGateway {
         }
         if (f != null) {
             m.put("flying", f.id);
-            m.put("earlier", f.flight == 0 || f.flight != l.flight);
+            m.put("earlier", !FieldMission.PLOTTED.equals(f.source) && (f.flight == 0 || f.flight != l.flight));
             m.put("reached", Math.max(0, l.pathReached - l.approach.size()));
             m.put("flown", passed(l, false));
             Coordinate at = l.agent.getCoordinate();
@@ -831,7 +839,7 @@ public class VehicleGateway {
      * Starts one: finding the switch (learn), recording a path (path is null; from is where, if that is known) and then
      * flying it, or flying a path there is. Whoever starts it is at the laptop; the rest is done from the remote.
      */
-    synchronized void startGuided(String id, File switches, boolean learn, FlownPath path, Coordinate from, double speed,
+    synchronized void startGuided(String id, File switches, boolean learn, FlownPath path, GuidedFlight.Job job, Coordinate from, double speed,
                                   java.util.function.Consumer<FlownPath> kept, Runnable flown) throws Refused {
         Link l = linkOr404(id);
         if (policy == null) throw new Refused(409, "Set the fence first");
@@ -846,9 +854,9 @@ public class VehicleGateway {
             String why = path == null ? null : path.problem(policy);
             if (why != null) throw new Refused(409, "Not started: " + why);
         }
-        guided = new GuidedFlight(this, id, l.name, switches, learn, path, from, speed, kept, flown,
+        guided = new GuidedFlight(this, id, l.name, switches, learn, path, job, from, speed, kept, flown,
                 guided == null ? 0 : guided.asked(), guided == null ? 0 : guided.lastLine());
-        LOGGER.info(String.format("%s; VGUIDE; Guided flight started (id, what); %s; %s;", time(), id, learn ? "find the switch" : path == null ? "record" : path.id));
+        LOGGER.info(String.format("%s; VGUIDE; Guided flight started (id, what); %s; %s;", time(), id, learn ? "find the switch" : job != null && job.task() != null ? job.task().getId() : path == null ? "record" : path.id));
         note(l, "VGUIDE", "Guided flight started");
     }
 
@@ -858,7 +866,7 @@ public class VehicleGateway {
         Link l = links.get(guided.vehicle);
         guided.end("Stopped on the laptop");
         if (l == null) return;
-        if (l.path != null) operatorCommand(l.id, "hold");
+        if (l.path != null || guided.ordinary() && "haris".equals(l.agent.getControl())) operatorCommand(l.id, "hold");
         l.recording = null;
         LOGGER.info(String.format("%s; VGUIDE; Guided flight stopped on the laptop (id); %s;", time(), l.id));
     }
