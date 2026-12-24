@@ -104,7 +104,12 @@ public class VehicleGateway {
         int pathReached;                     // waypoints reached so far, as the adapter counts them
         int offPath;                         // reports in a row that were too far from it
         boolean holdAfterPath;               // it has ended: hold until the pilot takes the drone back
-        String pathNote = "";                // how the last one ended
+        List<FlownPath.Point> approach = List.of();   // from where it was to the start of the path, the start itself left out
+        // When it was armed for the flight it is on, 0 on the ground. Every arming sets a new height zero, and switching the
+        // drone on gives it a new GPS fix, so a path is only where the drone really went as long as this stays the same
+        long flight;
+        String pathNote = "";                // how the last one ended, or why it didn't start
+        long pathNoteAt;                     // when that was said, so that the page says each one once
 
         Link(String id, String token, String platform, String name, AgentReal agent) {
             this.id = id;
@@ -550,7 +555,9 @@ public class VehicleGateway {
 
     // ----- Repeating a flown path -----
 
-    static final double START_WITHIN = 3, START_HEIGHT_WITHIN = 1.5;   // metres: the pilot brings it this close to the start
+    static final double START_WITHIN = 3;                              // metres across: the pilot brings it this close to the start
+    static final double LEVEL = 0.7;                                   // metres: closer to the start's height than this counts as at it
+    static final double ENDS_APART = 2;                                // metres: a path that ends this far from its start isn't a loop
     static final double STRAY = 4;                                     // metres off the path at which HARIS stops it
     static final double PATH_ARRIVAL = 1.0;                            // metres: tighter than for a task, to cut corners less
     static final double SLOWEST = 0.5;
@@ -588,15 +595,25 @@ public class VehicleGateway {
             l.pathNote = l.recordingHighest < FlownPath.FLOOR
                     ? String.format("Nothing kept: it never read higher than %.1f m, and recording needs %.1f m", l.recordingHighest, FlownPath.FLOOR)
                     : String.format("Nothing kept: it moved less than %.0f m while it was above %.1f m", FlownPath.SHORTEST, FlownPath.FLOOR);
+            l.pathNoteAt = System.currentTimeMillis();
             note(l, "VPATH", l.pathNote);
             throw new Refused(409, l.pathNote);
         }
-        note(l, "VPATH", String.format("Path recorded: %.0f m", f.length()));
+        l.pathNote = String.format("Path kept, %.0f m%s", f.length(), f.open() > ENDS_APART
+                ? String.format(". It ends %.0f m from where it starts", f.open()) : "");
+        l.pathNoteAt = System.currentTimeMillis();
+        note(l, "VPATH", l.pathNote);
         return f;
     }
 
     String pathProblem(FlownPath f) {
         return f.problem(policy);
+    }
+
+    /** Whether the path is from before this drone's present flight, so that its heights and its place may be out. */
+    boolean fromEarlierFlight(String id, FlownPath f) {
+        Link l = links.get(id);
+        return f.flight == 0 || l == null || f.flight != l.flight;
     }
 
     /** Why this drone can't start on this path now, or null. */
@@ -610,16 +627,18 @@ public class VehicleGateway {
         if (!"ok".equals(l.agent.getLink())) return "the drone's link is " + l.agent.getLink();
         if (l.lowBattery) return "its battery is low";
         FlownPath.Point start = f.waypoints().get(0);
-        double away = l.agent.getCoordinate().getDistance(start.at()), up = start.alt() - l.agent.getAltitude();
-        if (away > START_WITHIN || Math.abs(up) > START_HEIGHT_WITHIN) {
-            List<String> parts = new ArrayList<>();
-            if (away > START_WITHIN) parts.add(String.format("%.0f m to the %s", away, compass(l.agent.getCoordinate(), start.at())));
-            if (Math.abs(up) > START_HEIGHT_WITHIN) parts.add(String.format("%.0f m %s", Math.abs(up), up > 0 ? "up" : "down"));
-            return "fly it to the start of the path first: " + String.join(" and ", parts);
+        double away = l.agent.getCoordinate().getDistance(start.at());
+        if (away > START_WITHIN)
+            return String.format("fly it to the start of the path first: %.0f m to the %s", away, compass(l.agent.getCoordinate(), start.at()));
+        FlownPath.Point before = here(l);
+        for (FlownPath.Point x : approach(l, start)) {
+            why = p.checkLeg(before.at(), x.at(), Math.max(x.alt(), p.minAltitude));
+            if (why != null) return "the way to its start is " + why;
+            before = x;
         }
         double[] pack = simulator.getFieldMission().pack(l.name);
         if (pack != null && battery(l, p).get("left") instanceof Double left) {
-            double needs = pathSeconds(f, speed);
+            double needs = pathSeconds(f, speed) + lengthOf(l, start) / speed * BATTERY_MARGIN;
             if (left < needs) return String.format("the path needs about %.0f s with the landing, and the pack has about %.0f s left", needs, left);
         }
         if (!"haris".equals(l.agent.getControl()) || l.needsHandover) return "hand it over to HARIS first";
@@ -630,6 +649,32 @@ public class VehicleGateway {
     static double pathSeconds(FlownPath f, double speed) {
         List<FlownPath.Point> w = f.waypoints();
         return w.isEmpty() ? 0 : (f.length() / speed + w.get(w.size() - 1).alt() / DESCENT_MS) * BATTERY_MARGIN;
+    }
+
+    private static FlownPath.Point here(Link l) {
+        Coordinate c = l.agent.getCoordinate();
+        return new FlownPath.Point(0, c.getLatitude(), c.getLongitude(), l.agent.getAltitude());
+    }
+
+    /**
+     * The points between the drone and the start of a path. The pilot brings it over the start and need not match the height:
+     * it goes straight up first if the start is higher, or across at its own height and then down if the start is lower.
+     */
+    private static List<FlownPath.Point> approach(Link l, FlownPath.Point start) {
+        FlownPath.Point at = here(l);
+        double up = start.alt() - at.alt();
+        if (Math.abs(up) <= LEVEL) return List.of();
+        return List.of(up > 0 ? new FlownPath.Point(0, at.lat(), at.lng(), start.alt()) : new FlownPath.Point(0, start.lat(), start.lng(), at.alt()));
+    }
+
+    private static double lengthOf(Link l, FlownPath.Point start) {
+        double m = 0;
+        FlownPath.Point before = here(l);
+        for (FlownPath.Point x : approach(l, start)) {
+            m += FlownPath.metres(before, x);
+            before = x;
+        }
+        return m + FlownPath.metres(before, start);
     }
 
     private static String compass(Coordinate from, Coordinate to) {
@@ -645,7 +690,17 @@ public class VehicleGateway {
         if (policy == null || !(speed >= SLOWEST && speed <= policy.maxSpeed))
             throw new Refused(400, String.format("The speed must be from %.1f to %.1f m/s", SLOWEST, policy == null ? SLOWEST : policy.maxSpeed));
         String why = refusePath(id, f, speed);
-        if (why != null) throw new Refused(409, "Not started: " + why);
+        if (why != null) {
+            // Kept, logged and spoken: the person is looking at the drone, not at the screen
+            if (l.path == null && l.recording == null) {
+                l.pathNote = "Not started: " + why;
+                l.pathNoteAt = System.currentTimeMillis();
+            }
+            LOGGER.info(String.format("%s; VPATH; Path not started (id, path, why); %s; %s; %s;", time(), id, f.id, why));
+            note(l, "VPATH", "Path not started: " + why);
+            throw new Refused(409, "Not started: " + why);
+        }
+        l.approach = approach(l, f.waypoints().get(0));
         l.path = f;
         l.pathSpeed = speed;
         l.pathReached = l.offPath = 0;
@@ -654,8 +709,8 @@ public class VehicleGateway {
         l.holdAfterPath = false;
         l.teleop = null;
         l.override = "path";
-        LOGGER.info(String.format("%s; VPATH; Repeating a flown path (id, path, waypoints, metres, speed); %s; %s; %s; %.0f; %s;",
-                time(), id, f.id, f.waypoints().size(), f.length(), speed));
+        LOGGER.info(String.format("%s; VPATH; Repeating a flown path (id, path, waypoints, metres, speed, from an earlier flight); %s; %s; %s; %.0f; %s; %s;",
+                time(), id, f.id, f.waypoints().size(), f.length(), speed, fromEarlierFlight(id, f)));
         note(l, "VPATH", String.format("Repeating a flown path: %.0f m at %.1f m/s", f.length(), speed));
         updateCommand(l);
     }
@@ -663,10 +718,16 @@ public class VehicleGateway {
     /** The path is over: flown (why is null) or cut short. It is never taken up again by itself; the drone holds. */
     private void endPath(Link l, String why) {
         if (l.path == null) return;
+        List<FlownPath.Point> w = l.path.waypoints();
         l.path = null;
+        l.approach = List.of();
         l.pathCommand = -1;
-        l.pathNote = why == null ? "Path flown. It is holding at the end" : "Path stopped: " + why;
         boolean pilot = "pilot".equals(l.agent.getControl()) || l.lowBattery;
+        // Where it ends is said, because a path that doesn't come back to its start looks as if it had been cut short
+        double apart = FlownPath.metres(w.get(w.size() - 1), w.get(0));
+        l.pathNote = why != null ? "Path stopped: " + why : "Path finished. It is holding where your path ended"
+                + (apart > ENDS_APART ? String.format(", %.0f m from its start", apart) : "");
+        l.pathNoteAt = System.currentTimeMillis();
         l.override = pilot ? null : "hold";
         l.holdAfterPath = !pilot;
         LOGGER.info(String.format("%s; VPATH; Path ended (id, why); %s; %s;", time(), l.id, why == null ? "flown" : why));
@@ -685,10 +746,13 @@ public class VehicleGateway {
         }
         if (f != null) {
             m.put("flying", f.id);
-            m.put("reached", l.pathReached);
+            m.put("earlier", f.flight == 0 || f.flight != l.flight);
+            m.put("reached", Math.max(0, l.pathReached - l.approach.size()));
+            m.put("toStart", l.pathReached <= l.approach.size());
             m.put("of", f.waypoints().size());
         }
         m.put("note", l.pathNote.isEmpty() ? null : l.pathNote);
+        m.put("noteAt", l.pathNoteAt);
         return m;
     }
 
@@ -698,10 +762,18 @@ public class VehicleGateway {
         double old = Math.max(0, SafetyPolicy.num(body, "positionAge", 0));
         if (l.recording != null && "pilot".equals(l.agent.getControl())) {
             l.recordingHighest = Math.max(l.recordingHighest, alt);
+            if (l.recording.points.isEmpty()) l.recording.flight = l.flight;     // kept from here: it may be stopped after the landing
             l.recording.add((System.currentTimeMillis() - l.recordingSince) / 1000.0 - old, pos.getLatitude(), pos.getLongitude(), alt);
         }
         if (l.path != null) {
-            l.offPath = l.path.offPath(new FlownPath.Point(0, pos.getLatitude(), pos.getLongitude(), alt)) > STRAY ? l.offPath + 1 : 0;
+            FlownPath.Point at = new FlownPath.Point(0, pos.getLatitude(), pos.getLongitude(), alt);
+            double off = l.path.offPath(at);
+            if (off > STRAY && !l.approach.isEmpty()) {
+                List<FlownPath.Point> way = new ArrayList<>(l.approach);
+                way.add(l.path.waypoints().get(0));
+                off = Math.min(off, FlownPath.offLine(at, way));
+            }
+            l.offPath = off > STRAY ? l.offPath + 1 : 0;
             if (l.offPath >= 2) endPath(l, String.format("it was more than %.0f m from the path", STRAY));
         }
     }
@@ -947,9 +1019,11 @@ public class VehicleGateway {
             link.chargeSeen = true;
             link.lastCharge = battery;
         }
-        followPath(link, pos, alt, body);
         String fs = clean(body.get("flightState"), link.agent.getFlightState());
         long clock = System.currentTimeMillis();
+        if ("landed".equals(fs)) link.flight = 0;                // disarmed
+        else if (link.flight == 0) link.flight = clock;
+        followPath(link, pos, alt, body);
         if (inAir(fs)) {
             if (link.flownAt == 0 && !inAir(link.agent.getFlightState())) link.home = pos;   // it has just taken off from here
             if (link.flownAt != 0) link.flownMs += Math.min(clock - link.flownAt, 5000);     // a silent gap isn't counted twice over
@@ -1026,7 +1100,9 @@ public class VehicleGateway {
             }
         } else if (link.path != null) {
             List<Map<String, Object>> wps = new ArrayList<>();
-            for (FlownPath.Point x : link.path.waypoints()) {
+            List<FlownPath.Point> all = new ArrayList<>(link.approach);
+            all.addAll(link.path.waypoints());
+            for (FlownPath.Point x : all) {
                 Map<String, Object> w = new LinkedHashMap<>();
                 w.put("lat", round(x.lat()));
                 w.put("lng", round(x.lng()));

@@ -33,6 +33,8 @@ final class FlownPath {
     static final double MAX_JUMP = 3;           // metres between two positions; further apart, nobody knows how it got there
     static final double STILL = 0.5;            // metres: the hover before and after the path is cut off to this, climb and landing included
     static final double[] SLACK = {0.3, 0.5, 0.75, 1.0};   // metres the thinned path may be from the flown one, smallest first
+    static final double SAG = 0.3;              // metres the height may waver the other way during a climb from the ground or a landing
+    static final double LANDING_DRIFT = 3;      // metres across that a landing or a climb may wander and still be one
     static final int MOST_WAYPOINTS = 99;
     static final int MOST_POINTS = 6000;        // about 25 minutes at four a second
     static final double SHORTEST = 1;           // metres
@@ -44,6 +46,7 @@ final class FlownPath {
 
     String id = "", drone = "", source = "live";
     long recordedAt = System.currentTimeMillis();
+    long flight;                                // the flight it was recorded on, as the gateway numbers them (when it was armed); 0 if not known
     final List<Point> points = new ArrayList<>();
     private List<Point> thinned;                // the waypoints, worked out when first asked for
 
@@ -58,8 +61,29 @@ final class FlownPath {
         return true;
     }
 
-    /** Ends a recording: the landing is cut off, and so is the hovering at either end. */
+    /**
+     * How many points at the start (or, seen backwards, at the end) belong to the climb from the ground or the landing: from
+     * the ground up for as long as the height keeps growing and it stays about over one spot. 0 if that end isn't near the ground.
+     */
+    private static int climb(List<Point> p) {
+        if (p.isEmpty() || p.get(0).alt > LOWEST) return 0;
+        int top = 0;
+        for (int i = 1; i < p.size(); i++) {
+            if (p.get(i).at().getDistance(p.get(0).at()) > LANDING_DRIFT || p.get(i).alt < p.get(top).alt - SAG) break;
+            if (p.get(i).alt > p.get(top).alt) top = i;
+        }
+        // Low and level flying has no climb to cut off: only a clear one, a metre or half the way up, counts
+        return p.get(top).alt - p.get(0).alt >= Math.min(1, p.get(top).alt / 2) ? top : 0;
+    }
+
+    /** Ends a recording: the climb and the landing are cut off, and so is the hovering at either end. */
     void finish() {
+        int up = climb(points);
+        points.subList(0, up).clear();
+        List<Point> back = new ArrayList<>(points);
+        java.util.Collections.reverse(back);
+        int down = climb(back);
+        points.subList(points.size() - down, points.size()).clear();
         while (!points.isEmpty() && points.get(points.size() - 1).alt < FLOOR) points.remove(points.size() - 1);
         if (points.size() > 2) {
             int from = 0, to = points.size() - 1;
@@ -140,7 +164,16 @@ final class FlownPath {
 
     /** Metres from a position to the nearest part of the path. */
     double offPath(Point p) {
+        return offLine(p, waypoints());
+    }
+
+    /** Metres from the end of the path back to its start. */
+    double open() {
         List<Point> w = waypoints();
+        return w.isEmpty() ? 0 : metres(w.get(w.size() - 1), w.get(0));
+    }
+
+    static double offLine(Point p, List<Point> w) {
         double best = w.size() == 1 ? metres(p, w.get(0)) : Double.MAX_VALUE;
         for (int i = 1; i < w.size(); i++) best = Math.min(best, off(p, w.get(i - 1), w.get(i)));
         return best;
@@ -183,6 +216,7 @@ final class FlownPath {
         m.put("drone", drone);
         m.put("source", source);
         m.put("recordedAt", recordedAt);
+        m.put("flight", flight);
         List<List<Double>> list = new ArrayList<>();
         for (Point p : points) list.add(List.of(p.t, p.lat, p.lng, p.alt));
         m.put("points", list);
@@ -197,6 +231,7 @@ final class FlownPath {
         f.drone = String.valueOf(m.get("drone"));
         f.source = String.valueOf(m.get("source"));
         f.recordedAt = (long) SafetyPolicy.num(m, "recordedAt", file.lastModified());
+        f.flight = (long) SafetyPolicy.num(m, "flight", 0);
         for (Object o : list) {
             if (!(o instanceof List<?> x) || x.size() != 4) throw new IOException("not a path");
             double[] v = new double[4];
