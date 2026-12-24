@@ -350,6 +350,7 @@ For each flight, on the ground: give the drone its task if it is to have one, pu
 
 - Moving SD out of "fly" gives the drone back at once. The adapter does that by itself, also when HARIS has stopped answering. If the throttle stick isn't in the middle it holds the drone still first and says so, because the drone would drop.
 - The flight mode switch (SG) always wins, as before. It is also the only way back after a lost laptop link, when the drone brakes by itself.
+- When nothing has come from the drone for a few seconds, HARIS says the link has gone quiet, and says so when it is back. A low-battery landing is announced as one, and nothing more is offered on that pack. While recording, HARIS warns as soon as the drone is where it may not fly.
 - If the drone itself breaks off a task or a path, HARIS says why, holds it and doesn't send it on. When the reason is the GPS, take over with SG in its middle position: Loiter, which SD's middle means, needs a GPS.
 - "Record" and "fly" count only from the middle, and the middle only once it has been seen for about half a second (the drone's reports arrive four times a second). A switch left over at take-off, knocked right across, or flicked faster than that starts nothing. After a take-over, a refused hand-over or a path that was stopped, nothing starts again until SD has been in the middle.
 

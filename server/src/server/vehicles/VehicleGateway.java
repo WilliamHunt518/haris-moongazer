@@ -606,7 +606,7 @@ public class VehicleGateway {
         if ("haris".equals(l.agent.getControl())) throw new Refused(409, "HARIS has control. A path is recorded while you fly");
         l.recording = new FlownPath();
         l.recording.drone = l.name;
-        l.recordingSince = System.currentTimeMillis();
+        l.recordingSince = clock();
         l.recordingHighest = l.agent.getAltitude();
         l.pathNote = "";
         note(l, "VPATH", "Recording the path you fly");
@@ -631,9 +631,17 @@ public class VehicleGateway {
         }
         l.pathNote = String.format("Path kept, %.0f m%s", f.length(), f.open() > ENDS_APART
                 ? String.format(". It ends %.0f m from where it starts", f.open()) : "");
+        String problem = pathProblem(f);
+        if (problem != null) l.pathNote += ". HARIS won't fly it: " + problem;
         l.pathNoteAt = System.currentTimeMillis();
         note(l, "VPATH", l.pathNote);
         return f;
+    }
+
+    /** Why HARIS may not fly where the drone is now, for a path being recorded; null if it may. */
+    String outside(Link l) {
+        SafetyPolicy p = policy;
+        return p == null || l.agent.getAltitude() < FlownPath.FLOOR ? null : p.checkLeg(null, l.agent.getCoordinate(), Math.max(l.agent.getAltitude(), p.minAltitude));
     }
 
     String pathProblem(FlownPath f) {
@@ -819,7 +827,7 @@ public class VehicleGateway {
         if (l.recording != null && "pilot".equals(l.agent.getControl())) {
             l.recordingHighest = Math.max(l.recordingHighest, alt);
             if (l.recording.points.isEmpty()) l.recording.flight = l.flight;     // kept from here: it may be stopped after the landing
-            l.recording.add((System.currentTimeMillis() - l.recordingSince) / 1000.0 - old, pos.getLatitude(), pos.getLongitude(), alt);
+            l.recording.add((clock() - l.recordingSince) / 1000.0 - old, pos.getLatitude(), pos.getLongitude(), alt);
         }
         if (l.path != null) {
             FlownPath.Point at = new FlownPath.Point(0, pos.getLatitude(), pos.getLongitude(), alt);
@@ -1114,6 +1122,7 @@ public class VehicleGateway {
             }
             if ("ok".equals(state)) updateCommand(link);
         }
+        if (guided != null && links.containsKey(guided.vehicle)) guided.listen();
     }
 
     // ----- Internals -----

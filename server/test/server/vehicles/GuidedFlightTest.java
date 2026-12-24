@@ -28,6 +28,7 @@ class GuidedFlightTest {
     private double north, alt;
     private String control = "pilot", mode = "LOITER", refused;
     private boolean armed = true, throttle = true;
+    private boolean low;
     private int sd = 1500, sc = 1500, handovers, asked = -1;
     private Map<?, ?> answer = Map.of();
 
@@ -50,6 +51,7 @@ class GuidedFlightTest {
     private Map<String, Object> report() {
         Map<String, Object> m = new LinkedHashMap<>(VehicleGatewayTest.at(control, north, 0, alt));
         m.put("handovers", handovers);
+        if (low) m.put("lowBattery", true);
         m.put("flightState", !armed ? "landed" : alt >= 1 ? "flying" : "on the ground");
         Map<String, Object> remote = new LinkedHashMap<>();
         remote.put("channels", List.of(1500, 1500, 1500, 1500, 1000, 1500, sc, 1999, sd));
@@ -428,6 +430,104 @@ class GuidedFlightTest {
         mode = "LOITER";
         fly(2);
         assertEquals("READY", step());
+    }
+
+    private String flyingPatrol() throws Exception {
+        server.model.Coordinate c = VehicleGatewayTest.flown(3).waypoints().get(0).at();
+        String patrol = sim.getTaskController().createPatrolTask(List.of(c, new server.model.Coordinate(c.getLatitude() + 0.0001, c.getLongitude()), c)).getId();
+        mission.give(Map.of("task", patrol, "vehicle", id));
+        readyWith(Map.of("vehicle", id));
+        sd(2000);
+        fly(1);
+        takenOver();
+        fly(3);
+        assertEquals("FLYING", step());
+        return patrol;
+    }
+
+    private String prompt() { return String.valueOf(g.describeGuided().get("prompt")); }
+
+    @Test
+    void aQuietLinkIsSaidInsteadOfFlying() throws Exception {
+        findSwitch();
+        flyingPatrol();
+        now += 1500;
+        g.tick();
+        assertTrue(prompt().startsWith("HARIS is flying"), prompt());       // a report or two late is nothing
+        now += 1000;
+        g.tick();
+        assertTrue(prompt().startsWith("The link has gone quiet"), prompt());
+        g.tick();
+        assertTrue(said().startsWith("the link has gone quiet"), said());
+        fly(1);
+        assertEquals("the link is back", said());
+        assertTrue(prompt().startsWith("HARIS is flying"), prompt());
+        // the pilot has the drone: nothing to worry about
+        control = "pilot";
+        mode = "LOITER";
+        sd(1500);
+        now += 3000;
+        g.tick();
+        assertTrue(said().contains("You have the drone"), said());
+    }
+
+    @Test
+    void theLowBatteryLandingIsNotATakeOverAndNothingIsOfferedAfterIt() throws Exception {
+        findSwitch();
+        flyingPatrol();
+        int before = ((List<?>) g.describeGuided().get("lines")).size();
+        control = "pilot";                                              // in LAND the drone isn't HARIS's any more
+        mode = "LAND";
+        low = true;
+        fly(1);
+        assertEquals("The battery is low, and the drone is landing by itself", prompt());
+        assertFalse(((List<?>) g.describeGuided().get("lines")).toString().contains("you took over"));
+        mode = "LOITER";
+        for (int v : new int[]{1500, 2000, 1500}) {
+            sd(v);
+            fly(10);
+            assertEquals("The battery is low. Land now", prompt());
+            assertFalse(askedForHandover());
+        }
+        assertTrue(((List<?>) g.describeGuided().get("lines")).size() <= before + 2);          // said once each
+        armed = false;
+        alt = 0;
+        fly(1);
+        assertEquals("OVER", step());
+    }
+
+    @Test
+    void aTaskThatWasTakenAwayIsNotOfferedAgain() throws Exception {
+        findSwitch();
+        String patrol = flyingPatrol();
+        control = "pilot";
+        mode = "LOITER";
+        sd(1500);
+        fly(2);
+        assertTrue(prompt().contains("has HARIS fly " + patrol), prompt());
+        mission.give(Map.of("task", patrol));
+        for (int i = 0; i < 20; i++) {
+            fly(1);
+            assertFalse(prompt().contains("fly " + patrol), prompt());
+        }
+        mission.give(Map.of("task", patrol, "vehicle", id));
+        fly(3);
+        assertTrue(prompt().contains("has HARIS fly " + patrol), prompt());
+    }
+
+    @Test
+    void aRecordingThatLeavesTheFenceIsSaidThenAndAtTheEnd() throws Exception {
+        findSwitch();
+        readyWith(Map.of("vehicle", id, "record", true));
+        sd(1000);
+        for (int i = 0; i < 35; i++) {                                 // the fence is at 60 m
+            north += 2;
+            fly(0.5);
+        }
+        assertEquals(1, ((List<?>) g.describeGuided().get("lines")).stream().filter(x -> x.toString().contains("this is outside the fence")).count());
+        sd(1500);
+        assertTrue(said().contains("but HARIS won't fly it"), said());
+        assertFalse(prompt().contains("fly the path"), prompt());
     }
 
     @Test
