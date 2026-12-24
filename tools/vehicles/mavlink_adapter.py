@@ -94,9 +94,14 @@ USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
 AIRBORNE = 1.0                   # metres above take-off; below this HARIS never gets control
 STILL_AIRBORNE = 0.5             # once it has control, a dip in the height reading doesn't take it away above this
+SWITCH_NEAR = 150                # microseconds: how near its "on" position a remote switch must be to count as on
+SWITCH_HELD = 0.35               # seconds a switch must stay off before the drone is given back: a glitch isn't a decision
+THROTTLE_MIDDLE = (1400, 1600)   # the stick's dead band in Loiter; outside it the drone climbs or sinks as soon as the pilot has it
+TUNE_CHANNEL = 7                 # kept for the in-air tune (quicktune.py), whose script only claims it once it is set up
 PASSED_WITHIN = 1.5              # metres: on a flown path, having gone past a point this near it counts as reaching it
 TOO_LONG = 15.0                  # seconds over the time a leg should take, before a flown path is given up
 FLOWN_FLOOR = 1.0                # the lowest a path that was flown with the remote is repeated at, whatever the mission's own minimum
+CHANNEL_SETTINGS = ["FLTMODE_CH", "RCMAP_ROLL", "RCMAP_PITCH", "RCMAP_THROTTLE", "RCMAP_YAW"] + ["RC%d_OPTION" % i for i in range(5, 17)]
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
 LINK_GONE = 15.0                 # seconds without the drone: when it comes back, the pilot must hand it over again
 
@@ -218,6 +223,11 @@ class Drone:
         self.low_charge = None              # the charge it reported then, if it reports one
         self.maybe_fresh = False            # it has been off since: the next charge reading decides
         self.boot_ms = None                 # the drone's own clock, which starts again when it is switched on
+        # The remote's channels, asked for only while HARIS wants them (a guided flight, or finding a switch)
+        self.want_channels = False
+        self.channels, self.channels_seen = [], 0.0
+        self.params = {}                    # settings of the drone that say what its channels do
+        self.param_ask = 0.0
         self.handovers = 0                  # how often that has happened; HARIS is told, in case one falls between reports
         self.on_mode = lambda old, new: None
         # Without --name, a drone that drone_setup.py has set up is recognised by its board and gets its name from there
@@ -310,6 +320,10 @@ class Drone:
                 self.heights.append((now, self.alt))
             if x.hdg != 65535:
                 self.heading = x.hdg / 100.0
+        elif t == "RC_CHANNELS":
+            self.channels, self.channels_seen = [getattr(x, "chan%d_raw" % i) for i in range(1, 1 + min(x.chancount, 16))], now
+        elif t == "PARAM_VALUE":
+            self.params[x.param_id] = x.param_value
         elif t == "ATTITUDE":
             self.tilts.append((now, math.degrees(x.roll), math.degrees(x.pitch)))
         elif t == "SYS_STATUS":
@@ -441,6 +455,14 @@ class Drone:
                             (M.MAVLINK_MSG_ID_GPS_RAW_INT, 1), (M.MAVLINK_MSG_ID_ATTITUDE, 4),
                             (M.MAVLINK_MSG_ID_ESTIMATOR_STATUS if self.ap.name == "PX4" else M.MAVLINK_MSG_ID_EKF_STATUS_REPORT, 1)):
                 self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, msg, 1e6 / hz)
+            if self.want_channels:
+                self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5)
+        if self.want_channels and now - self.param_ask > 0.3:
+            for name in CHANNEL_SETTINGS:           # one at a time, on a slow link
+                if name not in self.params:
+                    self.param_ask = now
+                    self.m.mav.param_request_read_send(self.sysid, 1, name.encode(), -1)
+                    break
         # PX4 goes on hearing targets for as long as it is in OFFBOARD and armed, even if a height check or a stale
         # position stops HARIS's commands, because a gap in the stream is itself a failsafe
         streaming = (self.haris_control or self.handover_at or now < self.handover_wait
@@ -595,11 +617,47 @@ class Drone:
             return "above the %g m limit" % limits.max_alt
         return None
 
+    # --- the remote's switches ---
+    def listen_to_remote(self, wanted):
+        if wanted == self.want_channels or self.ap is None:
+            return
+        self.want_channels = wanted
+        self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5 if wanted else -1)
+
+    def channel(self, number):
+        """What the drone hears on one of the remote's channels now, in microseconds, or None."""
+        if time.time() - self.channels_seen > 1.5 or not 1 <= number <= len(self.channels):
+            return None
+        v = self.channels[number - 1]
+        return v if 800 <= v <= 2200 else None
+
+    def channels_used(self):
+        """{channel: what it already does}, or None until the drone has told."""
+        if any(name not in self.params for name in CHANNEL_SETTINGS):
+            return None
+        used = {TUNE_CHANNEL: "kept for the in-air tune"}
+        for i in range(5, 17):
+            if self.params["RC%d_OPTION" % i]:
+                used[i] = "it already does something on the drone"
+        for name, what in (("ROLL", "a stick"), ("PITCH", "a stick"), ("THROTTLE", "a stick"), ("YAW", "a stick")):
+            used[int(self.params["RCMAP_" + name])] = what
+        used[int(self.params["FLTMODE_CH"])] = "the flight mode switch"
+        return used
+
+    def throttle_middle(self):
+        v = self.channel(int(self.params.get("RCMAP_THROTTLE", 3)))
+        return None if v is None else THROTTLE_MIDDLE[0] <= v <= THROTTLE_MIDDLE[1]
+
+    def give_back(self):
+        """Back to the pilot in the mode it was handed over from. The mode switch does the same, and works without this."""
+        self.command(M.MAV_CMD_DO_SET_MODE, M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, self.ap.still[0])
+
     def hand_over(self, limits):
         why = self.not_ready(limits) or (None if self.mode in self.ap.still else
                                          "switch to %s first, so it is already holding still" % self.ap.still_name)
         if why:
-            return self.log("NOT handed over:", why)
+            self.log("NOT handed over:", why)
+            return why
         self.log("handing over: asking for %s. Move the mode switch to take it back." % self.ap.haris_name)
         if self.ap.paced:
             # PX4 accepts OFFBOARD only while targets are already arriving: stream "stay here" for a second first
@@ -619,6 +677,7 @@ class Haris(threading.Thread):
         self.lock = threading.Lock()
         self.state = None                   # what to report, or None while the drone is silent
         self.commands = queue.Queue()
+        self.guides = queue.Queue()         # every answer: a guided flight is over when HARIS stops mentioning it
         self.limits = None
         self.last_answer = time.time()
         self.problem = ""                   # why HARIS isn't taking this drone, for the Drones page
@@ -651,6 +710,7 @@ class Haris(threading.Thread):
                     self.log("HARIS registered it as", self.id, json.dumps(r["limits"]))
                 r = self.http("POST", "/vehicles/%s/telemetry" % self.id, s)
                 self.last_answer, waited, self.problem = time.time(), False, ""
+                self.guides.put(r)
                 if r.get("command"):
                     # paired with the control state HARIS had just been told when it gave this answer
                     self.commands.put((self.id, s["control"], r["command"]))
@@ -691,6 +751,10 @@ class Adapter:
         self.message = ""
         self.lost_haris = False
         self.last_report = 0.0
+        self.switch = None                  # {channel, on} of the remote switch that has HARIS fly, as HARIS sends it; on is what it reads then
+        self.asked = self.refused = None    # the newest hand-over asked for by it: its id, and why it was refused
+        self.by_switch = False              # HARIS has the drone because of that switch: switching off gives it back
+        self.off_since = self.gave_at = None
 
     def log(self, *m):
         print("[%6.1f]" % (time.time() - self.t0), *m, flush=True)
@@ -706,6 +770,7 @@ class Adapter:
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="failed", reason="pilot took over")
             self.path = None
+            self.by_switch, self.off_since = False, None
         elif new == ap.haris and not self.drone.taken:
             self.log("found already in %s: not HARIS's to fly until the pilot switches out and hands it over again" % ap.haris_name)
         elif new == ap.haris:
@@ -776,6 +841,53 @@ class Adapter:
             d.hold()
             self.status.update(status="rejected", reason="unknown command")
 
+    def switch_on(self):
+        """Whether the guided flight's switch is on, as the drone hears it; None if that isn't known."""
+        v = self.drone.channel(self.switch["channel"]) if self.switch else None
+        return None if v is None else abs(v - self.switch["on"]) <= SWITCH_NEAR
+
+    def guide(self, r):
+        """HARIS's side of a guided flight: which switch counts, and once per flick a hand-over. This side checks the switch itself."""
+        g = r.get("guide") or {}
+        self.drone.listen_to_remote(bool(g) or self.by_switch)
+        if g.get("switch"):
+            self.switch = {"channel": int(g["switch"]["channel"]), "on": int(g["switch"]["on"])}
+        elif not self.by_switch:
+            self.switch = None
+        n = g.get("handover")
+        if n is None or n == self.asked:
+            return
+        self.asked, d = n, self.drone
+        if d.ap is None or d.ap.paced:
+            self.refused = "this is not for %s yet" % (d.ap.name if d.ap else "an unknown drone")
+        elif self.switch_on() is not True:
+            self.refused = "the switch isn't at fly"
+        elif d.throttle_middle() is not True:
+            self.refused = "the throttle stick isn't in the middle"
+        else:
+            self.refused = d.hand_over(self.limits)
+            self.by_switch = self.refused is None
+
+    def watch_switch(self):
+        """The switch that gave HARIS the drone also takes it back, at once and without asking HARIS."""
+        if not self.by_switch or not self.drone.haris_control or self.switch_on() is not False:
+            self.off_since = None
+            return
+        now = time.time()
+        if self.off_since is None:
+            self.off_since = now
+        if now - self.off_since < SWITCH_HELD:
+            return
+        if self.path:
+            self.log("switch no longer on: holding")
+            self.drone.hold()
+            self.path_stopped("you took it back")
+        # With the throttle stick down the drone would drop as soon as the pilot had it, so it holds until the stick is right
+        if self.drone.throttle_middle() is True and now - (self.gave_at or 0) > 1:
+            self.gave_at = now
+            self.log("switch no longer on: giving it back in", self.drone.ap.still_name)
+            self.drone.give_back()
+
     def path_stopped(self, why):
         """A repeat of a flown path that is broken off stays off: HARIS is told, and the person starts it again."""
         if self.path and self.status and self.status["status"] == "accepted":
@@ -793,7 +905,8 @@ class Adapter:
                 d.mode_name(), d.armed, "?" if d.alt is None else "%.1f" % d.alt, d.battery, d.sats, d.hdop,
                 "HARIS" if d.haris_control else "pilot", "" if d.haris_control else "; not ready: %s" % d.not_ready(self.limits)))
         if w[0] == "go":
-            return d.hand_over(self.limits)
+            d.hand_over(self.limits)
+            return
         if w[0] == "hold":
             d.hold()
             self.path_stopped("told to hold still")
@@ -859,6 +972,7 @@ class Adapter:
             self.log("arrived, holding")
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="done")
+        self.watch_switch()
         off = d.stuck() if self.path else None
         if off is not None:
             why = "it couldn't get to point %d of %d, still %.1f m away" % (self.path[0] - len(d.legs) + 1, self.path[0], off)
@@ -898,10 +1012,19 @@ class Adapter:
                 state["battery"] = d.battery
             if self.status:
                 state["command"] = self.status
+            if d.want_channels:
+                now = time.time()
+                state["remote"] = {"channels": d.channels, "age": round(now - d.channels_seen, 2) if d.channels_seen else None,
+                                   "used": d.channels_used(), "throttleMiddle": d.throttle_middle(), "mode": d.mode_name(),
+                                   "ready": d.mode in d.ap.still, "notReady": d.not_ready(self.limits),
+                                   "asked": self.asked, "refused": self.refused,
+                                   "waitsForThrottle": bool(self.off_since and now - self.off_since > SWITCH_HELD and d.throttle_middle() is not True)}
         with h.lock:
             h.state = state
         while not h.commands.empty():
             self.run_command(*h.commands.get())
+        while not h.guides.empty():
+            self.guide(h.guides.get())
         # HARIS silent while it is flying the drone
         if h.limits and d.haris_control and time.time() - h.last_answer > h.limits.link_loss_s:
             if not self.lost_haris:

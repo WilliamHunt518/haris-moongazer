@@ -23,7 +23,7 @@ class VehicleGatewayTest {
         tool.GsonUtils.create();     // as the server does when it starts
     }
 
-    private static Simulator mission(File dir) throws Exception {
+    static Simulator mission(File dir) throws Exception {
         Simulator sim = new Simulator();
         FieldMission mission = sim.getFieldMission();
         mission.setFolder(dir);
@@ -394,14 +394,14 @@ class VehicleGatewayTest {
 
     // ----- Repeating a flown path -----
 
-    private static Map<String, Object> at(String control, double north, double east, double alt) {
+    static Map<String, Object> at(String control, double north, double east, double alt) {
         Map<String, Object> m = report("Drone 1", "36002900", control, "haris".equals(control) ? 1 : 0);
         m.put("position", Map.of("lat", 50.9294 + north / 111320, "lng", -1.4080 + east / (111320 * Math.cos(Math.toRadians(50.9294))), "alt", alt));
         return m;
     }
 
     /** A flown path: 10 m north, then 8 m east, climbing from 3 to 4 m, with a point every 0.5 m. */
-    private static FlownPath flown(double lowest) {
+    static FlownPath flown(double lowest) {
         FlownPath f = new FlownPath();
         f.id = "a";
         f.drone = "Drone 1";

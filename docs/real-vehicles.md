@@ -113,6 +113,8 @@ The adapter runs a command only when its `id` is new, so repeating it in every a
 
 `mission` flies the waypoints in order, then holds. With `"asFlown": true` (a repeat of a path that was flown with the remote) it goes straight from point to point, heights included, counts a point as reached within `arrivalRadius` metres, reports `reached` (points so far) with the command status, and reports `failed` if it is broken off. `hold` stops and hovers. `rth` is the drone's own return to home (it lands there). `velocity` (manual control) flies north, east and up at the given m/s and turns at `yawRate` degrees a second, for `ttl` seconds after the adapter last saw it in an answer; then the adapter hovers. There is no take-off command.
 
+An answer may also carry `guide`, for a flight worked from the remote: `{listen, switch: {channel, on}, handover}`. While it does, the adapter reports `remote`: the channels as the drone hears them and their age, which ones are in use, whether the throttle stick is in the middle, the mode, why the drone can't be handed over, and what became of the last hand-over asked for (`asked`, `refused`). A new `handover` number asks for one hand-over; the adapter refuses it unless it sees the switch at `on` itself. After that hand-over the adapter gives the drone back to its pilot as soon as the switch leaves `on`, without waiting for HARIS.
+
 ### Operator and admin
 
 | Endpoint | Purpose |
@@ -310,6 +312,24 @@ What HARIS checks. The drone must be within 3 m of the start, seen from above, s
 A repeat that is broken off, by you, by **Stop and hold here**, by a lost link or by HARIS going quiet, is never taken up again by itself. It starts again from the start, when you press the button.
 
 The path is flown at the heights it was recorded at, not at the mission's flying height, even where that is below the 2 m that HARIS would choose itself. Anything lower than 1 m is flown at 1 m. A low path (under 2 m) or a very short one (under 5 m) is flown with a warning on the page; height layers don't apply to it. Heights count from the take-off spot and GPS wanders by a metre or more, so repeat a path on the same flight if you can: every arming sets a new height zero, and switching the drone on gives it a new GPS fix, which can move the whole path a few metres. The page warns about a path from an earlier flight, or one more than 15 minutes old.
+
+**From the remote.** The same without touching the laptop in the air, worked from a three-position switch on the remote (SD) with HARIS talking you through it. ArduPilot only. Turn on the spoken readouts in the Drones card first.
+
+| SD | |
+|---|---|
+| Away from you | Records what you fly |
+| Middle | You fly. Ends a recording and keeps it, and takes the drone back from HARIS, in Loiter |
+| Towards you | HARIS flies the path: the one just recorded, or the one you started with |
+
+Once for each remote, press **Find the switch** with the drone on its battery and its motors off, and move SD from the middle to away, towards you and back when told. HARIS refuses a channel that already does something on the drone (arming, flight mode, a stick) and channel 7, which is kept for the in-air tune. The answer is kept in `local-data/missions/switches.json`.
+
+For each flight, on the ground: SD in the middle, press **Start**, take off and hold in Loiter. HARIS says "ready". Record and fly as often as you like in one flight. For "fly", HARIS says what is missing (which way the start is from the drone's nose, throttle stick in the middle, switch to Loiter) and takes the drone once it is within 3 m of the start and still; after 45 s it gives up. It ends when the drone is disarmed.
+
+- Moving SD out of "fly" gives the drone back at once. The adapter does that by itself, also when HARIS has stopped answering. If the throttle stick isn't in the middle it holds the drone still first and says so, because the drone would drop.
+- The flight mode switch (SG) always wins, as before. It is also the only way back after a lost laptop link, when the drone brakes by itself.
+- "Record" and "fly" count only from the middle, and the middle only once it has been seen for about half a second (the drone's reports arrive four times a second). A switch left over at take-off, knocked right across, or flicked faster than that starts nothing. After a take-over, a refused hand-over or a path that was stopped, nothing starts again until SD has been in the middle.
+
+**Paths as tasks.** **Add a path to record** puts a task where the path should start; recording from the remote fills it in and moves its marker to where the path really starts. A path recorded from the remote without one becomes a task by itself, and **Make the blue path a task** does it for one from before. Give it to a drone like any other task: the drone holds until you start the path, by SD or by **Fly this path**. Run Auto Allocation leaves paths alone. A task stays when its path has been flown, so that it can be flown again.
 
 **From the drone's own log.** The recording depends on the radio link. When that drops, read the flight's log on the Drones page, then run `python tools/vehicles/flown_path.py`: it takes the longest flight above 0.5 m out of the newest log and lists it on the page. `--from 40 --to 95` keeps only that part, in seconds.
 

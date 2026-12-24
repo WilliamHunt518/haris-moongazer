@@ -3,6 +3,7 @@ package server.vehicles;
 import server.Simulator;
 import server.model.Coordinate;
 import server.model.agents.Agent;
+import server.model.task.PathTask;
 import server.model.task.PatrolTask;
 import server.model.task.RegionTask;
 import server.model.task.Task;
@@ -87,7 +88,7 @@ public class FieldMission {
         if (!active) return;
         List<String> now = new ArrayList<>();
         for (Task t : new ArrayList<>(simulator.getState().getTasks()))
-            if (tasks.contains(t.getId()) && t.getAgents().isEmpty() && !simulator.getState().getTempAllocation().containsValue(t.getId())
+            if (tasks.contains(t.getId()) && t.getType() != Task.TASK_PATH && t.getAgents().isEmpty() && !simulator.getState().getTempAllocation().containsValue(t.getId())
                     && setAside.putIfAbsent(t.getId(), drone) == null) now.add(t.getId());
         if (!now.isEmpty())
             LOGGER.info(String.format("%s; FLDASD; Tasks set aside after a pack change (drone, tasks); %s; %s;", time(), drone, String.join(" ", now)));
@@ -431,13 +432,13 @@ public class FieldMission {
         // Tasks no drone has: one drawn while every drone was busy stays like this until the tasks are shared out again
         List<String> open = new ArrayList<>();
         for (server.model.task.Task t : new ArrayList<>(simulator.getState().getTasks()))
-            if (t.getAgents().isEmpty()) open.add(t.getId());
+            if (t.getAgents().isEmpty() && t.getType() != Task.TASK_PATH) open.add(t.getId());
         open.removeIf(setAside::containsKey);
         m.put("openTasks", open);
         // Every task with the drones that have it, so that the page can offer "Give Task-1 to Drone 1" by name
         List<Map<String, Object>> tasks = new ArrayList<>();
         for (Task t : new ArrayList<>(simulator.getState().getTasks())) {
-            if (t.getType() == Task.TASK_GROUND) continue;
+            if (t.getType() == Task.TASK_GROUND || t.getType() == Task.TASK_PATH) continue;         // paths: pathTasks
             Map<String, Object> x = new LinkedHashMap<>();
             x.put("id", t.getId());
             x.put("kind", t.getType() == Task.TASK_PATROL ? "patrol" : t.getType() == Task.TASK_REGION ? "area" : t.getType() == Task.TASK_WAYPOINT ? "point" : "task");
@@ -455,6 +456,14 @@ public class FieldMission {
         aside.sort(java.util.Comparator.comparing(a -> String.valueOf(a.get("id"))));
         m.put("setAside", aside);
         m.put("paths", describePaths());
+        m.put("pathTasks", describePathTasks());
+        m.put("guided", simulator.getVehicleGateway().describeGuided());
+        Map<String, Object> switches = new LinkedHashMap<>();
+        for (Map<String, Object> v : simulator.getVehicleGateway().list()) {
+            GuidedFlight.Switch s = GuidedFlight.readSwitch(switchesFile(), String.valueOf(v.get("name")));
+            if (s != null) switches.put(String.valueOf(v.get("id")), s.channel());
+        }
+        m.put("switches", switches);
         m.put("saved", describeSaved());
         save();
         return m;
@@ -482,7 +491,10 @@ public class FieldMission {
             x.put("type", t.getType());
             if (t instanceof RegionTask r) x.put("corners", coords(r.getCorners()));
             else if (t instanceof PatrolTask p) x.put("path", coords(p.getPoints()));
-            else if (t.getType() == Task.TASK_WAYPOINT || t.getType() == Task.TASK_MONITOR) x.putAll(point(t.getCoordinate()));
+            else if (t instanceof PathTask p) {
+                x.putAll(point(t.getCoordinate()));
+                x.put("flownPath", p.getPath());
+            } else if (t.getType() == Task.TASK_WAYPOINT || t.getType() == Task.TASK_MONITOR) x.putAll(point(t.getCoordinate()));
             else continue;
             tasks.add(x);
         }
@@ -672,6 +684,21 @@ public class FieldMission {
             }
             case "fly" -> gateway.flyPath(vehicle, forDrone(path(body), vehicle), SafetyPolicy.num(body, "speed", PATH_SPEED));
             case "plot" -> plot(body);
+            case "task" -> {
+                // a path as a task: one there is, or one to be recorded from about this place
+                if (limits == null) throw new VehicleGateway.Refused(409, "Set the fence first");
+                FlownPath f = body.get("path") == null ? null : path(body);
+                if (f != null && PLOTTED.equals(f.source)) throw new VehicleGateway.Refused(409, "Only a path flown with the remote can be a task so far. Fly the plotted one from its own card");
+                Coordinate at = f != null ? f.waypoints().get(0).at() : SafetyPolicy.coord(body);
+                if (at == null) throw new VehicleGateway.Refused(400, "lat and lng are needed, or a path");
+                String why = refuseTask(List.of(at));
+                if (why != null) throw new VehicleGateway.Refused(409, why);
+                PathTask t = simulator.getTaskController().createPathTask(at);
+                if (f != null) t.setPath(f.id, at);
+            }
+            case "findSwitch" -> gateway.startGuided(vehicle, switchesFile(), true, null, null, PATH_SPEED, f -> { }, () -> { });
+            case "guide" -> guide(vehicle, body);
+            case "stopGuide" -> gateway.stopGuided();
             case "delete" -> {
                 FlownPath f = path(body);
                 // put aside rather than erased: a path takes a flight to make
@@ -684,8 +711,57 @@ public class FieldMission {
                 }
                 LOGGER.info(String.format("%s; VPATH; Path deleted, kept in paths/deleted (path); %s;", time(), f.id));
             }
-            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot or delete");
+            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot, task, findSwitch, guide, stopGuide or delete");
         }
+    }
+
+    private File switchesFile() {
+        return new File(folder, "switches.json");
+    }
+
+    /**
+     * A flight worked from the remote: JSON {vehicle, task | path, speed}. The task is the one named, or else the drone's own if
+     * that is a path. With a path there is, HARIS flies it; otherwise it is recorded first.
+     */
+    private void guide(String vehicle, Map<?, ?> body) throws VehicleGateway.Refused {
+        Agent agent = simulator.getState().getAgent(vehicle);
+        Task t = body.get("task") != null ? simulator.getState().getTask(String.valueOf(body.get("task")))
+                : body.get("path") == null && agent != null ? agent.getTask() : null;
+        if (body.get("task") != null && !(t instanceof PathTask)) throw new VehicleGateway.Refused(404, "That path is no longer among the tasks");
+        PathTask task = t instanceof PathTask p ? p : null;
+        if (task != null && !task.getAgents().isEmpty() && task.getAgents().stream().noneMatch(a -> a.getId().equals(vehicle)))
+            throw new VehicleGateway.Refused(409, task.getId() + " has been given to another drone");
+        String known = task != null ? task.getPath() : body.get("path") == null ? null : String.valueOf(body.get("path"));
+        FlownPath f = known == null ? null : path(Map.of("path", known));
+        if (f != null && PLOTTED.equals(f.source)) throw new VehicleGateway.Refused(409, "Only a path flown with the remote can be flown from its switch so far. Fly the plotted one from its own card");
+        PathTask[] flying = {task};
+        simulator.getVehicleGateway().startGuided(vehicle, switchesFile(), false, f, task != null && f == null ? task.getCoordinate() : null,
+                SafetyPolicy.num(body, "speed", PATH_SPEED), kept -> {
+                    try {
+                        kept.write(pathsFolder());
+                    } catch (IOException e) {
+                        throw new RuntimeException("the path couldn't be saved: " + e.getMessage(), e);
+                    }
+                    PathTask into = task != null ? task : simulator.getTaskController().createPathTask(kept.waypoints().get(0).at());
+                    flying[0] = into;
+                    into.setPath(kept.id, kept.waypoints().get(0).at());
+                }, () -> {
+                    if (flying[0] != null) flying[0].setFlown();
+                });
+    }
+
+    private List<Map<String, Object>> describePathTasks() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Task t : new ArrayList<>(simulator.getState().getTasks())) {
+            if (!(t instanceof PathTask p)) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", t.getId());
+            m.put("path", p.getPath());
+            m.put("flown", p.isFlown());
+            m.put("drones", t.getAgents().stream().map(Agent::getId).toList());
+            out.add(m);
+        }
+        return out;
     }
 
     private List<Map<String, Object>> describePaths() {
@@ -739,9 +815,20 @@ public class FieldMission {
         return new File(folder, "packs.json");
     }
 
-    private synchronized Map<String, Map<String, Object>> packs() {
+    /**
+     * Has its own lock and calls nothing that takes another: the gateway asks for a pack while it holds its own lock, and the
+     * page's requests hold this mission's lock while they wait for the gateway's. With one lock here the two could wait for
+     * each other for ever, and HARIS would stop answering.
+     */
+    private Map<String, Map<String, Object>> packs() {
+        synchronized (packsLock) { return readPacks(); }
+    }
+
+    private final Object packsLock = new Object();
+
+    private Map<String, Map<String, Object>> readPacks() {
         if (packs == null) {
-            packs = new LinkedHashMap<>();
+            Map<String, Map<String, Object>> packs = java.util.Collections.synchronizedMap(new LinkedHashMap<>());
             try {
                 if (packsFile().isFile() && GsonUtils.fromJson(Files.readString(packsFile().toPath(), StandardCharsets.UTF_8)) instanceof Map<?, ?> m)
                     for (Map.Entry<?, ?> e : m.entrySet())
@@ -754,6 +841,7 @@ public class FieldMission {
             } catch (IOException | RuntimeException e) {
                 LOGGER.warning("Could not read " + packsFile() + ": " + e.getMessage());
             }
+            this.packs = packs;
         }
         return packs;
     }
@@ -865,6 +953,9 @@ public class FieldMission {
                     simulator.getTaskController().createRegionTask(path.get(0), path.get(1), path.get(2), path.get(3));
                 } else if (t.get("path") != null && path.size() >= 2) {
                     simulator.getTaskController().createPatrolTask(path);
+                } else if (type.intValue() == Task.TASK_PATH) {
+                    PathTask x = simulator.getTaskController().createPathTask(path.get(0));
+                    for (FlownPath f : FlownPath.list(pathsFolder(), Integer.MAX_VALUE)) if (f.id.equals(t.get("flownPath"))) x.setPath(f.id, path.get(0));
                 } else if (path.size() == 1) {
                     simulator.getTaskController().createTask(type.intValue(), path.get(0).getLatitude(), path.get(0).getLongitude());
                 } else dropped++;

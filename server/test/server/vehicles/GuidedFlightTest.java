@@ -1,0 +1,284 @@
+package server.vehicles;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import server.Simulator;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** A flight worked from the remote's three-position switch: 1000 records, 1500 is the pilot, 2000 has HARIS fly. */
+class GuidedFlightTest {
+
+    @TempDir File dir;
+    private Simulator sim;
+    private VehicleGateway g;
+    private FieldMission mission;
+    private String id, token;
+    private long now = 1_000_000;
+
+    // What the drone reports
+    private double north, alt;
+    private String control = "pilot", mode = "LOITER", refused;
+    private boolean armed = true, throttle = true;
+    private int sd = 1500, sc = 1500, handovers, asked = -1;
+    private Map<?, ?> answer = Map.of();
+
+    @BeforeAll
+    static void json() {
+        tool.GsonUtils.create();     // as the server does when it starts
+    }
+
+    @BeforeEach
+    void start() throws Exception {
+        sim = VehicleGatewayTest.mission(dir);
+        mission = sim.getFieldMission();
+        g = sim.getVehicleGateway();
+        g.now = () -> now;
+        Map<String, Object> r = g.register(report());
+        id = (String) r.get("id");
+        token = (String) r.get("token");
+    }
+
+    private Map<String, Object> report() {
+        Map<String, Object> m = new LinkedHashMap<>(VehicleGatewayTest.at(control, north, 0, alt));
+        m.put("handovers", handovers);
+        m.put("flightState", !armed ? "landed" : alt >= 1 ? "flying" : "on the ground");
+        Map<String, Object> remote = new LinkedHashMap<>();
+        remote.put("channels", List.of(1500, 1500, 1500, 1500, 1000, 1500, sc, 1999, sd));
+        remote.put("age", 0.1);
+        remote.put("used", Map.of("5", "it already does something on the drone", "7", "kept for the in-air tune", "8", "the flight mode switch"));
+        remote.put("throttleMiddle", throttle);
+        remote.put("mode", mode);
+        remote.put("ready", "LOITER".equals(mode));
+        remote.put("asked", asked);
+        remote.put("refused", refused);
+        m.put("remote", remote);
+        return m;
+    }
+
+    /** Reports four times a second for a while, as the adapter does. */
+    private void fly(double seconds) throws Exception {
+        for (int i = 0; i < Math.round(seconds * 4); i++) {
+            now += 250;
+            answer = g.telemetry(id, token, report());
+        }
+    }
+
+    private void sd(int value) throws Exception {
+        sd = value;
+        fly(1);
+    }
+
+    private String step() { return String.valueOf(g.describeGuided().get("step")); }
+
+    private String said() {
+        List<?> l = (List<?>) g.describeGuided().get("lines");
+        return String.valueOf(((Map<?, ?>) l.get(l.size() - 1)).get("text"));
+    }
+
+    private boolean askedForHandover() {
+        return answer.get("guide") instanceof Map<?, ?> m && m.get("handover") != null;
+    }
+
+    /** A drone at a path's start, with that path to fly, in the air and in Loiter, SD in the middle. */
+    private void ready() throws Exception {
+        fly(3);
+        armed = false;
+        mission.path("findSwitch", Map.of("vehicle", id));
+        fly(1);
+        for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        assertEquals("OVER", step());
+        FlownPath f = VehicleGatewayTest.flown(3);
+        g.startGuided(id, new File(new File(dir, "x"), "none"), true, null, null, 1, p -> { }, () -> { });
+        g.stopGuided();
+        File switches = new File(dir, "switches.json");
+        g.startGuided(id, switches, false, f, null, 1, p -> { }, () -> { });
+        armed = true;
+        alt = 3;
+        fly(3);
+        assertEquals("READY", step());
+    }
+
+    private void takenOver() {
+        control = "haris";
+        mode = "GUIDED";
+        handovers++;
+    }
+
+    @Test
+    void theSwitchIsFoundAndOneThatIsInUseIsRefused() throws Exception {
+        armed = false;
+        assertThrows(VehicleGateway.Refused.class, () -> mission.path("guide", Map.of("vehicle", id)));      // not known yet
+        mission.path("findSwitch", Map.of("vehicle", id));
+        fly(1);
+        sc = 1000;
+        fly(1);
+        assertTrue(((List<?>) g.describeGuided().get("lines")).toString().contains("not that one, kept for the in-air tune"));
+        sc = 1500;
+        fly(1);
+        // The search takes the present positions as its middle again, so SC back in the middle is noticed and refused as well
+        for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        assertEquals("OVER", step());
+        GuidedFlight.Switch s = GuidedFlight.readSwitch(new File(dir, "switches.json"), "Drone 1");
+        assertEquals(new GuidedFlight.Switch(9, 1000, 1500, 2000), s);
+    }
+
+    @Test
+    void towardsHandsOverAndFliesAndTheMiddleGivesItBack() throws Exception {
+        ready();
+        sd(2000);
+        fly(1);
+        assertEquals("HANDING_OVER", step());
+        assertTrue(askedForHandover());
+        takenOver();
+        fly(2.5);
+        assertEquals("FLYING", step());
+        assertEquals("mission", ((Map<?, ?>) answer.get("command")).get("type"));
+        control = "pilot";                    // the adapter gives it back as soon as the switch leaves "fly"
+        mode = "LOITER";
+        sd(1500);
+        assertEquals("READY", step());
+        assertFalse(askedForHandover());
+    }
+
+    @Test
+    void afterATakeOverNothingStartsUntilTheMiddle() throws Exception {
+        ready();
+        sd(2000);
+        fly(1);
+        takenOver();
+        fly(3);
+        assertEquals("FLYING", step());
+        control = "pilot";
+        mode = "LOITER";
+        fly(10);
+        assertEquals("MIDDLE_FIRST", step());
+        assertFalse(askedForHandover());
+        sd(1000);
+        assertEquals("MIDDLE_FIRST", step());
+        sd(1500);
+        assertEquals("READY", step());
+    }
+
+    @Test
+    void aFlickOrAKnockRightAcrossStartsNothing() throws Exception {
+        ready();
+        sd = 2000;
+        fly(0.25);                            // one report
+        sd = 1500;
+        fly(2);
+        assertEquals("READY", step());
+        sd(1000);
+        assertEquals("RECORDING", step());
+        sd(2000);                             // the middle was never seen
+        fly(5);
+        assertEquals("MIDDLE_FIRST", step());
+        assertFalse(askedForHandover());
+    }
+
+    @Test
+    void itWaitsForTheThrottleAndTheStartButNotForEver() throws Exception {
+        ready();
+        throttle = false;
+        sd(2000);
+        fly(3);
+        assertEquals("TO_START", step());
+        assertTrue(said().contains("throttle stick"));
+        throttle = true;
+        north = -6;
+        fly(8);                               // the jump counts as moving at first
+        assertEquals("TO_START", step());
+        assertTrue(said().startsWith("the start is 6 metres forward"), said());
+        fly(45);
+        assertEquals("MIDDLE_FIRST", step());
+        north = 0;
+        fly(5);
+        assertFalse(askedForHandover());
+    }
+
+    @Test
+    void aRefusedHandOverIsSaidAndASwitchLeftOverCountsForNothing() throws Exception {
+        ready();
+        sd(2000);
+        fly(1);
+        asked = ((Number) ((Map<?, ?>) answer.get("guide")).get("handover")).intValue();
+        refused = "GPS not good enough (5 satellites, HDOP 2.0)";
+        fly(0.5);
+        assertEquals("MIDDLE_FIRST", step());
+        assertTrue(said().contains("GPS not good enough"));
+        // landed: it is over, and the switch does nothing on the next flight
+        alt = 0;
+        armed = false;
+        fly(1);
+        assertEquals("OVER", step());
+        armed = true;
+        alt = 3;
+        sd(1500);
+        sd(2000);
+        fly(5);
+        assertNull(answer.get("guide"));
+    }
+
+    @Test
+    void aSwitchThatIsOnBeforeTakeOffHasToGoToTheMiddle() throws Exception {
+        ready();
+        g.stopGuided();
+        alt = 0;
+        armed = false;
+        sd = 2000;
+        fly(1);
+        g.startGuided(id, new File(dir, "switches.json"), false, VehicleGatewayTest.flown(3), null, 1, p -> { }, () -> { });
+        fly(1);
+        armed = true;
+        alt = 3;
+        fly(10);
+        assertEquals("MIDDLE_FIRST", step());
+        assertFalse(askedForHandover());
+    }
+
+    @Test
+    void beingGivenAPathNeverMovesADrone() throws Exception {
+        VehicleGatewayTest.flown(3).write(new File(dir, "paths"));
+        String path = FlownPath.list(new File(dir, "paths"), 1).get(0).id;
+        mission.path("task", Map.of("path", path));
+        String task = String.valueOf(((Map<?, ?>) ((List<?>) mission.view().get("pathTasks")).get(0)).get("id"));
+        alt = 3;
+        control = "haris";
+        handovers = 1;
+        fly(1);
+        server.Allocator a = sim.getAllocator();
+        a.putInTempAllocation(id, task, true);
+        a.confirmAllocation(sim.getState().getTempAllocation());
+        fly(2);
+        assertEquals(task, sim.getState().getAgent(id).getAllocatedTaskId());
+        assertEquals("hold", ((Map<?, ?>) answer.get("command")).get("type"));
+        a.runAutoAllocation();                // which leaves it with its path
+        assertEquals(task, sim.getState().getTempAllocation().get(id));
+        mission.path("fly", Map.of("vehicle", id, "path", path));
+        fly(0.5);
+        assertEquals("mission", ((Map<?, ?>) answer.get("command")).get("type"));
+    }
+
+    /** The page asks the mission, which asks the gateway; a report asks the gateway, which asks for the pack. */
+    @Test
+    void thePageAndTheDroneNeverWaitForEachOther() throws Exception {
+        ready();
+        throttle = false;
+        sd(2000);
+        List<Thread> threads = new ArrayList<>();
+        Thread page = new Thread(() -> { for (int i = 0; i < 1500; i++) mission.view(); });
+        Thread drone = new Thread(() -> { for (int i = 0; i < 1500; i++) try { g.telemetry(id, token, report()); g.refusePath(id, VehicleGatewayTest.flown(3), 1); } catch (Exception e) { throw new RuntimeException(e); } });
+        threads.add(page);
+        threads.add(drone);
+        for (Thread t : threads) { t.setDaemon(true); t.start(); }
+        for (Thread t : threads) { t.join(30000); assertFalse(t.isAlive(), "HARIS stopped answering"); }
+    }
+}

@@ -4,7 +4,9 @@ import server.Simulator;
 import server.model.Coordinate;
 import server.model.agents.Agent;
 import server.model.agents.AgentReal;
+import server.model.task.PathTask;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -52,6 +54,8 @@ public class VehicleGateway {
     private final Simulator simulator;
     private final Map<String, Link> links = new ConcurrentHashMap<>();
     private volatile SafetyPolicy policy;
+    private GuidedFlight guided;                                  // the one being worked from the remote, or the last one
+    java.util.function.LongSupplier now = System::currentTimeMillis;   // replaced in tests
 
     /** Server-side record of one vehicle's connection. */
     static final class Link {
@@ -176,6 +180,7 @@ public class VehicleGateway {
     /** Called when a scenario loads: the old vehicles' agents are gone, so they have to register again. */
     public synchronized void configure(Object realVehiclesJson) {
         links.clear();
+        guided = null;
         clearLayers();
         Coordinate centre = simulator.getState().getGameCentre();
         if (centre == null) centre = simulator.getState().getHubLocation();
@@ -200,6 +205,7 @@ public class VehicleGateway {
             simulator.getAgentController().deleteAgent(link.id, true);
         }
         links.clear();
+        guided = null;
         clearLayers();
         policy = p;
         LOGGER.info(String.format("%s; VCONF; Real vehicles %s; %s;", time(), p == null ? "off" : "allowed (limits)",
@@ -385,9 +391,12 @@ public class VehicleGateway {
         }
         if (link.path != null && body.get("command") instanceof Map<?, ?> c && SafetyPolicy.num(c, "id", -1) == link.pathCommand)
             link.pathReached = (int) SafetyPolicy.num(c, "reached", link.pathReached);
+        boolean guiding = guided != null && guided.vehicle.equals(id);
+        if (guiding) guided.report(link, body);
         updateCommand(link);
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("command", link.command);
+        if (guiding && !guided.isOver()) resp.put("guide", guided.forAdapter());
         return resp;
     }
 
@@ -542,7 +551,7 @@ public class VehicleGateway {
             m.put("link", l.agent.getLink());
             m.put("control", l.agent.getControl());
             m.put("needsHandover", l.needsHandover);
-            m.put("awaitingGo", l.awaitGo && l.agent.getAllocatedTaskId() != null);
+            m.put("awaitingGo", l.awaitGo && l.agent.getAllocatedTaskId() != null && !(l.agent.getTask() instanceof PathTask));
             SafetyPolicy p = policy;
             if (p != null) m.put("battery", battery(l, p));
             m.put("flyingHeight", policy == null ? null : flyingHeight(l.id));
@@ -786,6 +795,62 @@ public class VehicleGateway {
         }
     }
 
+    // ----- A flight worked from a switch on the remote (GuidedFlight) -----
+
+    long clock() { return now.getAsLong(); }
+
+    void guidedSaid(String id, String text) {
+        Link l = links.get(id);
+        LOGGER.info(String.format("%s; VGUIDE; Said to the pilot (id, words); %s; %s;", time(), id, text));
+        if (l != null) note(l, "VGUIDE", "Said: " + text);
+    }
+
+    /**
+     * Starts one: finding the switch (learn), recording a path (path is null; from is where, if that is known) and then
+     * flying it, or flying a path there is. Whoever starts it is at the laptop; the rest is done from the remote.
+     */
+    synchronized void startGuided(String id, File switches, boolean learn, FlownPath path, Coordinate from, double speed,
+                                  java.util.function.Consumer<FlownPath> kept, Runnable flown) throws Refused {
+        Link l = linkOr404(id);
+        if (policy == null) throw new Refused(409, "Set the fence first");
+        if (guided != null && !guided.isOver()) throw new Refused(409, "One is going on already, with " + guided.name + ". Press Stop first");
+        if (!"ok".equals(l.agent.getLink())) throw new Refused(409, "The drone's link is " + l.agent.getLink());
+        if (!learn) {
+            if (GuidedFlight.readSwitch(switches, l.name) == null) throw new Refused(409, "HARIS doesn't know the switch on this remote yet. Press Find the switch first");
+            if (!(speed >= SLOWEST && speed <= policy.maxSpeed))
+                throw new Refused(400, String.format("The speed must be from %.1f to %.1f m/s", SLOWEST, policy.maxSpeed));
+            if ("haris".equals(l.agent.getControl())) throw new Refused(409, "HARIS has the drone. Take it back first");
+            if (l.recording != null) throw new Refused(409, "It is being recorded already");
+            String why = path == null ? null : path.problem(policy);
+            if (why != null) throw new Refused(409, "Not started: " + why);
+        }
+        guided = new GuidedFlight(this, id, l.name, switches, learn, path, from, speed, kept, flown,
+                guided == null ? 0 : guided.asked(), guided == null ? 0 : guided.lastLine());
+        LOGGER.info(String.format("%s; VGUIDE; Guided flight started (id, what); %s; %s;", time(), id, learn ? "find the switch" : path == null ? "record" : path.id));
+        note(l, "VGUIDE", "Guided flight started");
+    }
+
+    /** Stopped on the laptop. If HARIS is flying the path, the drone holds, and the switch or the mode switch takes it back. */
+    synchronized void stopGuided() throws Refused {
+        if (guided == null || guided.isOver()) return;
+        Link l = links.get(guided.vehicle);
+        guided.end("Stopped on the laptop");
+        if (l == null) return;
+        if (l.path != null) operatorCommand(l.id, "hold");
+        l.recording = null;
+        LOGGER.info(String.format("%s; VGUIDE; Guided flight stopped on the laptop (id); %s;", time(), l.id));
+    }
+
+    synchronized Map<String, Object> describeGuided() {
+        return guided == null || !links.containsKey(guided.vehicle) ? null : guided.describe();
+    }
+
+    /** The name a vehicle goes by, or null. */
+    synchronized String nameOf(String id) {
+        Link l = links.get(id);
+        return l == null ? null : l.name;
+    }
+
     // ----- Battery -----
 
     static final double CLIMB_MS = 1.5, DESCENT_MS = 1.0;   // assumed rates, on the slow side
@@ -833,7 +898,7 @@ public class VehicleGateway {
         synchronized (l.agent.getRoute()) {
             route = new ArrayList<>(l.agent.getRoute());
         }
-        if (l.agent.getTask() != null && !route.isEmpty()) {
+        if (l.agent.getTask() != null && !(l.agent.getTask() instanceof PathTask) && !route.isEmpty()) {
             double height = flyingHeight(l.id), metres = 0;
             Coordinate at = l.agent.getCoordinate();
             for (Coordinate c : route) {
@@ -1148,6 +1213,9 @@ public class VehicleGateway {
         } else if (link.override != null) {
             cmd.put("type", link.override);
             sig = link.override;
+        } else if (link.agent.getTask() instanceof PathTask) {
+            cmd.put("type", "hold");             // a path is started by a person, never by being given to a drone
+            sig = "hold";
         } else {
             List<Map<String, Object>> wps = new ArrayList<>();
             String reason = null;
