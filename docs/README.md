@@ -10,6 +10,7 @@
 | [HARIS Studio](studio.md) | Building study interfaces from the scenario file: views, panels, world maps, drone types |
 | [REST API](api.md) | Every HTTP endpoint |
 | [Online demo hosting](hosting.md) | The Fly.io demo: the gateway, settings, deployment, cost |
+| [Testing](testing.md) | What is checked automatically and when, running the checks yourself, and what only a real drone can show |
 | [Contributing](../CONTRIBUTING.md) | Branches, CI, and the rules for changes |
 | [Camera and video feeds](video-feeds.md) | Recorded and live drone camera feeds in View Scans, snapshots, and the MediaMTX relay |
 | [SARD detector demo](sard-demo.md) | View Scans with real drone images and a trained person detector; model and images downloaded separately |

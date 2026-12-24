@@ -182,3 +182,6 @@ __pycache__/
 # SARD detector demo (docs/sard-demo.md): the downloaded model and images, and the scans prepared from them
 local-data/
 server/web/images/SARD/
+
+# Installed to run tools/browser/check_pages.js
+node_modules/
