@@ -68,7 +68,7 @@ public class Allocator {
 
         List<Agent> newAgentsToAllocate = new ArrayList<>();
         for (Agent agent : agentsToAllocate) {
-            if (agent.isManuallyControlled() || agent.isTimedOut() || (agent instanceof AgentHub) || (agent instanceof AgentProgrammed)) {
+            if ((agent.isManuallyControlled() && !agent.takesTasks()) || agent.isTimedOut() || (agent instanceof AgentHub) || (agent instanceof AgentProgrammed)) {
                 // Remove
             } else if (agent.getTask() != null && agent.getTask().getType() == Task.TASK_DEEP_SCAN && ((DeepScanTask) agent.getTask()).hasAgentScanned(agent)) {
                 // Remove, but reassign own task

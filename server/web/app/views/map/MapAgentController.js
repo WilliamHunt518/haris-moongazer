@@ -346,7 +346,7 @@ var MapAgentController = {
     },
     onAgentMarkerDrag: function (marker) {
         var agent = this.state.agents.get(marker.id);
-        if(this.state.getEditMode() === 2 && !agent.isTimedOut() && !agent.getManuallyControlled()) {
+        if(this.state.getEditMode() === 2 && !agent.isTimedOut() && (!agent.getManuallyControlled() || agent.get("takesTasks"))) {
             //Agent marker dragging is used for manual allocation
             MapAgentController.isManuallyAllocating = true;
 

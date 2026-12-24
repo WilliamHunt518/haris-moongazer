@@ -52,6 +52,8 @@ public abstract class Agent extends MObject implements Serializable {
     // How the agent gets about (scenario "movement"); GROUND and WATER follow the scenario's terrain
     protected Movement movement = Movement.AIR;
     private boolean manuallyControlled = false;
+    // A real drone that its pilot is flying, or that waits on the ground: not HARIS's to move, but it can be given a task
+    private boolean takesTasks = false;
     protected final List<Coordinate> route;
     private final List<Coordinate> tempRoute;
     protected double speed;
@@ -186,6 +188,14 @@ public abstract class Agent extends MObject implements Serializable {
 
     public boolean isManuallyControlled() {
         return manuallyControlled;
+    }
+
+    public boolean takesTasks() {
+        return takesTasks;
+    }
+
+    public void setTakesTasks(boolean takesTasks) {
+        this.takesTasks = takesTasks;
     }
 
     public void toggleManualControl() {

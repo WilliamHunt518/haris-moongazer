@@ -18,6 +18,10 @@ public class PatrolTask extends Task {
     protected final Map<String, Integer> lastPointMap;
     protected final List<Agent> workingAgents;
     private double totalPathDistance;
+    // Full laps flown: a drone adds one each time it comes back to the start having passed every point since it joined
+    // or since its last lap. A drone that joins partway does not add one at its first pass of the start.
+    private int laps;
+    private final Map<String, Integer> pointsPassed = new HashMap<>();
 
     public PatrolTask(String id, int type, List<Coordinate> points, Coordinate centrePoint) {
         super(id, type, centrePoint);
@@ -40,12 +44,15 @@ public class PatrolTask extends Task {
         for (Agent agent : getAgents()) {
             if(agent.isWorking() && !workingAgents.contains(agent)) {
                 lastPointMap.put(agent.getId(), points.indexOf(getPreviousPoint(agent)));
+                pointsPassed.put(agent.getId(), 0);
                 workingAgents.add(agent);
             }
             if(agent.isWorking()) {
                 updateAgentRoute(agent);
-                if(agent.isCurrentDestinationReached())
+                if(agent.isCurrentDestinationReached()) {
                     lastPointMap.put(agent.getId(), lastPointMap.get(agent.getId()) < points.size() - 1 ? lastPointMap.get(agent.getId()) + 1 : 0);
+                    countLap(agent);
+                }
             }
             else
                 workingAgents.remove(agent);
@@ -139,6 +146,26 @@ public class PatrolTask extends Task {
             route.addAll(points.subList(lastPointMap.get(agent.getId()) + 1, points.size()));
         route.addAll(points.subList(0, lastPointMap.get(agent.getId()) + 1));
         agent.setRoute(route);
+    }
+
+    /**
+     * The agent has just reached the point lastPointMap now names. A patrol drawn on the map ends on its start point
+     * again, and reaching that closing point is the lap; one given as an open list closes by going back to its first.
+     */
+    private void countLap(Agent agent) {
+        int at = lastPointMap.get(agent.getId());
+        boolean closed = points.size() > 1 && points.get(0).getDistance(points.get(points.size() - 1)) < 0.01;
+        if (closed && at == 0) return;                       // the start again: counted as the closing point
+        int corners = closed ? points.size() - 1 : points.size();
+        int passed = pointsPassed.merge(agent.getId(), 1, Integer::sum);
+        if (at == (closed ? points.size() - 1 : 0)) {
+            if (passed >= corners) laps++;
+            pointsPassed.put(agent.getId(), 0);
+        }
+    }
+
+    public int getLaps() {
+        return laps;
     }
 
     public List<Coordinate> getPoints() {
@@ -290,6 +317,7 @@ public class PatrolTask extends Task {
     public JsonObject serialize(JsonSerializationContext context) {
         JsonObject jsonObj = super.serialize(context);
         jsonObj.add("points", context.serialize(points));
+        jsonObj.add("laps", context.serialize(laps));
         return jsonObj;
     }
 
