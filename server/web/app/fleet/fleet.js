@@ -222,19 +222,20 @@
         }}, t.chosen ? "Show what changing to this would do" : "Show what these would change");
         var ready = function () { show.disabled = !(props.value && cells.value); };
         props.addEventListener("change", ready); cells.addEventListener("change", ready);
-        var state = t.goingBack ? el("p", {class: "fl-trouble"}, "The starting values are coming off this drone. The changes above put back what it had before them. Tick the box there and press Write.")
+        var state = asks(t) ? whichIsRight(t, "starting-values", ask)
+            : t.goingBack ? el("p", {class: "fl-trouble"}, "The starting values are coming off this drone. The changes above put back what it had before them. Tick the box there and press Write.")
             : !t.chosen ? el("p", {}, "None chosen for this drone yet.")
             : t.on ? el("p", {}, el("strong", {}, "On this drone: "), t.says + ".")
             : el("p", {}, el("strong", {}, "Chosen, not written yet: "), t.says + ". The changes are listed above and wait for you to press Write.");
-        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on) || answering(c, "starting-values"))}, el("summary", {}, "Starting values for tuning"),
+        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on && t.pending) || asks(t) || answering(c, "starting-values"))}, el("summary", {}, "Starting values for tuning"),
             el("p", {class: "fl-small"}, "A new drone flies on general-purpose values. ArduPilot's manual gives better ones to start from, by propeller size and battery. They are a place to start: the real tune comes from flights, read with “After a flight”."),
             state,
             el("div", {class: "fl-fields"}, el("label", {}, "Propellers", props), el("label", {}, "Battery", cells), el("label", {}, "Did it shake or wobble in a hover?", halved)),
             el("div", {class: "fl-actions"}, show,
                 t.chosen && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("own", {set: "starting-values", on: false}), this); }}, t.canPutBack ? "Take them off and put back what it had" : "Take them off its record") : null,
-                t.chosen && !t.on && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("own", {set: "starting-values", keep: true}), this); }}, "Keep what the drone has now instead") : null),
+                t.chosen && !t.on && t.pending && !t.goingBack ? el("button", {type: "button", onclick: function () { act(ask("own", {set: "starting-values", keep: true}), this); }}, "Keep what the drone has now instead") : null),
             answer(c, t, "starting-values"),
-            t.chosen && !t.on && !t.goingBack ? el("p", {class: "fl-small"}, "“Keep what the drone has now” is for after a tune in the air, which changes the gains on purpose: it makes the drone's present values the agreed ones, and writes nothing.") : null,
+            t.chosen && !t.on && t.pending && !t.goingBack ? el("p", {class: "fl-small"}, "“Keep what the drone has now” is for after a tune in the air, which changes the gains on purpose: it makes the drone's present values the agreed ones, and writes nothing.") : null,
             t.chosen && t.from ? el("p", {class: "fl-small"}, "These were on the drone before this page kept a record. What it had before comes from its backup “" + t.from + "”.") : null,
             t.on && !t.canPutBack ? el("p", {class: "fl-small"}, "HARIS has no record of what this drone had before these values, so taking them off changes nothing on the drone. Load a backup for that.") : null,
             el("p", {class: "fl-small"}, "Choosing writes nothing. The card shows what would change and waits for you to tick the box and press Write. After any change here, the next flight is a level hover at about 1.5 m for 30 seconds in calm air, in AltHold (mode switch in the middle)."));
@@ -259,8 +260,24 @@
     }
     function answering(c, name) { return !!(asked[c.key] && asked[c.key].set === name); }
 
+    /** A set that was on this drone, and the drone has something else now. Someone changed it on purpose with another tool, or
+     *  by mistake: HARIS can't know which, so it offers neither as a change to write and asks. */
+    function whichIsRight(t, name, ask) {
+        return el("div", {class: "fl-trouble", role: "status"},
+            el("strong", {}, "The drone no longer has what was chosen here. Which is right? "),
+            "Nothing will be written unless you choose the second button, and then only after you have seen the changes and pressed Write.",
+            el("div", {class: "fl-scroll"}, el("table", {},
+                el("thead", {}, el("tr", {}, el("th", {}, "Setting"), el("th", {}, "On the drone now"), el("th", {}, "Chosen here before"))),
+                el("tbody", {}, t.differs.map(function (d) { return el("tr", {}, el("td", {}, d.what), el("td", {}, d.now), el("td", {}, d.kept)); })))),
+            el("div", {class: "fl-actions"},
+                el("button", {type: "button", class: "main", onclick: function () { act(ask("own", {set: name, keep: true}), this); }}, "The drone is right: keep what it has"),
+                el("button", {type: "button", onclick: function () { act(ask("own", {set: name, again: true}), this); }}, "My earlier choice is right: show the changes")));
+    }
+    function asks(t) { return !!(t.chosen && !t.on && !t.pending && !t.goingBack && t.differs && t.differs.length); }
+
     // The words and the take-off button that every set of a drone's own has
-    function ownState(t, name, what) {
+    function ownState(t, name, what, ask) {
+        if (asks(t)) return whichIsRight(t, name, ask);
         return t.goingBack ? el("p", {class: "fl-trouble"}, what + " coming off this drone. The changes above put back what it had before. Tick the box there and press Write.")
             : !t.chosen ? null
             : t.on ? el("p", {}, el("strong", {}, "On this drone: "), t.says + ".")
@@ -278,15 +295,16 @@
         var cells = el("select", {}, el("option", {value: ""}, "Choose"), [1, 2, 3, 4, 5, 6, 8, 10, 12, 14].map(function (n) { return el("option", {value: n, selected: n === was.cells}, n + (n === 1 ? " cell" : " cells")); }));
         var low = el("input", {type: "number", min: 10, max: 30000, step: 10, value: was.low || "", placeholder: was.capacity ? String(Math.round(was.capacity * 0.35)) : "35% of the capacity"});
         capacity.addEventListener("input", function () { low.placeholder = Number(capacity.value) >= 100 ? String(Math.round(Number(capacity.value) * 0.35)) : "35% of the capacity"; });
+        var critical = el("input", {type: "number", min: 10, max: 30000, step: 10, value: was.critical || "", placeholder: "as the drone has it"});
         var show = el("button", {type: "button", class: t.chosen ? "" : "main", disabled: !t.chosen, onclick: function () {
-            act(ask("own", {set: "battery", capacity: Number(capacity.value), cells: Number(cells.value), low: Number(low.value) || null}), this);
+            act(ask("own", {set: "battery", capacity: Number(capacity.value), cells: Number(cells.value), low: Number(low.value) || null, critical: Number(critical.value) || null}), this);
         }}, "Show what these would change");
         var ready = function () { show.disabled = !(Number(capacity.value) >= 100 && cells.value); };
         capacity.addEventListener("input", ready); cells.addEventListener("change", ready);
-        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on) || answering(c, "battery"))}, el("summary", {}, "Battery"),
+        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on && t.pending) || asks(t) || answering(c, "battery"))}, el("summary", {}, "Battery"),
             el("p", {class: "fl-small"}, "What counts as a low battery depends on the pack, so it is set for each drone: 3.6 V a cell is low, 3.5 V critical, it won't arm under 4.0 V a cell, and 35% of the capacity left also counts as low unless you type another figure. A low battery makes the drone land or come home by itself."),
-            ownState(t, "battery", "The battery settings are") || el("p", {}, "None chosen for this drone yet."),
-            el("div", {class: "fl-fields"}, el("label", {}, "Capacity in mAh", capacity), el("label", {}, "Cells", cells), el("label", {}, "Low with this many mAh left", low)),
+            ownState(t, "battery", "The battery settings are", ask) || el("p", {}, "None chosen for this drone yet."),
+            el("div", {class: "fl-fields"}, el("label", {}, "Capacity in mAh", capacity), el("label", {}, "Cells", cells), el("label", {}, "Low with this many mAh left", low), el("label", {}, "Critical with this many mAh left", critical)),
             el("div", {class: "fl-actions"}, show, ownOff(t, "battery", ask)),
             answer(c, t, "battery"),
             t.chosen && t.from ? el("p", {class: "fl-small"}, "These were on the drone before this page kept a record. What it had before comes from its backup “" + t.from + "”.") : null,
@@ -296,9 +314,9 @@
     // Noise filter: aimed at the motor noise measured in the newest flight log. Choosing writes nothing
     function noiseFilter(c, ask) {
         var t = c.own["noise-filter"], m = t.measured;
-        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on) || answering(c, "noise-filter"))}, el("summary", {}, "Noise filter"),
+        return el("details", {open: !!(t.goingBack || (t.chosen && !t.on && t.pending) || asks(t) || answering(c, "noise-filter"))}, el("summary", {}, "Noise filter"),
             el("p", {class: "fl-small"}, "The motors shake the gyro at a pitch that rises with the throttle. A filter that follows the throttle takes that out, which is what lets the drone be tuned tighter later. It is aimed using a hover from “After a flight”."),
-            ownState(t, "noise-filter", "The noise filter is") || el("p", {}, "Not set for this drone yet."),
+            ownState(t, "noise-filter", "The noise filter is", ask) || el("p", {}, "Not set for this drone yet."),
             m ? el("p", {}, "The newest flight log shows the motor noise at " + m.freq + " Hz, at " + t.at + "% throttle" + (t.chosen && t.chosen.freq === m.freq ? ", which is what the filter is aimed at." : "."))
               : el("p", {class: "fl-small"}, t.on ? "To aim it again, it needs a hover recorded before filtering. " + t.why : t.why),
             el("div", {class: "fl-actions"},
@@ -344,7 +362,7 @@
         var ready = function () { show.disabled = !(channel.value && axes.value); };
         channel.addEventListener("change", ready); axes.addEventListener("change", ready);
         body.push(el("h4", {}, "3. The switch and what to tune"),
-            ownState(t, "tune-in-the-air", "The tune in the air is") || el("p", {}, "Not set up on this drone yet."),
+            ownState(t, "tune-in-the-air", "The tune in the air is", ask) || el("p", {}, "Not set up on this drone yet."),
             el("div", {class: "fl-fields"}, el("label", {}, "A spare switch on the remote", channel), el("label", {}, "That switch has", positions), el("label", {}, "Tune", axes)),
             el("div", {class: "fl-actions"}, show, ownOff(t, "tune-in-the-air", ask)),
             answer(c, t, "tune-in-the-air"),

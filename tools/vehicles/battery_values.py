@@ -15,6 +15,7 @@ LOW_LEFT = 0.35                             # the share of the capacity that cou
 LABELS = {
     "BATT_CAPACITY": ("Battery capacity", "mAh"),
     "BATT_LOW_MAH": ("Capacity left that counts as low", "mAh"),
+    "BATT_CRT_MAH": ("Capacity left that counts as critical", "mAh"),
     "BATT_FS_VOLTSRC": ("Voltage used for the low-battery check", None),
     "BATT_LOW_VOLT": ("Voltage that counts as low", "V"),
     "BATT_CRT_VOLT": ("Voltage that counts as critical", "V"),
@@ -40,7 +41,24 @@ def choice(x, known=None):
             return None
         if low != default_low(capacity):
             c["low"] = low
+    if x.get("critical") not in (None, "", 0):
+        try:
+            critical = int(x["critical"])
+        except (TypeError, ValueError):
+            return None
+        if not 0.05 * capacity <= critical < (c.get("low") or default_low(capacity)):     # the last resort comes after "low"
+            return None
+        c["critical"] = critical
     return c
+
+
+def read(params):
+    """The choice that a drone's present values amount to, or None if they aren't a pack this page could have set."""
+    try:
+        cells = round(params["BATT_LOW_VOLT"] / LOW)
+        return choice({"capacity": params["BATT_CAPACITY"], "cells": cells, "low": params["BATT_LOW_MAH"], "critical": params.get("BATT_CRT_MAH")})
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def default_low(capacity):
@@ -49,10 +67,13 @@ def default_low(capacity):
 
 def values(c, params):
     return {"BATT_CAPACITY": float(c["capacity"]), "BATT_LOW_MAH": float(c.get("low") or default_low(c["capacity"])),
+            # The critical charge is left as the drone has it unless a figure is given
+            **({"BATT_CRT_MAH": float(c["critical"])} if c.get("critical") else {}),
             "BATT_FS_VOLTSRC": 1.0,             # the voltage with the sag under load taken out, so a hard climb isn't a low battery
             "BATT_LOW_VOLT": round(LOW * c["cells"], 2), "BATT_CRT_VOLT": round(CRITICAL * c["cells"], 2),
             "BATT_ARM_VOLT": round(TO_ARM * c["cells"], 2)}
 
 
 def says(c):
-    return "%d mAh, %d cell%s, low with %d mAh left" % (c["capacity"], c["cells"], "" if c["cells"] == 1 else "s", c.get("low") or default_low(c["capacity"]))
+    return "%d mAh, %d cell%s, low with %d mAh left%s" % (c["capacity"], c["cells"], "" if c["cells"] == 1 else "s", c.get("low") or default_low(c["capacity"]),
+                                                          ", critical with %d mAh left" % c["critical"] if c.get("critical") else "")

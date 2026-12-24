@@ -67,6 +67,22 @@ def trail(text, busy=False):
     elif text:
         TRAIL.append([time.strftime("%H:%M:%S"), text, 1])
         print("%s  %s" % (TRAIL[-1][0], text), flush=True)
+        keep(text)
+
+
+KEPT = {"folder": None}
+
+
+def keep(text):
+    """Every details line also goes to a file for the day (helper-log/2026-12-24.log in the data folder), so that what was written
+    to a drone, and when, outlasts a restart of this helper. The lines have no positions or keys in them (see trail)."""
+    if KEPT["folder"]:
+        try:
+            Path(KEPT["folder"]).mkdir(parents=True, exist_ok=True)
+            with open(Path(KEPT["folder"]) / (time.strftime("%Y-%m-%d") + ".log"), "a", encoding="utf-8") as f:
+                f.write("%s  %s\n" % (time.strftime("%H:%M:%S"), text))
+        except OSError:
+            pass                                    # a full disk mustn't stop the helper
 
 
 class Ports:
@@ -358,7 +374,7 @@ class Bench:
             (known.get("setUndo") or {}).pop(i, None)
         if back:
             book.save()
-        if known and self.own_seen(known, params):
+        if known and self.own_seen(known, params) | own_sets.settle(known, params):
             book.save()
         wanted = ds.changes(params, self.profile.values(known), self.profile, board.firmware)
         clash = book.owner(board.sysid, other_than=board.id)
@@ -431,8 +447,12 @@ class Bench:
         out = {}
         for m in own_sets.ALL:
             t = known.get(m.KEY) or {}
-            on = bool(t) and all(p in params and ds.same(params[p], v) for p, v in (t.get("all") or t["values"]).items())
-            out[m.NAME] = {"chosen": {k: v for k, v in t.items() if k not in ("values", "all", "when", "beforeFrom")} if t else None,
+            on = own_sets.on(t, params)
+            # Settled once, and the drone has something else now: not HARIS's to put right. The card asks which is right
+            differs = [{"what": self.profile.about(p)["what"], "kept": self.profile.show(p, v), "now": self.profile.show(p, params[p])}
+                       for p, v in (t.get("values") or {}).items() if p in params and not ds.same(params[p], v)] if t and not t.get("pending") else []
+            out[m.NAME] = {"chosen": {k: v for k, v in t.items() if k not in own_sets.META} if t else None,
+                           "pending": bool(t.get("pending")), "differs": differs,
                            "says": m.says(t) if t else None, "on": on, "when": t.get("when"), "from": t.get("beforeFrom"),
                            "more": len(t.get("all") or {}) - len(t.get("values") or {}) if t else 0,
                            "count": len(t.get("values") or {}),
@@ -525,13 +545,21 @@ class Bench:
             if x.get("keep") is True and known.get(m.KEY):
                 # The drone was changed on purpose somewhere else (an in-air tune, say): what it has now becomes what is agreed
                 t = known[m.KEY]
-                t["all"] = dict(t.get("all") or t["values"], **{p: params[p] for p in t["values"] if p in params})
+                read = m.read(params) if hasattr(m, "read") else None
+                if read and all(p in params and ds.same(params[p], v) for p, v in m.values(read, params).items()):
+                    # The drone's values make sense as a choice of their own (another pack, say): the record says that one
+                    for k in [k for k in t if k not in own_sets.META]:
+                        t.pop(k)
+                    t.update(read, all=m.values(read, params))
+                else:
+                    t["all"] = dict(t.get("all") or t["values"], **{p: params[p] for p in t["values"] if p in params})
                 t["values"] = {p: v for p, v in t["all"].items() if p in params}
-                t["kept"] = time.strftime("%Y-%m-%d %H:%M")
+                t["kept"], t["pending"] = time.strftime("%Y-%m-%d %H:%M"), False
                 book.save()
                 trail("%s: what %s has now is kept as agreed. Nothing was written" % (m.TITLE, known["name"]))
                 return self.show(key, board, book, params)
-            c = m.choice(x, known)
+            # "My choice is right": the choice already kept, asked for again after the drone was found to differ
+            c = m.choice(dict({k: v for k, v in (known.get(m.KEY) or {}).items() if k not in own_sets.META}, **x) if x.get("again") else x, known)
             if not c:
                 raise ds.Problem(m.ASK)
             if getattr(m, "refuse", None) and m.refuse(c, params):
@@ -545,7 +573,9 @@ class Bench:
                 if old:
                     undo[m.NAME] = old
             back.pop(m.NAME, None)
-            known[m.KEY] = dict(c, values=values, all=everything, when=time.strftime("%Y-%m-%d %H:%M"), beforeFrom=source)
+            # Asked for by a press: from now until the drone has it, the card lists it among the changes to write
+            known[m.KEY] = dict(c, values=values, all=everything, when=time.strftime("%Y-%m-%d %H:%M"), beforeFrom=source,
+                                pending=not all(p in params and ds.same(params[p], v) for p, v in everything.items()))
             known.update(setUndo=undo, putBack=back)
             book.save()
             trail("%s chosen for %s: %s. Nothing was written" % (m.TITLE, known["name"], m.says(c)))
@@ -658,6 +688,9 @@ class Bench:
                     was[i] = old
             drone = dict(drone, setUndo=was)
             ds.remember(book, board, drone, params, undo={p: params[p] for p in wanted})
+            if wanted:
+                trail("Write pressed on the card of %s: %d settings. %s" % (drone["name"], len(wanted),
+                      "; ".join("%s %s -> %s" % (p, ds.number(params[p]), ds.number(v)) for p, v in sorted(wanted.items()))))
             after = ds.write_all(board, wanted, params, self.profile) if wanted else params
             ds.remember(book, board, drone, after, undo={p: params[p] for p in wanted})
             self.show(key, board, book, after, replug=bool(wanted), done="%d settings were written and read back."
@@ -1063,6 +1096,8 @@ def main():
     ap.add_argument("--fake-ports", help=argparse.SUPPRESS)     # for the checks: a JSON file standing in for this computer's serial ports
     a = ap.parse_args()
     a.server = a.server.rstrip("/")
+    KEPT["folder"] = Path(a.data) / "helper-log"
+    trail("The helper has started. Its details lines are kept in %s" % KEPT["folder"])
     Fleet(a).run()
 
 
