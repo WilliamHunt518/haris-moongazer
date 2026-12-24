@@ -158,6 +158,16 @@ A mission built on the spot, with no scenario file ([real vehicles](real-vehicle
 
 While such a mission runs, `POST /tasks`, `/tasks/patrol` and `/tasks/region` answer **409** with the reason for a task that is outside the fence, or in or across a no-fly area.
 
+## Weather (`/weather`)
+
+Weather at the hub of a mission built on the spot ([real vehicles](real-vehicles.md#weather)). Only from the computer that runs HARIS, never in the online demo.
+
+| Method | Path | Params | Description |
+|---|---|---|---|
+| GET | `/weather` | | `{active: false}` without a hub. Otherwise `{level, missing, warnings, limits, forecast, radar}`, at once, from what was last fetched; asking starts a fetch when one is due. `level` is `good`, `careful`, `warn` or `unknown` (something is missing or old: never treat it as good). Each warning is `{kind, level, text, say}` |
+| GET | `/weather/radar/<time>/<z>/<x>/<y>.png` | | A 512 px radar tile for one of `radar.frames`, zoom 0 to 7. **404** when there is none |
+| POST | `/weather/limits` | JSON `{gustGood, gustMax}` | Gust limits in miles an hour. Needs the header `X-HARIS-Mission` |
+
 ## Legacy
 
 These remain from HutSim. They are kept but are not used by the Moongazer interface. See [real drones and manual control](legacy/real-drones.md).

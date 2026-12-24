@@ -299,6 +299,25 @@ The mission is saved after every change to `local-data/missions/last.json`, on t
 
 Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the panel, fly to a task, fence locked in the air). The tree heights were read for real (Southampton Common, where they match the photograph); the OpenStreetMap part was tested on a made-up answer only. Not yet tried outdoors. It needs the Google map, so it needs an internet connection for now.
 
+### Weather
+
+The **Weather** card at the top of the Mission panel, and one line in the strip that shows on every tab. It appears once the hub is placed. **It only warns:** it never refuses a hand-over, stops a task or moves a drone, and nothing that flies a drone waits for it.
+
+| What | Source | Limits of it |
+|---|---|---|
+| Gusts, wind and rain, hour by hour | [Open-Meteo](https://open-meteo.com/en/docs/ukmo-api), the Met Office 2 km model in the UK (elsewhere, its best model for the place). No key, for non-commercial use. CC BY 4.0; Met Office data CC BY-SA 4.0 | A forecast for the area at 10 m above open ground, from a model run several hours old. Fetched every 15 minutes |
+| Rain radar for the last 2 hours | [RainViewer](https://www.rainviewer.com/api/weather-maps-api.html). No key, for personal and educational use | A picture every 10 minutes, about 400 m to a pixel. No forecast. Fine drizzle can be missed, and some echoes never reach the ground |
+
+- **Gust limits**, set in the card and kept in `local-data/weather/limits.json`: fine up to 15 mph, marginal up to 20, a warning above. These are a rule of thumb for a small drone, not its maker's figures.
+- **Rain** in the forecast is marginal from 0.1 mm in the hour and a warning from 0.5 mm. On the radar, rain within 2 km is a warning; within 10 km, or closing in and due within 45 minutes, it is marginal (a warning at 15 minutes or less). The arrival time only assumes that the nearest edge keeps coming at the speed of the last half hour.
+- **The card is green only when everything is known and within the limits:** a forecast for this hour fetched in the last 2 hours, and a radar picture from the last 30 minutes of a place the radar reaches. Otherwise it is grey and says what is missing, why, and how old the last data is. A warning from the half that still works is kept.
+- **Aloud**, when the readouts are on: "Weather, gusts 24 miles an hour, above your limit", once for each new warning, and "Weather, no longer up to date" when the data stops.
+- **Show the rain on the big map** zooms the map out and lays the radar over it; press it again to go back to the mission.
+- **What is sent:** the HARIS server asks Open-Meteo for a position rounded to 0.1 degree (about 10 km) and RainViewer for map tiles about 200 km across, never the exact spot.
+- **On a phone's hotspot** many people can share one internet address, so Open-Meteo may answer that it has had too many requests. The card then says "No wind forecast" and HARIS tries again after 15 minutes.
+
+To rehearse bad weather, run `python tools/vehicles/fake_weather.py gusty` (or `shower`, `rain`, `building`, `nowind`, `noradar`) and start HARIS with `JAVA_OPTS=-Dharis.weather=http://localhost:8099`. The page then says **PRETEND WEATHER**. The code is `server.vehicles.Weather`, `server.vehicles.RainRadar` and `app/weather.js`.
+
 ### Repeat a path you have flown
 
 Card 4 of the Mission panel. You fly a path with the remote; HARIS then flies the same path, once. It suits a first flight under HARIS, because HARIS only goes where the drone has just been.
