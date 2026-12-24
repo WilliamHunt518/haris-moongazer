@@ -103,6 +103,10 @@ TOO_LONG = 15.0                  # seconds over the time a leg should take, befo
 FLOWN_FLOOR = 1.0                # the lowest a path that was flown with the remote is repeated at, whatever the mission's own minimum
 CHANNEL_SETTINGS = ["FLTMODE_CH", "RCMAP_ROLL", "RCMAP_PITCH", "RCMAP_THROTTLE", "RCMAP_YAW"] + ["RC%d_OPTION" % i for i in range(5, 17)]
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
+# Telling a fresh pack from the one that set off the battery failsafe, once the drone has been off and on
+CHARGE_RISE = 0.05                          # the charge must be this much higher than at the failsafe
+FULL_CELL, FRESH_CELL, RISE_CELL = 4.25, 4.0, 0.1   # volts a cell: never above, a fresh pack, and more than a tired pack recovers
+FRESH_WAIT = 20                             # seconds for the readings to settle after it is switched on
 LINK_GONE = 15.0                 # seconds without the drone: when it comes back, the pilot must hand it over again
 
 
@@ -222,6 +226,12 @@ class Drone:
         self.low_battery = False
         self.low_charge = None              # the charge it reported then, if it reports one
         self.maybe_fresh = False            # it has been off since: the next charge reading decides
+        # A failsafe that trips on voltage can come with the charge still near 100%, and then no charge can be higher.
+        # The voltage decides in that case (fresh_by_voltage).
+        self.volts = self.most_volts = None # now, and the highest seen, which tells how many cells the pack has
+        self.low_volts = None               # the highest at rest since the failsafe, or in the air as it went off
+        self.off_at = 0.0                   # when it came back on
+        self.fresh_volts = 0                # readings in a row that look like a fresh pack
         self.boot_ms = None                 # the drone's own clock, which starts again when it is switched on
         # The remote's channels, asked for only while HARIS wants them (a guided flight, or finding a switch)
         self.want_channels = False
@@ -264,6 +274,42 @@ class Drone:
             if time.time() >= until:
                 return
 
+    def been_off(self, now):
+        self.maybe_fresh, self.battery, self.volts, self.off_at, self.fresh_volts = True, None, None, now, 0
+
+    def pack_reading(self, x, now):
+        self.battery = x.battery_remaining / 100.0 if x.battery_remaining >= 0 else None
+        self.volts = x.voltage_battery / 1000.0 if 0 < x.voltage_battery < 65535 else None
+        if self.volts and not self.maybe_fresh:
+            self.most_volts = max(self.volts, self.most_volts or 0)
+            if self.low_battery and not self.armed:
+                self.low_volts = max(self.volts, self.low_volts or 0)
+        if not self.maybe_fresh:
+            return
+        if self.low_charge is not None and self.battery is None and now - self.off_at < FRESH_WAIT:
+            return                                                  # it has only just started: no charge yet
+        if self.low_charge is not None and self.low_charge + CHARGE_RISE >= 1:
+            self.fresh_volts = self.fresh_volts + 1 if self.fresh_by_voltage() else 0
+            if self.fresh_volts < 2 and now - self.off_at < FRESH_WAIT:
+                return
+            good = self.fresh_volts >= 2
+        else:
+            good = self.low_charge is None or self.battery is not None and self.battery > self.low_charge + CHARGE_RISE
+        self.maybe_fresh = False
+        reads = ", ".join(w for w in ("" if self.battery is None else "%d%%" % round(self.battery * 100), "%.1f V" % self.volts if self.volts else "") if w)
+        if good:
+            self.low_battery = False
+            self.log("switched off and on since the battery failsafe%s: taken as a fresh pack" % (reads and ", now " + reads))
+        else:
+            self.log("switched off and on, but it doesn't look like a fresh pack (%s): the battery failsafe stands" % (reads or "no reading"))
+
+    def fresh_by_voltage(self):
+        """Close to full for its number of cells, and clearly above what the last pack came back to at rest."""
+        if self.armed or not (self.volts and self.low_volts and self.most_volts):
+            return False
+        cells = math.ceil(max(self.most_volts, self.volts) / FULL_CELL)
+        return self.volts >= FRESH_CELL * cells and self.volts >= self.low_volts + RISE_CELL * cells
+
     def handle(self, x):
         t = x.get_type()
         if t != "BAD_DATA" and x.get_srcComponent() == RADIO_MODULE:
@@ -288,11 +334,11 @@ class Drone:
         boot = getattr(x, "time_boot_ms", None)
         if boot is not None:
             if self.low_battery and self.boot_ms is not None and boot + 2000 < self.boot_ms:
-                self.maybe_fresh, self.battery = True, None         # its clock started again: it has been off and on
+                self.been_off(now)                          # its clock started again
             self.boot_ms = boot
         if t == "HEARTBEAT":
             if self.low_battery and not self.armed and now - self.seen.get(t, now) > 8:
-                self.maybe_fresh, self.battery = True, None
+                self.been_off(now)
             self.seen[t] = now
             armed = bool(x.base_mode & M.MAV_MODE_FLAG_SAFETY_ARMED)
             if armed != self.armed:
@@ -327,14 +373,7 @@ class Drone:
         elif t == "ATTITUDE":
             self.tilts.append((now, math.degrees(x.roll), math.degrees(x.pitch)))
         elif t == "SYS_STATUS":
-            self.battery = x.battery_remaining / 100.0 if x.battery_remaining >= 0 else None
-            if self.maybe_fresh:
-                self.maybe_fresh = False
-                if self.battery is None or self.low_charge is None or self.battery > self.low_charge + 0.05:
-                    self.low_battery = False
-                    self.log("switched off and on since the battery failsafe%s: taken as a fresh pack" % ("" if self.battery is None else ", now %d%%" % round(self.battery * 100)))
-                else:
-                    self.log("switched off and on, but the charge is still %d%%: the battery failsafe stands" % round(self.battery * 100))
+            self.pack_reading(x, now)
         elif t == "GPS_RAW_INT":
             self.fix, self.sats, self.hdop = x.fix_type, x.satellites_visible, x.eph / 100.0 if x.eph != 65535 else 99.0
         elif t in ("EKF_STATUS_REPORT", "ESTIMATOR_STATUS"):     # ArduPilot, PX4: the same flag bits
@@ -354,7 +393,7 @@ class Drone:
             if self.armed and "battery" in said and any(w in said for w in (" is low", " is critical", "low battery", "critical battery", "battery failsafe")):
                 if not self.low_battery:
                     self.log("LOW BATTERY: the drone is acting by itself; HARIS lets go of it until a fresh pack is fitted")
-                    self.low_charge = self.battery
+                    self.low_charge, self.low_volts = self.battery, self.volts
                 self.low_battery, self.maybe_fresh = True, False
                 self.legs, self.vel = [], None
             if x.text.lower().startswith("prearm:"):
@@ -455,8 +494,9 @@ class Drone:
                             (M.MAVLINK_MSG_ID_GPS_RAW_INT, 1), (M.MAVLINK_MSG_ID_ATTITUDE, 4),
                             (M.MAVLINK_MSG_ID_ESTIMATOR_STATUS if self.ap.name == "PX4" else M.MAVLINK_MSG_ID_EKF_STATUS_REPORT, 1)):
                 self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, msg, 1e6 / hz)
-            if self.want_channels:
-                self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5)
+            # Under the Drones page the channels are always heard, slowly: a dial on the remote sets how loud the readouts are
+            if self.want_channels or self.fleet:
+                self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / (5 if self.want_channels else 2))
         if self.want_channels and now - self.param_ask > 0.3:
             for name in CHANNEL_SETTINGS:           # one at a time, on a slow link
                 if name not in self.params:
@@ -622,7 +662,7 @@ class Drone:
         if wanted == self.want_channels or self.ap is None:
             return
         self.want_channels = wanted
-        self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5 if wanted else -1)
+        self.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_RC_CHANNELS, 1e6 / 5 if wanted else 1e6 / 2 if self.fleet else -1)
 
     def channel(self, number):
         """What the drone hears on one of the remote's channels now, in microseconds, or None."""
@@ -950,6 +990,7 @@ class Adapter:
             "satellites": d.sats, "fix": d.fix, "heading": d.heading, "hdop": d.hdop,
             "steady": d.steadiness(now), "drift": d.drift(), "flying": round(now - d.armed_at) if d.armed_at else None,
             "silent": round(now - d.port_seen, 1),
+            "channels": d.channels if d.channels and now - d.channels_seen < 3 else None,     # the remote's, as the drone hears them
             "prearm": sorted(text for text, when in d.prearm.items() if now - when < 45), "control": "haris" if d.haris_control else "pilot", "notReady": why, "id": self.haris.id,
             "problem": self.haris.problem, "signal": d.link_report(now)}), flush=True)
 
