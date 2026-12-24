@@ -122,6 +122,11 @@ class VehicleGatewayTest {
         g.allocateForLateHandover();                                     // the simulator does this on its next tick
         assertNotNull(sim.getState().getAgent(id).getTask());
         Map<String, Object> answer = g.telemetry(id, token, report("Drone 1", "36002900", "haris", 1));
+        // ...and holds still with it until a person says go
+        assertEquals("hold", ((Map<?, ?>) answer.get("command")).get("type"));
+        assertEquals(true, listed(g, id).get("awaitingGo"));
+        g.operatorCommand(id, "resume");
+        answer = g.telemetry(id, token, report("Drone 1", "36002900", "haris", 1));
         assertEquals("mission", ((Map<?, ?>) answer.get("command")).get("type"));
         assertEquals(List.of(8.0), ((List<?>) ((Map<?, ?>) answer.get("command")).get("waypoints")).stream()
                 .map(w -> ((Map<?, ?>) w).get("alt")).toList());
@@ -179,6 +184,7 @@ class VehicleGatewayTest {
         sim.getAllocator().confirmAllocation(sim.getState().getTempAllocation());
         answer = g.telemetry(id, token, flying("haris", 1.0, 50.9294));
         g.allocateForLateHandover();
+        g.operatorCommand(id, "resume");                                 // "Fly it": after a hand-over it waits for that
         answer = g.telemetry(id, token, flying("haris", 1.0, 50.9294));
         assertEquals("mission", ((Map<?, ?>) answer.get("command")).get("type"));
     }
@@ -335,7 +341,7 @@ class VehicleGatewayTest {
     }
 
     @Test
-    void aPatrolGivenToALandedDroneByNameStartsAtTheHandOver(@TempDir File dir) throws Exception {
+    void aPatrolGivenToALandedDroneByNameHoldsAfterTheHandOverUntilFlyIt(@TempDir File dir) throws Exception {
         Simulator sim = mission(dir);
         VehicleGateway g = sim.getVehicleGateway();
         FieldMission mission = sim.getFieldMission();
@@ -358,9 +364,14 @@ class VehicleGatewayTest {
         t = (Map<?, ?>) ((java.util.List<?>) mission.view().get("tasks")).get(0);
         assertEquals(java.util.List.of(id), t.get("drones"));
         assertNull(g.telemetry(id, token, ground).get("command"));
-        // take-off and Loiter: still nothing sent. Hand-over: the patrol goes out
+        // take-off and Loiter: still nothing sent. Hand-over: it holds still, with the task
         assertNull(g.telemetry(id, token, flying("pilot", 1.0, 50.9294)).get("command"));
         Map<?, ?> cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
+        assertEquals("hold", cmd.get("type"));
+        assertEquals(true, listed(g, id).get("awaitingGo"));
+        // "Fly it": the patrol goes out
+        g.operatorCommand(id, "resume");
+        cmd = (Map<?, ?>) g.telemetry(id, token, flying("haris", 1.0, 50.9294)).get("command");
         assertEquals("mission", cmd.get("type"));
         assertEquals(patrol, cmd.get("taskId"));
         // taken off again by name: it holds

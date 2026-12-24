@@ -530,7 +530,7 @@
         if (!up.length) {
             var first = on.filter(has)[0];
             return [giveTurn || turn(true, (first ? first.name + " has " + has(first).id + ". " : "") + "Take off with your remote and hold in Loiter at about " + mission.limits.cruiseAltitude + " m. Then press Hand over to HARIS.",
-                (first ? "It starts " + has(first).id + " the moment you hand over. " : "") + "HARIS never takes off or arms a drone."
+                (first ? "After the hand-over it holds still until you press Fly " + has(first).id + ". " : "") + "HARIS never takes off or arms a drone."
                 + (mission.limits.layerSpacing ? " After the hand-over each drone goes straight up to its own flying height, then moves off." : "")), asideTurn].filter(Boolean);
         }
         var mine = up.filter(function (v) { return v.control !== "haris"; });
@@ -538,13 +538,18 @@
         var out = asideTurn ? [asideTurn] : [];
         var open = mission.openTasks || [], working = {};
         (mission.drones || []).forEach(function (d) { working[d.id] = d.working; });
-        var idle = up.filter(function (v) { return v.control === "haris" && (!working[v.id] || (v.command && v.command.type === "hold")) && !(v.battery && v.battery.low); });
+        var idle = up.filter(function (v) { return v.control === "haris" && (!working[v.id] || v.awaitingGo || (v.command && v.command.type === "hold")) && !(v.battery && v.battery.low); });
         if (open.length && low.length && !on.length)
             out.push(turn(true, names(open) + " no drone: " + low[0].name + " is down on low battery, and HARIS will not give it a task until a fresh pack is fitted.",
                 "Fit a fresh pack and switch the drone on again, take off and hand over."));
         else if (giveTurn) out.push(giveTurn);
+        else if (up.some(function (v) { return v.awaitingGo && v.control === "haris"; })) {
+            var w = up.filter(function (v) { return v.awaitingGo && v.control === "haris"; })[0];
+            out.push(turn(true, w.name + " is holding still and has " + (has(w) ? has(w).id : "a task") + ". When you are ready, press Fly " + (has(w) ? has(w).id : "it") + " with " + w.name + ", under 4 in this panel.",
+                "Remote in your hand, throttle stick in the middle. Nothing moves until you press it."));
+        }
         else if (!count("allocation") && count("tempAllocation")) out.push(turn(true, "Check the lines on the map, then press Confirm Allocation."));
-        else if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below." + (has(ready[0]) ? " It starts " + has(ready[0]).id + " at once." : ""),
+        else if (ready.length) out.push(turn(true, "Press Hand over for " + ready[0].name + ", below." + (has(ready[0]) ? " It will hold still until you press Fly " + has(ready[0]).id + "." : ""),
             "Leave the throttle stick in the middle from now on: with it down, the drone drops when you take it back." + (has(ready[0]) ? "" : " It has no task, so it only holds still.")));
         else if (mine.length === up.length) {
             var k = linkFor(mine[0]);
@@ -896,6 +901,7 @@
             if (d.left != null && d.seconds > d.left) return out.push({text: line + " It fits a full pack, but the one in " + d.name + " has about " + time(d.left) + " left: fit a fresh pack first.", bad: true});
             out.push({text: line + " That fits one pack (" + time(d.packSeconds) + ").", bad: false});
         });
+        out.push({text: "Leave clear space. GPS can put the drone a metre or more to one side of the line on the picture, so keep the path at least 5 m from trees, buildings and people.", bad: false, note: true});
         if (c.fromHub) out.push({text: "From the hub, round the path and back: " + c.fromHub.metres + " m, about " + time(c.fromHub.seconds) + " at " + c.speed + " m/s. HARIS checks it against the pack when a drone has joined.", bad: false});
         return out;
     }
@@ -914,10 +920,11 @@
         });
         var draft = plotting ? [plotting.points.length, plotLength()] : null;
         var names = {}, flownBy = {};
-        var heldBy = {};
-        vehicles.forEach(function (v) { names[v.id] = v.name; flownBy[v.id] = v.control === "haris" && inAir(v); heldBy[v.id] = flownBy[v.id] && !!v.command && v.command.type === "hold"; });
+        var heldBy = {}, waitBy = {};
+        vehicles.forEach(function (v) { names[v.id] = v.name; flownBy[v.id] = v.control === "haris" && inAir(v); waitBy[v.id] = flownBy[v.id] && !!v.awaitingGo;
+            heldBy[v.id] = flownBy[v.id] && !waitBy[v.id] && !!v.command && v.command.type === "hold"; });
         var taskRows = (mission.tasks || []).filter(function (t) { return !t.setAside; }).map(function (t) {
-            return {id: t.id, kind: t.kind, has: t.drones.map(function (d) { return names[d] || d; }), flier: t.drones.filter(function (d) { return flownBy[d]; })[0] || null, held: t.drones.some(function (d) { return heldBy[d]; }), started: t.drones.some(function (d) { return flownBy[d]; }),
+            return {id: t.id, kind: t.kind, has: t.drones.map(function (d) { return names[d] || d; }), flier: t.drones.filter(function (d) { return flownBy[d]; })[0] || null, held: t.drones.some(function (d) { return heldBy[d]; }), wait: t.drones.some(function (d) { return waitBy[d]; }), started: t.drones.some(function (d) { return flownBy[d]; }),
                 give: vehicles.filter(function (v) { return v.link !== "lost" && !(v.battery && v.battery.low) && t.drones.indexOf(v.id) < 0; }).map(function (v) { return {id: v.id, name: v.name}; })};
         });
         redraw("fm-plot-body", [draft, p && [p.id, plotCheck(p)], rows, taskRows, !!mission.limits], function () {
@@ -932,7 +939,7 @@
             var out = [];
             if (p) {
                 out.push(el("p", {class: "fm-small"}, el("b", {}, "Check before take-off"), " for the blue path, " + p.metres + " m long:"));
-                out.push(el("ul", {class: "fm-plan"}, plotCheck(p).map(function (l) { return el("li", {class: l.bad ? "fm-bad" : "fm-good"}, l.text); })));
+                out.push(el("ul", {class: "fm-plan"}, plotCheck(p).map(function (l) { return el("li", {class: l.bad ? "fm-bad" : l.note ? "fm-note-line" : "fm-good"}, l.text); })));
                 rows.forEach(function (r) {
                     out.push(el("div", {class: "fm-buttons"}, r.flying
                         ? el("button", {type: "button", class: "fm-stop", onclick: function () { stopPath(r, this); }}, "Stop " + r.name + " and hold here")
@@ -947,11 +954,11 @@
                         t.has.length ? el("span", {class: "fm-pill ok"}, t.has.join(" and ") + (t.has.length > 1 ? " have it" : " has it")) : el("span", {class: "fm-pill warn"}, "no drone yet")),
                     el("div", {class: "fm-buttons"},
                         t.give.map(function (d) { return el("button", {type: "button", class: t.has.length ? "" : "main", onclick: function () { giveTask(t.id, d.id, this); }}, "Give " + t.id + " to " + d.name); }),
-                        t.flier && !t.held ? el("button", {type: "button", class: "fm-stop", onclick: function () { stopPath({id: t.flier}, this); }}, "Stop " + (names[t.flier] || t.flier) + " and hold here") : null,
-                        t.flier && t.held ? el("button", {type: "button", class: "main", onclick: function () { var b = this; b.disabled = true;
-                            post("vehicles/" + encodeURIComponent(t.flier) + "/command", {type: "resume"}).catch(function (e) { say(e.message); }).then(function () { b.disabled = false; return refresh(); }); }}, "Carry on with " + t.id) : null,
+                        t.flier && !t.held && !t.wait ? el("button", {type: "button", class: "fm-stop", onclick: function () { stopPath({id: t.flier}, this); }}, "Stop " + (names[t.flier] || t.flier) + " and hold here") : null,
+                        t.flier && (t.held || t.wait) ? el("button", {type: "button", class: "main", id: "fm-go", onclick: function () { var b = this; b.disabled = true;
+                            post("vehicles/" + encodeURIComponent(t.flier) + "/command", {type: "resume"}).catch(function (e) { say(e.message); }).then(function () { b.disabled = false; return refresh(); }); }}, t.wait ? "Fly " + t.id + " with " + (names[t.flier] || t.flier) : "Carry on with " + t.id) : null,
                         t.has.length ? el("button", {type: "button", onclick: function () { giveTask(t.id, null, this); }}, "Take it off " + t.has.join(" and ")) : null),
-                    t.has.length ? el("p", {class: "fm-small"}, t.held ? "Stopped: " + t.has[0] + " is holding still. Carry on, or take it back with the mode switch and land." : t.started ? "Being flown now." : "It starts the moment " + t.has[0] + " is handed over to HARIS.") : null));
+                    t.has.length ? el("p", {class: "fm-small"}, t.wait ? t.has[0] + " is holding still and waits for you. Nothing moves until you press Fly " + t.id + "." : t.held ? "Stopped: " + t.has[0] + " is holding still. Carry on, or take it back with the mode switch and land." : t.started ? "Being flown now." : "After the hand-over " + t.has[0] + " holds still. It starts when you press Fly " + t.id + ", here.") : null));
             });
             if (!p && !taskRows.length) out.push(el("p", {class: "fm-small"}, "Click the corners of a path on the map. HARIS says before take-off whether it is inside the fence, under the height limit and short enough for one pack, and then flies it once and comes back."));
             out.push(el("div", {class: "fm-buttons"}, el("button", {type: "button", id: "fm-plot-start", class: p ? "" : "main", onclick: plotStart},

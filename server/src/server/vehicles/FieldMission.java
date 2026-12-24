@@ -535,6 +535,7 @@ public class FieldMission {
         simulator.getAllocator().copyRealAllocToTempAlloc();          // confirming replaces everything: keep what the others have
         simulator.getAllocator().putInTempAllocation(agent.getId(), task.getId());
         simulator.getAllocator().confirmAllocation(simulator.getState().getTempAllocation());
+        simulator.getVehicleGateway().holdUntilGo(agent.getId());
         LOGGER.info(String.format("%s; FLDGIV; Task given to a drone (task, drone); %s; %s;", time(), task.getId(), agent.getId()));
     }
 
