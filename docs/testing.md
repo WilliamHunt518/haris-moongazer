@@ -8,7 +8,7 @@
 | `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; every other page opens without an error; nothing is asked of another site | Every pull request | 40 s |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
 | `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk, what is said aloud | Every pull request | 75 s |
-| `tools/vehicles/check_flights.py` | Ten simulated flights, below | When drone code changes, and nightly | 6 min |
+| `tools/vehicles/check_flights.py` | Eleven simulated flights, below | When drone code changes, and nightly | 6 min |
 | `tools/vehicles/check_drone_setup.py`, `tools/vehicles/check_calibration.py` | The Drones page's set-up and calibration | When drone code changes, and nightly | 1 and 9 min |
 
 The nightly run needs `moongazer` to be the repository's default branch: GitHub starts scheduled runs only from there. Until then, start it from the Actions tab or by changing drone code.
@@ -24,10 +24,11 @@ Each one starts its own HARIS server, the MAVLink adapter and ArduPilot's own fl
 | `lost_laptop` | The laptop's link drops: the drone brakes by itself. The adapter crashes and restarts: the drone isn't flown until it is handed over again |
 | `lost_remote` | The remote goes silent: the drone lands, whatever HARIS says |
 | `limits` | Fence, no-fly areas and heights, for tasks, manual control and hand-overs, and the drone's own fence |
-| `low_battery` | The drone lands itself, HARIS lets go and refuses it until the pack is changed |
+| `low_battery` | The drone lands itself, HARIS lets go, and refuses it with another tired pack but not with a fresh one |
 | `repeat_path` | A path flown by hand is flown again on the same line; a repeat that is broken off never goes on by itself |
 | `plotted_path` | A path plotted on the map, and refused when it leaves the fence |
 | `switch` | Finding the remote's three-position switch, recording and repeating a path with it |
+| `switch_wrong` | Finding the switch when it didn't start in the middle: mixed-up positions are never kept |
 | `switch_trouble` | The switch knocked across, a take-over with it still on, HARIS frozen: nothing starts by itself, and the pilot always gets the drone |
 
 In all of them HARIS must answer the page within 2 s throughout.
@@ -45,7 +46,7 @@ npm install --no-save --no-package-lock --prefix tools/browser playwright-core  
 node tools/browser/check_pages.js --shots /tmp/pages
 
 tools/vehicles/get_sitl.sh ~/sitl                        # once: builds the simulator, about 6 minutes
-python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm              # all ten, four at a time
+python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm              # all of them, four at a time
 python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm take_over    # or one
 ```
 

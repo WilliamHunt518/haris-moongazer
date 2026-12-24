@@ -141,14 +141,15 @@ class Flight:
         self.clock, self.at, self.armed, self.mode = 0.0, None, False, None
         self.drone = self.connect()
 
-    def change_pack(self):
-        """The pilot disconnects the battery and connects a full one. Settings are kept, as on a real board."""
-        self.set("SIM_BATT_VOLTAGE", 12.6)
-        time.sleep(1)
+    def change_pack(self, volts=12.6):
+        """The pilot disconnects the battery and connects another: 12.6 V is a full one. The drone starts with the same settings."""
         self.signal("sitl", signal.SIGKILL)
         self.processes["sitl"].wait()
         self.drone.close()
-        self.log("(the drone is switched off, and on again with a full pack)")
+        self.log("(the drone is switched off, and on again with a pack at %g V)" % volts)
+        (self.folder / "eeprom.bin").unlink()   # where the simulator kept the last pack's voltage
+        with open(self.folder / "drone.parm", "a") as settings:
+            settings.write("SIM_BATT_VOLTAGE %g\n" % volts)
         time.sleep(2)
         self.start_drone()
         self.set("SIM_SPEEDUP", BOOT_SPEED)

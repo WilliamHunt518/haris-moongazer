@@ -191,7 +191,6 @@ def limits(f):
 
 def low_battery(f):
     """The battery failsafe: the drone lands itself, HARIS lets go, takes its task away, and refuses it until the pack is changed."""
-    f.set("BATT_CAPACITY", 1000)                # so that some of the charge is gone by then: a fresh pack is known by its higher charge
     f.take_off()
     f.waypoint(23, 0)
     f.hand_over()
@@ -212,8 +211,15 @@ def low_battery(f):
     f.land()
     f.check("never back in GUIDED", all(m != "GUIDED" for t, m in f.modes if t > before["t"]), f.modes)
 
+    # Its charge still read nearly full when the failsafe went off, so only the voltage can tell the packs apart
+    back = lambda: f.view().get("link") == "ok" and f.view()["id"] == f.vehicle
+    low = lambda: f.view().get("battery", {}).get("low")
+    f.change_pack(11.4)
+    f.need("it is back in HARIS with another tired pack", f.until(back, 60) is not None, f.view())
+    f.stays("which isn't taken for a fresh one", 25, 1, low)
     f.change_pack()
-    f.need("it is back in HARIS with a fresh pack, as the same vehicle", f.until(lambda: f.view().get("link") == "ok" and f.view()["id"] == f.vehicle and f.at is not None, 60) is not None, f.view())
+    f.need("it is back with a fresh pack, as the same vehicle", f.until(lambda: back() and f.at is not None, 60) is not None, f.view())
+    f.need("which is", f.until(lambda: not low(), 60) is not None, f.view())
     f.take_off()
     f.hand_over()
     f.stays("on a fresh pack the hand-over is taken, and the old task isn't flown", 5, 1.2, lambda: f.mode == "GUIDED")
@@ -300,6 +306,42 @@ def gets_to(f, steps, seconds):
     return f.until(lambda: step(f) in steps, seconds) is not None
 
 
+def confirm_switch(f):
+    """HARIS names each position, and the person at the page says whether SD is there."""
+    f.need("then each position is to be confirmed", gets_to(f, ("CHECK",), 8), f.mission()["guided"])
+    f.check("and nothing is kept before that", not f.mission()["switches"], f.mission()["switches"])
+    for name, where in (("FLY", FLY), ("RECORD", RECORD), ("MIDDLE", MIDDLE)):
+        f.switch(SD, where)
+        f.need("SD is seen at " + name, f.until(lambda: f.mission()["guided"]["check"] == {"position": name, "there": True}, 8) is not None, f.mission()["guided"])
+        f.need("and confirmed", "refused" not in f.path("checkSwitch", position=name, right=True), f.mission()["guided"])
+    f.need("SD is found, on its own channel", f.until(lambda: SD + 1 in f.mission()["switches"].values(), 8) is not None, f.mission())
+
+
+def switch_wrong(f):
+    """Finding the SD switch when it didn't start in the middle: mixed-up positions, such as a middle that means fly, are never kept."""
+    prompt = lambda: (f.mission()["guided"].get("prompt") or "").lower()
+    for start, moves in ((FLY, (RECORD, MIDDLE, FLY)), (RECORD, (FLY, MIDDLE, RECORD))):
+        f.switch(SD, start)
+        time.sleep(1)
+        f.need("finding the switch starts, with SD at one end", "refused" not in f.path("findSwitch"))
+        f.need("HARIS asks for a move", f.until(lambda: "away from you" in prompt(), 20) is not None, f.mission()["guided"])
+        time.sleep(1)
+        for where in moves:
+            f.switch(SD, where)
+            time.sleep(1.8)
+        f.check("moved about at random, nothing is found", step(f) == "LEARN" and not f.mission()["switches"], f.mission())
+        until = time.time() + 70
+        while step(f) != "CHECK" and time.time() < until:       # now the pilot does as the page says
+            told = prompt()
+            f.switch(SD, MIDDLE if "in the middle" in told or "back to" in told else FLY if "towards you" in told else RECORD)
+            time.sleep(1.3)
+        if start == FLY:
+            f.need("done as HARIS says, it gets there", step(f) == "CHECK", f.mission()["guided"])
+            f.check("with nothing kept yet", not f.mission()["switches"], f.mission()["switches"])
+            f.path("stopGuide")
+    confirm_switch(f)
+
+
 def with_a_path(f):
     """On the ground HARIS learns the switch; in the air the pilot records a short loop with it. Returns its start."""
     f.need("finding the switch starts", "refused" not in f.path("findSwitch"))
@@ -308,14 +350,7 @@ def with_a_path(f):
         f.need("HARIS asks for the next position", f.until(lambda: lines() >= told, 20) is not None, f.mission()["guided"])
         time.sleep(0.5)
         f.switch(SD, where)
-    # Newer versions have the person confirm each position before the switch is kept
-    f.until(lambda: step(f) in ("CHECK", "OVER", None), 8)
-    if step(f) == "CHECK":
-        for name, where in (("FLY", FLY), ("RECORD", RECORD), ("MIDDLE", MIDDLE)):
-            f.switch(SD, where)
-            f.need("SD is seen at " + name, f.until(lambda: ((f.mission().get("guided") or {}).get("check") or {}).get("there"), 8) is not None, f.mission()["guided"])
-            f.need("and confirmed", "refused" not in f.path("checkSwitch", position=name, right=True), f.mission()["guided"])
-    f.need("SD is found, on its own channel", f.until(lambda: SD + 1 in f.mission().get("switches", {}).values(), 8) is not None, (f.mission().get("switches"), f.mission().get("guided")))
+    confirm_switch(f)
     f.need("the flight from the remote starts, on the ground", "refused" not in f.path("guide"))
     f.take_off()
     f.need("in the air and still, it is ready", gets_to(f, ("READY",), 15), f.mission()["guided"])
@@ -438,7 +473,7 @@ def switch_trouble(f):
     f.stays("after that SD does nothing", 3, 0.5, lambda: not f.armed and f.mode != "GUIDED")
 
 
-CASES = [switch_trouble, switch, lost_laptop, repeat_path, limits, low_battery, take_over, plotted_path, lost_haris, lost_remote]    # the longest first
+CASES = [switch_trouble, switch, low_battery, lost_laptop, repeat_path, limits, switch_wrong, take_over, plotted_path, lost_haris, lost_remote]    # the longest first
 
 
 def one(name, n, sitl, defaults, out):

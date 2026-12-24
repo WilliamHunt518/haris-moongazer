@@ -272,6 +272,37 @@ def battery():
     check("a fresh pack does", not r.drone.low_battery)
 
 
+def packs():
+    """After a battery failsafe: charge at the failsafe, volts then, at rest, and after the change, whether it was seen full first."""
+    for what, fresh, charge, sagged, rest, after, full, reads in (
+            ("a fresh pack after a failsafe at 97%", True, 97, 14.3, 16.1, 16.8, 16.7, 100), ("the same pack put back", False, 97, 14.3, 16.1, 16.2, 16.7, 100),
+            ("a flat pack put back", False, 97, 14.0, 15.0, 15.3, 15.2, 100), ("another tired pack", False, 97, 14.0, 15.0, 15.8, 16.7, 100),
+            ("six cells, flat, never seen full", False, 97, 20.0, 20.8, 21.2, None, 100), ("a fresh pack after one at 100%", True, 100, 14.3, 15.2, 16.7, 16.7, 100),
+            ("no voltage reported", False, 97, None, None, None, None, 100), ("30% at the failsafe, 100% after", True, 30, 14.3, 15.0, 16.8, None, 100),
+            ("30%, and still 30%", False, 30, 14.3, 15.0, 15.1, None, 30)):
+        r = Rig()
+        def power(percent, volts):
+            r.hear(M.MAVLink_sys_status_message(0, 0, 0, 0, 65535 if volts is None else round(volts * 1000), 0, percent, 0, 0, 0, 0, 0, 0))
+        def boot(ms):
+            r.boot = ms
+            r.hear(M.MAVLink_attitude_message(ms, 0, 0, 0, 0, 0, 0))
+        r.beat()
+        boot(60000)
+        if full:
+            power(100, full)
+        power(charge, sagged)
+        r.hear(M.MAVLink_statustext_message(M.MAV_SEVERITY_WARNING, b"Battery 1 is low 14.30V used 100 mAh"))
+        r.beat(armed=False)
+        power(charge, rest)
+        r.now += 5
+        boot(500)                                       # switched off and on
+        power(-1, None)                                 # nothing measured yet
+        for _ in range(12):
+            r.now += 2
+            power(reads, after)
+        check("%s: %s" % (what, "taken" if fresh else "refused"), r.drone.low_battery != fresh)
+
+
 def silence():
     r = Rig().handed_over()
     r.order(1, type="mission", waypoints=[dict(spot(0, 20), alt=5)])
@@ -304,7 +335,7 @@ def px4():
 
 
 if __name__ == "__main__":
-    for part in (limits, hand_over, who_flies, orders, by_hand, battery, silence, px4):
+    for part in (limits, hand_over, who_flies, orders, by_hand, battery, packs, silence, px4):
         part()
     print("FAILED: " + ", ".join(failed) if failed else "All passed")
     sys.exit(bool(failed))
