@@ -30,6 +30,8 @@
             <input id="wa-goal" maxlength="200" placeholder="Hover for 30 seconds at about 1.5 m, in AltHold" autocomplete="off"></label>
     </section>
     <section>
+        <label class="fl-check"><input type="checkbox" id="wa-speak"> Say the important changes out loud: armed, disarmed, flight mode, battery, and the link going quiet</label>
+        <p id="wa-speak-note" class="fl-small">This uses the laptop's own voice, so it works without the internet. Turn the laptop's volume up. It is a help, not a warning system: the remote's own alarms come first.</p>
         <p id="wa-said" class="wa-said" role="status" hidden></p>
         <dl id="wa-tiles" class="wa-tiles"></dl>
         <p class="fl-small">The radio link brings these a few times a second. That shows drifting and slow rocking. Fast shaking doesn't show at that rate: only the drone's own log has it.</p>

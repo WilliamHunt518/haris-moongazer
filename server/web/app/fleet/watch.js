@@ -119,6 +119,46 @@
             .catch(retry);
     }
 
+    // Spoken readouts, so that the pilot can keep their eyes on the drone. The browser's own voice: nothing is sent anywhere.
+    var MODES = {ALT_HOLD: "Alt Hold", STABILIZE: "Stabilize", LOITER: "Loiter", LAND: "Landing", RTL: "Return to launch", SMART_RTL: "Smart return to launch",
+        BRAKE: "Brake", GUIDED: "Guided", AUTO: "Auto", POSHOLD: "Position hold", ACRO: "Acro", AUTOTUNE: "Auto tune"};
+    var BATTERY = [50, 40, 30, 20, 10];                      // percent left that are said as the charge falls past them
+    var voice = {was: null};
+
+    function say(text) {
+        if (!$("wa-speak").checked || !window.speechSynthesis) return;
+        var u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.05; u.volume = 1;
+        window.speechSynthesis.speak(u);
+    }
+
+    function mode(name) {
+        return MODES[name] || String(name || "unknown").replace(/_/g, " ").toLowerCase();
+    }
+
+    /** What changed since the last report, in the order that matters. The first report is only remembered. */
+    function changes(was, now) {
+        var out = [];
+        if (!was) return out;
+        if (now.quiet && !was.quiet && was.armed) out.push("Link lost");
+        if (!now.quiet && was.quiet && was.armed) out.push("Link back");
+        if (now.quiet) return out;
+        if (now.armed !== was.armed) out.push(now.armed ? "Armed" : "Disarmed");
+        if (now.mode !== was.mode && now.mode) out.push(mode(now.mode));
+        if (now.battery != null && was.battery != null && now.battery < was.battery) {
+            var step = BATTERY.filter(function (b) { return now.battery < b && was.battery >= b; }).pop();
+            if (step != null) out.push((step <= 30 ? "Battery low, " : "Battery ") + step + " percent");
+        }
+        return out;
+    }
+
+    function speak(k, quiet) {
+        var now = {quiet: quiet, armed: !!(k && k.armed), mode: k && k.mode, battery: k && k.battery != null ? Math.round(k.battery * 100) : null};
+        if (quiet && voice.was) { now.armed = voice.was.armed; now.mode = voice.was.mode; now.battery = voice.was.battery; }
+        changes(voice.was, now).forEach(say);
+        voice.was = now;
+    }
+
     function banner(text) {
         $("wa-banner").textContent = text || "";
         $("wa-banner").hidden = !text;
@@ -167,6 +207,7 @@
         var quiet = !k || k.heard == null || k.heard > 5;
         banner(!k ? "Nothing has been heard from " + d.name + " on any radio link since the helper started. Is it switched on, and is its radio link listed on the Drones page?"
             : quiet ? "Nothing heard from " + d.name + " for " + Math.round(k.heard || 0) + " seconds. What is shown below is the last that arrived." : "");
+        speak(k, quiet);
         testFlight(d, k);
         showCamera(d.camera);
         $("wa-who").textContent = k && k.control === "haris" ? "HARIS is flying this drone in a mission. Move the mode switch on the remote to take it back."
@@ -205,6 +246,12 @@
         }).then(function () { setTimeout(poll, 700); });
     })();
     window.addEventListener("resize", function () { draw(); });
+    if (!window.speechSynthesis) { $("wa-speak").disabled = true; $("wa-speak-note").textContent = "This browser has no voice, so the page can't speak. Chrome and Edge on Windows have one."; }
+    $("wa-speak").addEventListener("change", function () {
+        var w = voice.was;
+        if (this.checked) say("Readouts on. " + (!w || w.quiet ? "Nothing heard from the drone yet." : (w.armed ? "Armed, " : "Disarmed, ") + mode(w.mode) + (w.battery == null ? "." : ", battery " + w.battery + " percent.")));
+        else if (window.speechSynthesis) window.speechSynthesis.cancel();
+    });
     $("wa-goal").addEventListener("input", function () { $("wa-goal").dataset.typed = "1"; });
     $("wa-camera-src").addEventListener("input", function () { $("wa-camera-src").dataset.typed = "1"; });
     $("wa-camera-src").addEventListener("change", function () {
