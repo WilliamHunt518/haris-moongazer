@@ -439,8 +439,10 @@ final class GuidedFlight {
     private void waitForMiddle(VehicleGateway.Link l, Map<?, ?> remote) {
         boolean pilot = "pilot".equals(l.agent.getControl());
         if (braking(remote)) ask(BRAKING, STICKS_DEAD, false);
-        else if (Boolean.TRUE.equals(remote.get("waitsForThrottle")))
+        else if (Boolean.TRUE.equals(remote.get("waitsForThrottle"))) {
+            stepSince = gateway.clock();                 // it comes back once the stick is right: count from then
             ask("put the throttle stick in the middle, then you have it", "HARIS holds it still until then, because the drone would drop with the stick down.", false);
+        }
         else if (pilot && position == Position.MIDDLE) go(up(l) ? Step.READY : Step.TAKE_OFF);
         else if (!pilot && position != Position.FLY && gateway.clock() - stepSince > 4000)
             ask("take it back with S G: middle, then back", null, false);
