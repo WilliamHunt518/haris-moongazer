@@ -310,4 +310,134 @@ class VehicleGatewayTest {
         assertEquals(true, b.get("soon"));                    // no flight time given: the usual 35 % is assumed
         assertEquals(35L, b.get("soonAt"));
     }
+
+    // ----- Repeating a flown path -----
+
+    private static Map<String, Object> at(String control, double north, double east, double alt) {
+        Map<String, Object> m = report("Drone 1", "36002900", control, "haris".equals(control) ? 1 : 0);
+        m.put("position", Map.of("lat", 50.9294 + north / 111320, "lng", -1.4080 + east / (111320 * Math.cos(Math.toRadians(50.9294))), "alt", alt));
+        return m;
+    }
+
+    /** A flown path: 10 m north, then 8 m east, climbing from 3 to 4 m, with a point every 0.5 m. */
+    private static FlownPath flown(double lowest) {
+        FlownPath f = new FlownPath();
+        f.id = "a";
+        f.drone = "Drone 1";
+        double t = 0;
+        for (double d = 0; d <= 18; d += 0.5) {
+            Map<?, ?> p = (Map<?, ?>) at("pilot", Math.min(10, d), Math.max(0, d - 10), 0).get("position");
+            f.add(t += 0.5, (Double) p.get("lat"), (Double) p.get("lng"), lowest + d / 18);
+        }
+        return f;
+    }
+
+    private static Map<?, ?> path(VehicleGateway g, String id) {
+        return (Map<?, ?>) listed(g, id).get("path");
+    }
+
+    @Test
+    void aFlownPathIsRepeatedOnlyAfterTheHandOverAndFromItsStart(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(at("pilot", 0, 0, 3));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        FlownPath f = flown(3);
+        assertTrue(assertThrows(VehicleGateway.Refused.class, () -> g.flyPath(id, f, 1)).getMessage().contains("hand it over"));
+        g.telemetry(id, token, at("haris", -6, 0, 3));
+        assertTrue(g.refusePath(id, f, 1).contains("6 m to the north"), g.refusePath(id, f, 1));
+        g.telemetry(id, token, at("haris", 0, 0, 5));
+        assertTrue(g.refusePath(id, f, 1).contains("2 m down"), g.refusePath(id, f, 1));
+        g.telemetry(id, token, at("haris", 1, 1, 3));
+        assertEquals(400, assertThrows(VehicleGateway.Refused.class, () -> g.flyPath(id, f, 9)).status);
+        g.flyPath(id, f, 1);
+        Map<?, ?> c = (Map<?, ?>) g.telemetry(id, token, at("haris", 1, 1, 3)).get("command");
+        assertEquals("mission", c.get("type"));
+        assertEquals(true, c.get("asFlown"));
+        assertEquals(1.0, c.get("speed"));
+        List<?> w = (List<?>) c.get("waypoints");
+        assertTrue(w.size() >= 3 && w.size() <= 5, String.valueOf(w.size()));       // the corner is kept, the straights are thinned
+        assertEquals(4.0, ((Map<?, ?>) w.get(w.size() - 1)).get("alt"));             // at the heights it was flown
+
+        Map<String, Object> done = at("haris", 10, 8, 4);
+        done.put("command", Map.of("id", c.get("id"), "status", "done"));
+        assertEquals("hold", ((Map<?, ?>) g.telemetry(id, token, done).get("command")).get("type"));
+        assertNull(path(g, id).get("flying"));
+        g.telemetry(id, token, at("pilot", 10, 8, 4));
+        assertNull(listed(g, id).get("override"));                                   // the next hand-over starts clean
+    }
+
+    @Test
+    void aRepeatThatIsBrokenOffIsNeverTakenUpAgainByItself(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(at("pilot", 0, 0, 3));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        // the pilot takes over, then hands back
+        g.telemetry(id, token, at("haris", 0, 0, 3));
+        g.flyPath(id, flown(3), 1);
+        g.telemetry(id, token, at("pilot", 5, 0, 3.3));
+        assertTrue(String.valueOf(path(g, id).get("note")).contains("you took over"));
+        assertEquals("hold", ((Map<?, ?>) g.telemetry(id, token, at("haris", 5, 0, 3.3)).get("command")).get("type"));
+        // stopped from the page
+        g.telemetry(id, token, at("haris", 0, 0, 3));
+        g.flyPath(id, flown(3), 1);
+        g.operatorCommand(id, "hold");
+        assertEquals("hold", ((Map<?, ?>) g.telemetry(id, token, at("haris", 1, 0, 3)).get("command")).get("type"));
+        // away from the path for two reports in a row
+        g.telemetry(id, token, at("haris", 0, 0, 3));
+        g.flyPath(id, flown(3), 1);
+        assertEquals("mission", ((Map<?, ?>) g.telemetry(id, token, at("haris", 5, -5, 3.3)).get("command")).get("type"));
+        assertEquals("hold", ((Map<?, ?>) g.telemetry(id, token, at("haris", 5, -5, 3.3)).get("command")).get("type"));
+        assertTrue(String.valueOf(path(g, id).get("note")).contains("from the path"));
+        // its adapter comes back afresh in the middle of one
+        g.telemetry(id, token, at("haris", 0, 0, 3));
+        g.flyPath(id, flown(3), 1);
+        g.register(at("haris", 3, 0, 3));
+        assertNull(path(g, id).get("flying"));
+    }
+
+    @Test
+    void aPathWithAMissingStretchOrOutsideTheLimitsIsRefused(@TempDir File dir) throws Exception {
+        VehicleGateway g = mission(dir).getVehicleGateway();
+        assertNull(g.pathProblem(flown(3)));
+        assertNull(g.pathProblem(flown(1.2)));                                       // lower than HARIS's own flying heights
+        assertNull(g.pathProblem(flown(0.6)));
+        assertEquals(1.0, flown(0.6).waypoints().get(0).alt());                       // never repeated lower than 1 m
+        assertTrue(flown(0.6).warning().contains("0.6 m at its lowest"));
+        assertNull(flown(3).warning());
+        assertTrue(g.pathProblem(flown(500)).contains("above the altitude limit"));
+        FlownPath gap = flown(3);
+        for (int i = 0; i < 12; i++) gap.points.remove(10);
+        assertTrue(g.pathProblem(gap).contains("missing"));
+        assertEquals(1, gap.gaps()[0]);
+    }
+
+    @Test
+    void whatThePilotFliesIsRecordedAndTrimmed(@TempDir File dir) throws Exception {
+        VehicleGateway g = mission(dir).getVehicleGateway();
+        Map<String, Object> r = g.register(at("pilot", 0, 0, 0));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        g.record(id);
+        double[][] flight = {{0, 0, 0}, {0, 0, 1}, {0, 0, 2.5}, {0, 0.2, 3}, {0.1, 0, 3}, {2, 0, 3}, {4, 0, 3}, {6, 0, 3}, {8, 0, 3}, {8.1, 0, 3}, {8, 0, 1.5}, {8, 0, 0}};
+        for (double[] p : flight) {
+            Thread.sleep(110);
+            g.telemetry(id, token, at("pilot", p[0], p[1], p[2]));
+        }
+        FlownPath f = g.stopRecording(id);
+        // too low, and too short: nothing is kept, and the page goes on saying why until the next recording
+        for (double height : new double[]{0.4, 1.5}) {
+            g.record(id);
+            assertNull(path(g, id).get("note"));
+            Thread.sleep(110);
+            g.telemetry(id, token, at("pilot", 0, 0, height));
+            assertThrows(VehicleGateway.Refused.class, () -> g.stopRecording(id));
+            assertTrue(String.valueOf(path(g, id).get("note")).contains(height < 1 ? "never read higher than 0.4 m" : "moved less than"));
+        }
+        assertEquals(8, f.length(), 0.5);
+        assertTrue(f.points.stream().allMatch(p -> p.alt() >= 2.5));                    // no take-off or landing in it
+        assertNull(g.pathProblem(f));
+        f.write(dir);
+        assertEquals(f.waypoints(), FlownPath.list(dir, 5).get(0).waypoints());
+    }
 }

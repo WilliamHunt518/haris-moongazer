@@ -5,6 +5,8 @@ Each is a small module with the same shape (NAME, TITLE, KEY, LABELS, choice, va
 the values under KEY; drone_setup.Profile adds those to what is agreed for that drone, so the usual compare, approve, write and
 read back covers them, and so does "Settings match the agreed set". None of them is ever part of every drone's settings.
 """
+import math
+
 import battery_values
 import noise_filter
 import quicktune
@@ -18,11 +20,40 @@ PARAMS = tuple(LABELS)
 
 
 def values(drone):
-    """{setting: value} from every set chosen for this drone, as far as the drone showed those settings when last read."""
+    """{setting: value} from every set that someone has asked to have written to this drone and that isn't on it yet, as far as
+    the drone showed those settings when last read.
+
+    A set that has been on the drone is settled, and is no longer asked for: if the drone differs later, someone changed it on
+    purpose with another tool (a new battery size, a tune in the air), and the card asks which is right instead of offering to
+    write the old choice back. On 24 Dec 2026 a kept "1000 mAh" went back onto a drone that had been given 2000 that way."""
     out = {}
     for m in ALL:
-        out.update(((drone or {}).get(m.KEY) or {}).get("values") or {})
+        t = (drone or {}).get(m.KEY) or {}
+        if t.get("pending"):
+            out.update(t.get("values") or {})
     return out
+
+
+META = ("values", "all", "when", "beforeFrom", "pending", "kept")      # in a set's record, what isn't part of the choice itself
+
+
+def on(t, params):
+    """Whether the drone has every value of this set's record."""
+    return bool(t) and all(p in params and same(params[p], v) for p, v in (t.get("all") or t["values"]).items())
+
+
+def same(a, b):
+    return math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-6)       # as drone_setup.same: settings travel as 32-bit floats
+
+
+def settle(drone, params):
+    """Marks as settled every set that was waiting to be written and is now on the drone. Returns whether anything changed."""
+    changed = False
+    for m in ALL:
+        t = (drone or {}).get(m.KEY) or {}
+        if t.get("pending") and on(t, params):
+            t["pending"], changed = False, True
+    return changed
 
 
 def title(params):

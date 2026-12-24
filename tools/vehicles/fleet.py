@@ -37,6 +37,7 @@ import drone_setup as ds
 import flight_log
 import range_walk
 import remote_check
+import battery_values
 import noise_filter
 import own_sets
 import quicktune
@@ -67,6 +68,22 @@ def trail(text, busy=False):
     elif text:
         TRAIL.append([time.strftime("%H:%M:%S"), text, 1])
         print("%s  %s" % (TRAIL[-1][0], text), flush=True)
+        keep(text)
+
+
+KEPT = {"folder": None}
+
+
+def keep(text):
+    """Every details line also goes to a file for the day (helper-log/2026-12-24.log in the data folder), so that what was written
+    to a drone, and when, outlasts a restart of this helper. The lines have no positions or keys in them (see trail)."""
+    if KEPT["folder"]:
+        try:
+            Path(KEPT["folder"]).mkdir(parents=True, exist_ok=True)
+            with open(Path(KEPT["folder"]) / (time.strftime("%Y-%m-%d") + ".log"), "a", encoding="utf-8") as f:
+                f.write("%s  %s\n" % (time.strftime("%H:%M:%S"), text))
+        except OSError:
+            pass                                    # a full disk mustn't stop the helper
 
 
 class Ports:
@@ -154,25 +171,47 @@ def digest(changes):
     return hashlib.sha256(json.dumps(sorted((p, "%.6g" % v) for p, v in changes.items())).encode()).hexdigest()[:16]
 
 
+def lands_at(drone):
+    """The share of its battery at which this drone lands or comes home by itself, from the Battery choice kept for it: 0.25 for
+    2000 mAh with 500 left counting as low. None if no pack has been chosen for it."""
+    b = drone.get(battery_values.KEY) or {}
+    if not b.get("capacity"):
+        return None
+    return round((b.get("low") or battery_values.default_low(b["capacity"])) / b["capacity"], 3)
+
+
+STUCK, STUCK_AT_START = 10, 45      # seconds without a report before an adapter counts as stuck; opening a Bluetooth port is slow
+SILENT_PORT = 25                    # seconds with nothing at all arriving before a link's port is opened afresh
+
+
 class Link:
     """One radio link and the adapter that runs on it."""
 
     def __init__(self, address, a):
         self.address, self.a = address, a
         self.p, self.state, self.log, self.next_start, self.quiet = None, {}, [], 0.0, False
+        self.told, self.began, self.why = 0.0, 0.0, None     # when the adapter last reported, when it was started, why it was restarted
 
     def tend(self, keep=False):
         """Starts the adapter, and starts it again if it stopped or if its drone has gone for good (unless keep)."""
         now = time.time()
         if self.p and self.p.poll() is None:
+            # It reports once a second. One that has stopped reporting is stuck, most likely in a write to a port whose other end
+            # has gone: what it last said is not news, and only a fresh start opens the port again
+            if now - max(self.told, self.began) > (STUCK if self.told > self.began else STUCK_AT_START):
+                self.again("it had stopped reporting for %d seconds" % (now - max(self.told, self.began)), kill=True)
+            # A port that brings nothing at all, not even the radio's own chatter, may be a connection that has died quietly
+            # (a Bluetooth port after the remote was switched off and on). Opening it afresh costs two seconds
+            elif (self.state.get("silent") or 0) > SILENT_PORT:
+                self.again("nothing at all had arrived on the port for %d seconds" % self.state["silent"])
             # It listens to one drone only. If that one was landed and has been silent a while, make room for another
-            if not keep and self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
+            elif not keep and self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
                 self.stop()
             return
         self.state = {}
         if now < self.next_start:
             return
-        self.next_start = now + 5
+        self.next_start, self.began = now + 5, now
         if not self.quiet:                          # said once, not at every try of a port that isn't there
             trail("[%s] Starting the adapter that listens on this link; it is tried again every 5 seconds until it answers" % self.address)
         self.quiet = True
@@ -187,7 +226,9 @@ class Link:
             line = line.rstrip()
             if line.startswith("@{"):
                 if p is self.p:
-                    self.state, self.quiet = json.loads(line[1:]), False
+                    self.state, self.told = json.loads(line[1:]), time.time()
+                    if self.state.get("radio") or self.state.get("heard") is not None:
+                        self.quiet = self.why = False       # it works again: the next trouble is worth saying
             elif line:
                 self.log = (self.log + [line])[-30:]
                 # Of a Python error the last line says what went wrong; of an answer from HARIS, the first. The adapter's own
@@ -200,6 +241,16 @@ class Link:
             self.p.stdin.write(line + "\n")
             self.p.stdin.flush()
 
+    def again(self, why, kill=False):
+        """Stops an adapter that can't be hearing anything, so that the next round starts one on a freshly opened port."""
+        if not self.why:                            # said once, not every half minute while the remote is simply off
+            trail("[%s] Opening this link again: %s" % (self.address, why))
+        self.why = why
+        if kill and self.p:
+            self.p.kill()                           # it is stuck, so it won't leave when asked
+        self.stop()
+        self.next_start = 0.0
+
     def stop(self):
         p, self.p, self.state = self.p, None, {}
         if p and p.poll() is None:
@@ -210,7 +261,12 @@ class Link:
                 p.kill()
 
     def view(self, ports=None):
-        return dict(self.state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:],
+        state, late = dict(self.state), time.time() - self.told
+        if state and late > 3:
+            # Never show an old report as now: the times in it have grown since, and the radio isn't known to be on
+            state["heard"] = None if state.get("heard") is None else round(state["heard"] + late, 1)
+            state.update(radio=False, radioLinked=None, stale=round(late))
+        return dict(state, address=self.address, running=bool(self.p and self.p.poll() is None), log=self.log[-6:],
                     port=ports.about(self.address) if ports else None)
 
 
@@ -249,6 +305,7 @@ class Bench:
         self.tries = {}                                             # how often each one's port was tried again by itself
         self.restarting = {}                                        # key: (when we restarted it, what to say once it is back)
         self.calibrating, self.signals = None, queue.Queue()        # what the page presses during a calibration
+        self.stop_log = threading.Event()                           # the page's Stop while a flight log is being read
         self.motor, self.stop_motor = {}, threading.Event()         # key: a motor check under way; set to end a spin early
         self.doing = None                                           # the card whose drone is being talked to now
         ds.Board.note = staticmethod(self.note)
@@ -328,7 +385,7 @@ class Bench:
             (known.get("setUndo") or {}).pop(i, None)
         if back:
             book.save()
-        if known and self.own_seen(known, params):
+        if known and self.own_seen(known, params) | own_sets.settle(known, params):
             book.save()
         wanted = ds.changes(params, self.profile.values(known), self.profile, board.firmware)
         clash = book.owner(board.sysid, other_than=board.id)
@@ -401,10 +458,16 @@ class Bench:
         out = {}
         for m in own_sets.ALL:
             t = known.get(m.KEY) or {}
-            on = bool(t) and all(p in params and ds.same(params[p], v) for p, v in (t.get("all") or t["values"]).items())
-            out[m.NAME] = {"chosen": {k: v for k, v in t.items() if k not in ("values", "all", "when", "beforeFrom")} if t else None,
+            on = own_sets.on(t, params)
+            # Settled once, and the drone has something else now: not HARIS's to put right. The card asks which is right
+            differs = [{"what": self.profile.about(p)["what"], "kept": self.profile.show(p, v), "now": self.profile.show(p, params[p])}
+                       for p, v in (t.get("values") or {}).items() if p in params and not ds.same(params[p], v)] if t and not t.get("pending") else []
+            out[m.NAME] = {"chosen": {k: v for k, v in t.items() if k not in own_sets.META} if t else None,
+                           "pending": bool(t.get("pending")), "differs": differs,
                            "says": m.says(t) if t else None, "on": on, "when": t.get("when"), "from": t.get("beforeFrom"),
                            "more": len(t.get("all") or {}) - len(t.get("values") or {}) if t else 0,
+                           "count": len(t.get("values") or {}),
+                           "toWrite": sum(1 for p, v in (t.get("values") or {}).items() if p in params and not ds.same(params[p], v)),
                            "goingBack": m.NAME in (known.get("putBack") or {}),
                            "canPutBack": bool(t) and bool(self.before_set(known, m.NAME))}
         out[sv.NAME]["sizes"] = [{"id": i, "name": z["name"]} for i, z in sv.SIZES.items()]
@@ -493,13 +556,21 @@ class Bench:
             if x.get("keep") is True and known.get(m.KEY):
                 # The drone was changed on purpose somewhere else (an in-air tune, say): what it has now becomes what is agreed
                 t = known[m.KEY]
-                t["all"] = dict(t.get("all") or t["values"], **{p: params[p] for p in t["values"] if p in params})
+                read = m.read(params) if hasattr(m, "read") else None
+                if read and all(p in params and ds.same(params[p], v) for p, v in m.values(read, params).items()):
+                    # The drone's values make sense as a choice of their own (another pack, say): the record says that one
+                    for k in [k for k in t if k not in own_sets.META]:
+                        t.pop(k)
+                    t.update(read, all=m.values(read, params))
+                else:
+                    t["all"] = dict(t.get("all") or t["values"], **{p: params[p] for p in t["values"] if p in params})
                 t["values"] = {p: v for p, v in t["all"].items() if p in params}
-                t["kept"] = time.strftime("%Y-%m-%d %H:%M")
+                t["kept"], t["pending"] = time.strftime("%Y-%m-%d %H:%M"), False
                 book.save()
                 trail("%s: what %s has now is kept as agreed. Nothing was written" % (m.TITLE, known["name"]))
                 return self.show(key, board, book, params)
-            c = m.choice(x, known)
+            # "My choice is right": the choice already kept, asked for again after the drone was found to differ
+            c = m.choice(dict({k: v for k, v in (known.get(m.KEY) or {}).items() if k not in own_sets.META}, **x) if x.get("again") else x, known)
             if not c:
                 raise ds.Problem(m.ASK)
             if getattr(m, "refuse", None) and m.refuse(c, params):
@@ -513,12 +584,14 @@ class Bench:
                 if old:
                     undo[m.NAME] = old
             back.pop(m.NAME, None)
-            known[m.KEY] = dict(c, values=values, all=everything, when=time.strftime("%Y-%m-%d %H:%M"), beforeFrom=source)
+            # Asked for by a press: from now until the drone has it, the card lists it among the changes to write
+            known[m.KEY] = dict(c, values=values, all=everything, when=time.strftime("%Y-%m-%d %H:%M"), beforeFrom=source,
+                                pending=not all(p in params and ds.same(params[p], v) for p, v in everything.items()))
             known.update(setUndo=undo, putBack=back)
             book.save()
             trail("%s chosen for %s: %s. Nothing was written" % (m.TITLE, known["name"], m.says(c)))
             self.show(key, board, book, params)
-        self.on_board(key, work, "Reading the drone, to work out the changes...")
+        self.on_board(key, work, "Reading all of the drone's settings to compare them with these. This takes about 10 seconds. Nothing is being written.")
 
     def choose_set(self, key, x):
         """Ticks or unticks a set of settings for this drone only. It only notes the choice: the card then shows what would change,
@@ -548,15 +621,29 @@ class Bench:
             logs = flight_log.newest(board, meanwhile)
             if not logs:
                 return self.show(key, board, book, params, trouble="The drone has no flight log to read. Is there a memory card in the flight controller?")
-            def progress(done, of):
+            def progress(done, of, rate=None, left=None, resumed=0):
                 meanwhile()
                 self.card(key, stage="busy", name=known["name"], number=known["number"],
-                          message="Reading the flight log from the drone: %d of %d KB (%d%%). Leave it plugged in..." % (done // 1024, of // 1024, 100 * done // of))
+                          message="Reading flight log %d from the drone. Leave it plugged in. It changes nothing on the drone." % reading[0],
+                          transfer={"log": reading[0], "done": done, "of": of, "rate": round(rate) if rate else None,
+                                    "left": round(left) if left is not None else None, "resumed": resumed, "tries": reading[1]})
+            reading = [None, 1]
+            self.stop_log.clear()
             # The newest log with a flight in it. Plugging the drone in can start a new, empty log, so look a few back
             for number, size, written in logs[::-1][:4]:
                 name = "%s log %05d" % (time.strftime("%Y-%m-%d", time.gmtime(written)) if written else "undated", number)
                 if not ((folder / (name + ".bin")).exists() and (folder / (name + ".bin")).stat().st_size == size):
-                    flight_log.fetch(board, (number, size, written), folder / (name + ".bin"), progress)
+                    reading[:] = [number, 1]
+                    while True:
+                        try:
+                            flight_log.fetch(board, (number, size, written), folder / (name + ".bin"), progress, self.stop_log.is_set)
+                            break
+                        except ds.Problem as e:
+                            # A drone that went quiet is asked again, from where it stopped. Three goes, then it is the person's turn
+                            if self.stop_log.is_set() or board.armed or reading[1] >= 3:
+                                raise
+                            reading[1] += 1
+                            trail("%s Trying again by itself (go %d of 3)" % (e, reading[1]))
                 else:
                     trail("Log %d is already on this computer" % number)
                 self.card(key, stage="busy", name=known["name"], number=known["number"], message="Measuring the flight in log %d..." % number)
@@ -626,6 +713,9 @@ class Bench:
                     was[i] = old
             drone = dict(drone, setUndo=was)
             ds.remember(book, board, drone, params, undo={p: params[p] for p in wanted})
+            if wanted:
+                trail("Write pressed on the card of %s: %d settings. %s" % (drone["name"], len(wanted),
+                      "; ".join("%s %s -> %s" % (p, ds.number(params[p]), ds.number(v)) for p, v in sorted(wanted.items()))))
             after = ds.write_all(board, wanted, params, self.profile) if wanted else params
             ds.remember(book, board, drone, after, undo={p: params[p] for p in wanted})
             self.show(key, board, book, after, replug=bool(wanted), done="%d settings were written and read back."
@@ -853,7 +943,7 @@ class Fleet:
                 "bluetoothPorts": self.ports.offers({Ports.name(x.address) for x in self.links}),
                 "addresses": self.addresses, "range": self.range.view(self.links),
                 "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
-                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "camera": d.get("camera"),
+                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "camera": d.get("camera"), "landsAt": lands_at(d),
                             "open": d.get("open", ["It hasn't been through the ready-to-fly list"]), "link": by_board.get(i),
                             "testFlight": self.flights.view(by_board.get(i), dict(d, board=i, calibrate=ds.needs(d),
                                                                                    open=d.get("open", ["It hasn't been through the ready-to-fly list"])))}
@@ -889,6 +979,8 @@ class Fleet:
             self.bench.signal(x)
         elif x.get("type") == "motorStop":
             self.bench.stop_motor.set()
+        elif x.get("type") == "logStop":
+            self.bench.stop_log.set()
         elif x.get("type") == "camera":
             # Where this drone's camera can be watched, if it has one: kept with the drone, played by the browser only
             book, src = ds.Book(self.a.data), str(x.get("src") or "").strip()
@@ -1031,6 +1123,8 @@ def main():
     ap.add_argument("--fake-ports", help=argparse.SUPPRESS)     # for the checks: a JSON file standing in for this computer's serial ports
     a = ap.parse_args()
     a.server = a.server.rstrip("/")
+    KEPT["folder"] = Path(a.data) / "helper-log"
+    trail("The helper has started. Its details lines are kept in %s" % KEPT["folder"])
     Fleet(a).run()
 
 

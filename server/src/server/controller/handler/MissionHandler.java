@@ -25,6 +25,8 @@ import java.util.Map;
  *   <li>{@code POST /mission/simulated} add a simulated drone beside the hub, once the fence is in force</li>
  *   <li>{@code POST /mission/pack} JSON {name, flightSeconds, landsAt, newPack}: how long that drone flies on a full
  *       pack and the charge (percent) at which it lands itself; newPack says a fresh one has been fitted</li>
+ *   <li>{@code POST /mission/path} JSON {do: record | stopRecording | fly | delete, vehicle, path, speed}: a path flown
+ *       with the remote, for HARIS to fly again</li>
  *   <li>{@code POST /mission/restore} load the mission last saved on this computer</li>
  * </ul>
  * These set where real drones may fly, so they answer only to this computer and only to our own page (as /fleet does):
@@ -69,6 +71,7 @@ public class MissionHandler extends RestHandler {
                 case "/limits" -> mission().setLimits(m);
                 case "/pack" -> mission().setPack(m);
                 case "/putback" -> mission().putBack(m);
+                case "/path" -> mission().path(String.valueOf(m.get("do")), m);
                 case "/simulated" -> {
                     FleetHandler.sendJson(resp, 200, Map.of("ok", true, "id", mission().addSimulated()));
                     return;

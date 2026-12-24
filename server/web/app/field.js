@@ -415,6 +415,8 @@
                 el("div", {id: "fm-areas"}),
                 el("div", {id: "fm-fence-go"})),
             el("details", {id: "fm-drones", class: "fm-card", open: true}, el("summary", {}, "3. Drones"), el("div", {id: "fm-drones-body"}), el("div", {id: "fm-packs"})),
+            el("details", {id: "fm-paths", class: "fm-card", open: true}, el("summary", {}, "4. Repeat a path I've flown"), el("div", {id: "fm-paths-body"}),
+                field("fm-path-speed", "Repeat at", "m/s", {min: 0.5, max: 5, step: 0.5, value: 1}), el("div", {id: "fm-paths-list"})),
             el("div", {id: "fm-foot", class: "fm-foot"}));
         var control = $("control"), brand = control.querySelector(".mg-panel-brand");
         if (brand) brand.after(panel); else control.prepend(panel);
@@ -422,6 +424,7 @@
             var r = Number(this.value);
             if (fence instanceof google.maps.Circle && r >= 5 && r <= 2000) { quiet = true; fence.setRadius(r); quiet = false; }
         });
+        $("fm-path-speed").replaceWith(el("input", {id: "fm-path-speed", type: "number", inputmode: "decimal", min: 0.5, max: 5, step: 0.5, value: 1}));
         $("fm-typed").addEventListener("keydown", function (e) { if (e.key === "Enter") typedPosition(); });
     }
 
@@ -462,6 +465,8 @@
             turn(false, "Waiting for a drone to join." + (waiting.length ? " It can hear " + waiting.length + " radio link" + (waiting.length > 1 ? "s" : "") + " with no drone ready yet." : ""))];
         var up = vehicles.filter(inAir);
         var editing = window.simulator && simulator.state.getEditMode() === 2;
+        var pathStep = pathSteps(up);
+        if (pathStep) return pathStep;
         if (!taskCount()) return [turn(true, (editing ? "Draw a task inside the fence: choose" : "Press Task Edit, below. Then draw a task inside the fence: choose")
             + " a tool at the right-hand edge of the map, then click or drag on the map.",
             up.length ? "There are no tasks left, so the drones are holding still. You can also land them with your remote." : null)];
@@ -706,10 +711,110 @@
         });
     }
 
+    // ----- Repeating a path that was flown with the remote (server: FlownPath) -----
+
+    var chosenPath = null, pathLine = null, pathStart = null, pathKey = null;
+
+    function pathDo(what, body, button) {
+        button.disabled = true;
+        return post("mission/path", Object.assign({"do": what}, body)).then(function () { say(null); return refresh(); })
+            .catch(function (e) { say(e.message); return refresh(); }).then(function () { button.disabled = false; });
+    }
+
+    function thePath() {
+        var paths = mission.paths || [];
+        return paths.filter(function (p) { return p.id === chosenPath; })[0] || paths[0] || null;
+    }
+
+    function pathOf(v) { return v.path || {}; }
+
+    function stopPath(v, button) {
+        button.disabled = true;
+        post("vehicles/" + encodeURIComponent(v.id) + "/command", {type: "hold"}).catch(function (e) { say("That didn't get through: " + e.message + " Take over with the mode switch."); })
+            .then(function () { button.disabled = false; return refresh(); });
+    }
+
+    function drawPath(p) {
+        var key = p ? p.id : null;
+        if (key === pathKey) return;
+        pathKey = key;
+        if (pathLine) { pathLine.setMap(null); pathStart.setMap(null); pathLine = null; }
+        if (!p) return;
+        var pts = p.line.map(function (x) { return {lat: x[0], lng: x[1]}; });
+        pathLine = new google.maps.Polyline({map: map, path: pts, strokeColor: "#00b8d4", strokeWeight: 5, strokeOpacity: 0.9, clickable: false, zIndex: 5,
+            icons: [{icon: {path: "M -2,2 0,-2 2,2", strokeColor: "#003b46", strokeWeight: 2, scale: 1.6}, offset: "40px", repeat: "70px"}]});
+        pathStart = new google.maps.Marker({map: map, position: pts[0], clickable: false, title: "Start of the path", label: "S"});
+    }
+
+    function pathParts() {
+        var paths = mission.paths || [], p = thePath();
+        drawPath(p);
+        var rows = vehicles.filter(function (v) { return v.link !== "lost"; }).map(function (v) {
+            var x = pathOf(v);
+            return {id: v.id, name: v.name, recording: !!x.recording, seconds: x.recordedSeconds, metres: x.recordedMetres, height: x.height, gaps: x.gaps, flying: x.flying || null,
+                reached: x.reached, of: x.of, note: x.note || null, haris: v.control === "haris", why: p && p.notReady ? p.notReady[v.id] || null : null};
+        });
+        redraw("fm-paths-body", [rows, !!p], function () {
+            if (!rows.length) return el("p", {class: "fm-small"}, "When a drone has joined, you can record what you fly and have HARIS fly the same path.");
+            return rows.map(function (r) {
+                return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name),
+                    r.recording ? el("span", {class: "fm-pill bad"}, "Recording") : r.flying ? el("span", {class: "fm-pill ok"}, "Repeating: point " + r.reached + " of " + r.of) : null),
+                    r.recording ? el("p", {class: "fm-small" + (r.gaps ? " fm-bad" : "")}, r.metres + " m in " + r.seconds + " s" + (r.gaps ? ". The link dropped " + r.gaps + " time" + (r.gaps > 1 ? "s" : "") : "")
+                        + (r.seconds ? "" : ". It starts when the drone reads half a metre or more") + ". Height now: " + (r.height == null ? "?" : r.height.toFixed(1)) + " m") : null,
+                    r.note && !r.recording && !r.flying ? el("p", {class: "fm-small" + (/^Nothing kept/.test(r.note) ? " fm-bad" : "")}, r.note + ".") : null,
+                    el("div", {class: "fm-buttons"},
+                        r.recording ? el("button", {type: "button", class: "main", onclick: function () { pathDo("stopRecording", {vehicle: r.id}, this).then(function () { chosenPath = null; render(); }); }}, "Stop recording")
+                            : r.flying ? el("button", {type: "button", class: "main", onclick: function () { stopPath(r, this); }}, "Stop and hold here")
+                            : [r.haris ? null : el("button", {type: "button", onclick: function () { pathDo("record", {vehicle: r.id}, this); }}, "Record what I fly"),
+                               p ? el("button", {type: "button", class: "main", disabled: !!r.why, onclick: function () {
+                                   pathDo("fly", {vehicle: r.id, path: p.id, speed: number("fm-path-speed")}, this);
+                               }}, "Fly this path") : null]),
+                    p && r.why && !r.recording && !r.flying ? el("p", {class: "fm-small"}, "Not yet: " + r.why + ".") : null);
+            });
+        });
+        redraw("fm-paths-list", [paths.map(function (x) { return [x.id, x.problem, x.warning]; }), p && p.id], function () {
+            return paths.map(function (x) {
+                var when = new Date(x.recordedAt), old = Date.now() - x.recordedAt > 15 * 60000;
+                return el("div", {class: "fm-drone"},
+                    el("label", {class: "fm-head"}, el("input", {type: "radio", name: "fm-path", checked: x === p, onclick: function () { chosenPath = x.id; render(); }}),
+                        el("b", {}, when.toLocaleString([], {dateStyle: "medium", timeStyle: "short"})), " " + x.drone + ", " + x.metres + " m"),
+                    x !== p ? null : [
+                        el("p", {class: "fm-small"}, "Flown at " + x.lowest.toFixed(1) + " to " + x.highest.toFixed(1) + " m high" + (x.source === "log" ? ", from the drone's own log" : "")
+                            + (x.gaps ? ". " + x.gaps + " gap" + (x.gaps > 1 ? "s" : "") + " in the recording, the longest " + x.longestGap + " s" : "") + ". The blue line is what HARIS will fly; S is the start."),
+                        x.problem ? el("p", {class: "fm-small fm-bad"}, "HARIS won't fly it: " + x.problem + ".") : null,
+                        x.warning ? el("p", {class: "fm-small fm-bad"}, x.warning + ".") : null,
+                        old ? el("p", {class: "fm-small fm-bad"}, "Not from just now: GPS can place an older path a few metres to one side, and heights count from the take-off spot. Take off from the same spot and leave more room, or record it afresh.") : null,
+                        el("button", {type: "button", onclick: function () { pathDo("delete", {path: x.id}, this); }}, "Delete this path")]);
+            });
+        });
+    }
+
+    /** The next step while a path is being recorded or repeated, or null when paths aren't what the person is doing. */
+    function pathSteps(up) {
+        var on = vehicles.filter(function (v) { return v.link !== "lost"; });
+        var rec = on.filter(function (v) { return pathOf(v).recording; })[0], fly = on.filter(function (v) { return pathOf(v).flying; })[0];
+        if (rec) return [turn(true, "Fly the path slowly with your remote, then press Stop recording.",
+            "Loiter, about walking pace, well clear of everything. For a loop, finish where you began."), turn(false, "Recording where " + rec.name + " goes.")];
+        if (fly) return [turn(true, "Watch the drone. Remote in your hand, throttle stick in the middle.",
+            "To take over at any moment: mode switch to the middle, hold it for a beat, then back. HARIS will not take the path up again by itself."),
+            turn(false, "HARIS is repeating your path with " + fly.name + ": point " + pathOf(fly).reached + " of " + pathOf(fly).of + ".")];
+        var none = on.filter(function (v) { return /^Nothing kept/.test(pathOf(v).note || ""); })[0];
+        if (none) return [turn(true, pathOf(none).note + ".", "Hold in Loiter, press Record what I fly, below, and check that the metres count up as you fly.")];
+        var p = thePath();
+        if (!p || taskCount() || p.problem) return null;
+        var v = up[0];
+        if (!v) return [turn(true, "To repeat the blue path: take off with your remote and hold in Loiter at its start, marked S.", "Or press Task Edit and draw a task instead.")];
+        var why = p.notReady && p.notReady[v.id], note = pathOf(v).note;
+        if (note && v.control === "haris") return [turn(true, note + ". Take it back with the mode switch and land.", "Mode switch to the middle, hold it for a beat, then back. Throttle stick in the middle.")];
+        if (!why) return [turn(true, "It is holding at the start. Press Fly this path, below.", "Remote in your hand, throttle stick in the middle. It flies the blue line once, then holds.")];
+        if (/hand it over/.test(why)) return [turn(true, "It is at the start. Hold it in Loiter, throttle stick in the middle, then press Hand over to HARIS.", "It only holds still until you press Fly this path.")];
+        return [turn(true, "Not ready to repeat the path: " + why + ".", null)];
+    }
+
     function render() {
         if (!panel) return;
         var active = !!mission.active;
-        ["fm-where", "fm-fence", "fm-drones"].forEach(function (id) { $(id).hidden = !active; });
+        ["fm-where", "fm-fence", "fm-drones", "fm-paths"].forEach(function (id) { $(id).hidden = !active; });
         $("fm-note").hidden = !note;
         $("fm-note").textContent = note || "";
         redraw("fm-turn", [steps().map(function (e) { return e.outerHTML; })], steps);
@@ -725,6 +830,7 @@
         fenceParts();
         droneParts();
         packParts();
+        pathParts();
         colour();
     }
 

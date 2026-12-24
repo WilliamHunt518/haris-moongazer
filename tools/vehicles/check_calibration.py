@@ -19,6 +19,7 @@ import drone_setup as ds
 import fleet
 import mavlink_adapter
 import battery_values
+import flight_log
 import quicktune
 import starting_values as sv
 
@@ -287,9 +288,8 @@ def starting(sim):
     check("starting values: what the drone had before them is found in its own backup", t["canPutBack"] and t["from"], t)
     sim.set(ATC_RAT_RLL_P=0.2)
     sim.bench.inspect(sim.key)
-    check("starting values: a tuning setting changed behind the page's back now shows as not matching",
-          [c["param"] for c in sim.card["changes"]] == ["ATC_RAT_RLL_P"] and not sim.card["own"][sv.NAME]["on"]
-          and not [r for r in sim.card["ready"] if r["done"] and "Settings" in r["what"]], sim.card["changes"])
+    check("starting values: a tuning setting changed behind the page's back shows as differing, and is not offered as a change to write",
+          not sim.card["changes"] and not sim.card["own"][sv.NAME]["on"] and len(sim.card["own"][sv.NAME]["differs"]) == 1, sim.card["changes"])
     sim.set(ATC_RAT_RLL_P=wrote["ATC_RAT_RLL_P"])
     sim.bench.inspect(sim.key)
     old = next(b["file"] for b in sim.card["backups"])
@@ -346,16 +346,36 @@ def battery_and_filter(sim):
     # As the real Drone 1 will be: the six values written by another tool
     agreed = {"BATT_CAPACITY": 1000, "BATT_LOW_MAH": 350, "BATT_FS_VOLTSRC": 1, "BATT_LOW_VOLT": 14.4, "BATT_CRT_VOLT": 14.0, "BATT_ARM_VOLT": 16.0}
     check("battery: 1000 mAh and 4 cells give the six values agreed for Drone 1",
-          all(ds.same(v, agreed[p]) for p, v in battery_values.values({"capacity": 1000, "cells": 4}, found).items()) and len(agreed) == len(battery_values.PARAMS))
+          all(ds.same(v, agreed[p]) for p, v in battery_values.values({"capacity": 1000, "cells": 4}, found).items()) and len(agreed) == len(battery_values.values({"capacity": 1000, "cells": 4}, found)))
     sim.set(**agreed)
     pick("battery", capacity=1000, cells=4)
     check("battery: values already on the drone are recognised, with nothing to write", sim.card["stage"] == "right" and own("battery")["on"]
-          and own("battery")["says"] == "1000 mAh, 4 cells" and own("battery")["canPutBack"], own("battery"))
+          and own("battery")["says"] == "1000 mAh, 4 cells, low with 350 mAh left" and own("battery")["canPutBack"], own("battery"))
     old = next(b["file"] for b in sim.card["backups"])
     sim.bench.restore(sim.key, dict(sim.pressed(), file=old), False)
     check("battery: comparing with a backup from before them warns that it would undo them", sim.card["stage"] == "restore"
           and sim.card["tuning"] >= 5 and "battery" in sim.card["tuningOf"], (sim.card.get("tuning"), sim.card.get("tuningOf")))
     sim.bench.inspect(sim.key)
+    # 24 Dec 2026: another tool gave Drone 1 its real pack size, and a later Write on the card put the kept 1000 mAh back
+    sim.set(BATT_CAPACITY=2000, BATT_LOW_MAH=400)
+    sim.bench.inspect(sim.key)
+    check("battery: values changed on the drone by another tool are not offered as changes to write: the card asks which is right",
+          sim.card["stage"] == "right" and not sim.card["changes"] and not own("battery")["on"] and not own("battery")["pending"]
+          and [(d["now"], d["kept"]) for d in own("battery")["differs"]] == [("2000 mAh", "1000 mAh"), ("400 mAh", "350 mAh")], (sim.card["stage"], sim.card["changes"], own("battery")))
+    sim.bench.set_up(sim.key, sim.pressed())
+    sim.back()
+    check("battery: a Write press for something else leaves them alone", ds.same(sim.params()["BATT_CAPACITY"], 2000) and ds.same(sim.params()["BATT_LOW_MAH"], 400))
+    pick("battery", again=True)
+    check("battery: 'my earlier choice is right' lists the two changes with old and new, and writes nothing",
+          [(c["from"], c["to"]) for c in sim.card["changes"]] == [("2000 mAh", "1000 mAh"), ("400 mAh", "350 mAh")] and own("battery")["pending"]
+          and ds.same(sim.params()["BATT_CAPACITY"], 2000), sim.card["changes"])
+    pick("battery", keep=True)
+    check("battery: 'the drone is right' makes its values the choice, with nothing to write", sim.card["stage"] == "right" and not sim.card["changes"]
+          and own("battery")["on"] and own("battery")["says"] == "2000 mAh, 4 cells, low with 400 mAh left" and ds.same(sim.params()["BATT_CAPACITY"], 2000), own("battery"))
+    sim.set(**agreed)
+    sim.bench.inspect(sim.key)
+    pick("battery", keep=True)
+    check("battery: and back again", own("battery")["on"] and own("battery")["says"] == "1000 mAh, 4 cells, low with 350 mAh left", own("battery"))
     pick("battery", capacity=2200, cells=3)
     offered = {c["what"]: c["to"] for c in sim.card["changes"]}
     check("battery: another pack shows its changes in plain words, and writes nothing", offered.get("Battery capacity") == "2200 mAh"
@@ -367,6 +387,16 @@ def battery_and_filter(sim):
     now = sim.params()
     check("battery: taken off, the drone is as it was found", all(ds.same(now[p], found[p]) for p in battery_values.PARAMS) and not own("battery")["chosen"],
           {p: (now[p], found[p]) for p in battery_values.PARAMS})
+    check("battery: the charge left that counts as low can be typed, within reason",
+          battery_values.values(battery_values.choice({"capacity": 2000, "cells": 4, "low": 400}), {})["BATT_LOW_MAH"] == 400
+          and battery_values.values(battery_values.choice({"capacity": 2000, "cells": 4}), {})["BATT_LOW_MAH"] == 700
+          and "low" not in battery_values.choice({"capacity": 1000, "cells": 4, "low": 350})
+          and battery_values.choice({"capacity": 2000, "cells": 4, "low": 50}) is None and battery_values.choice({"capacity": 2000, "cells": 4, "low": 1900}) is None)
+    full = battery_values.choice({"capacity": 2000, "cells": 4, "low": 500, "critical": 300})
+    check("battery: a critical charge can be given too, below the low one", battery_values.values(full, {})["BATT_CRT_MAH"] == 300
+          and battery_values.says(full) == "2000 mAh, 4 cells, low with 500 mAh left, critical with 300 mAh left"
+          and "BATT_CRT_MAH" not in battery_values.values(battery_values.choice({"capacity": 2000, "cells": 4}), {})
+          and battery_values.choice({"capacity": 2000, "cells": 4, "low": 500, "critical": 600}) is None)
     check("battery: a pack that makes no sense is refused", battery_values.choice({"capacity": 5, "cells": 4}) is None and battery_values.choice({"capacity": "x"}) is None)
 
     check("noise filter: nothing to aim at before a log is read", own("noise-filter")["measured"] is None and "No flight log" in own("noise-filter")["why"])
@@ -467,8 +497,8 @@ def tune_in_the_air(sim):
     sim.back()
     sim.set(ATC_RAT_RLL_P=0.11, ATC_RAT_RLL_I=0.11, ATC_RAT_RLL_D=0.004)
     sim.bench.inspect(sim.key)
-    check("tune in the air: gains that changed on the drone show as not matching the starting values", len(sim.card["changes"]) == 3
-          and not sim.card["own"][sv.NAME]["on"], sim.card["changes"])
+    check("tune in the air: gains that changed on the drone are not offered as changes to undo: the card asks which is right",
+          not sim.card["changes"] and len(sim.card["own"][sv.NAME]["differs"]) == 3 and not sim.card["own"][sv.NAME]["on"], sim.card["changes"])
     pick(sv.NAME, keep=True)
     now = sim.params()
     check("tune in the air: keeping what the drone has now writes nothing and ends the mismatch", sim.card["stage"] == "right" and not sim.card["changes"]
@@ -637,6 +667,7 @@ def remote_right(sim):
         d.calibrate, d.open = [], []
         d.fresh = lambda: False
         d.ekf, d.armed, d.alt, d.fix, d.sats, d.hdop = None, False, None, 0, 0, 99.0
+        d.low_battery = False
         d.recognise()
         return d.not_ready(None)
     check("ready to fly: HARIS won't take a drone with a check open, and says which", "not ready to fly (motor check)" in why_not(), why_not())
@@ -670,6 +701,25 @@ def flight_log_fetch(never_armed, motors_tested):
     kept = {f.stat().st_size: f for f in Path(sim.bench.a.data, "logs").rglob("*.bin")}
     whole = [f for f in sim.dir.rglob("*.BIN") if f.stat().st_size in kept and f.read_bytes() == kept[f.stat().st_size].read_bytes()]
     check("log: fetched from the drone whole, byte for byte", len(whole) >= 1, (kept, list(sim.dir.rglob("*.BIN"))))
+    # A read that stops part-way carries on from what arrived
+    entry = flight_log.newest(sim.hands)[-1]
+    where, said, seen = Path(sim.bench.a.data) / "partial" / "x.bin", [], []
+    part = where.with_name("x.%d.part" % entry[1])
+    try:
+        flight_log.fetch(sim.hands, entry, where, stop=lambda: True)
+    except ds.Problem as e:
+        said.append(str(e))
+    check("log: a read that is stopped keeps what arrived and says so (or was done within the first second)",
+          (said and "are kept" in said[0] and part.exists() and not where.exists()) or (not said and where.stat().st_size == entry[1]), (said, entry))
+    flight_log.fetch(sim.hands, entry, where)
+    whole = where.read_bytes()
+    half = len(whole) // 2 // 90 * 90
+    part.write_bytes(whole[:half])
+    where.unlink()
+    flight_log.fetch(sim.hands, entry, where, lambda done, size, rate=None, left=None, resumed=0: seen.append((done, resumed, rate, left)))
+    check("log: the next read carries on from there and the file is whole, byte for byte", where.read_bytes() == whole and not part.exists()
+          and any(f.read_bytes() == whole for f in sim.dir.rglob("*.BIN")) and seen and seen[0][1] == half and seen[0][0] >= half, (half, seen[:2]))
+    check("log: progress comes with a speed and the time left", any(r and l is not None for _, _, r, l in seen), seen[:3])
     check("log: a drone that hasn't flown is told so, and nothing is made up", "has a flight in it" in str(sim.card.get("trouble")) and not sim.card.get("log"), sim.card)
 
 

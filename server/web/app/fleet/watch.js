@@ -119,6 +119,138 @@
             .catch(retry);
     }
 
+    // Spoken readouts, so that the pilot can keep their eyes on the drone. The browser's own voice: nothing is sent anywhere.
+    var MODES = {ALT_HOLD: "Alt Hold", STABILIZE: "Stabilize", LOITER: "Loiter", LAND: "Landing", RTL: "Return to launch", SMART_RTL: "Smart return to launch",
+        BRAKE: "Brake", GUIDED: "Guided", AUTO: "Auto", POSHOLD: "Position hold", ACRO: "Acro", AUTOTUNE: "Auto tune"};
+    var STEP = 10;                                           // the battery is said each time it falls past another ten percent
+    var MEASURE = [60, 4];                                   // seconds flown and percent used before a time left is worth saying
+    var AGAIN = 30;                                          // seconds between reminders while waiting on the ground
+    var voice = {was: null, who: null, flight: null, waiting: 0, lastMinute: false};
+
+    /** A British voice that lives on this computer, if there is one; then any British one; then any English one. */
+    function pickVoice() {
+        if (!window.speechSynthesis) return;
+        var all = window.speechSynthesis.getVoices() || [], gb = function (v) { return /^en[-_]GB/i.test(v.lang); }, en = function (v) { return /^en/i.test(v.lang); };
+        voice.who = all.filter(function (v) { return gb(v) && v.localService; })[0] || all.filter(gb)[0]
+            || all.filter(function (v) { return en(v) && v.localService; })[0] || all.filter(en)[0] || null;
+        var note = "This uses the laptop's own voice, so it works without the internet. Turn the laptop's volume up. It is a help, not a warning system: the remote's own alarms come first.";
+        if (voice.who && gb(voice.who)) note += " Voice: " + voice.who.name + (voice.who.localService ? "." : ", which may need the internet.");
+        else if (all.length) note += " This laptop has no British English voice" + (voice.who ? ", so it uses " + voice.who.name : "")
+            + ". To add one on Windows: Settings, Time and language, Speech, Add voices, English (United Kingdom).";
+        $("wa-speak-note").textContent = note;
+    }
+
+    function say(text) {
+        if (!$("wa-speak").checked || !window.speechSynthesis) return;
+        var u = new SpeechSynthesisUtterance(text);
+        if (voice.who) u.voice = voice.who;
+        u.lang = voice.who ? voice.who.lang : "en-GB";
+        u.rate = 1.05; u.volume = 1;
+        window.speechSynthesis.speak(u);
+    }
+
+    function mode(name) {
+        return MODES[name] || String(name || "unknown").replace(/_/g, " ").toLowerCase();
+    }
+
+    function span(seconds) {
+        var m = Math.round(seconds / 60);
+        return seconds < 45 ? "under a minute" : seconds < 90 ? "about a minute" : "about " + m + " minutes";
+    }
+
+    /** Seconds until the battery reaches the share at which the drone lands by itself, from how fast it has fallen in this
+     *  flight. Null until enough has been flown and used for the figure to mean something, or if that share isn't known. */
+    function timeLeft(now, at) {
+        var f = voice.flight;
+        if (!f || now.landsAt == null || now.battery == null) return null;
+        var flown = (at - f.at) / 1000, used = f.battery - now.battery;
+        if (flown < MEASURE[0] || used < MEASURE[1]) return null;
+        return Math.max(0, (now.battery - now.landsAt) / (used / flown));
+    }
+
+    /** What changed since the last report, in the order that matters. The first report is only remembered. */
+    function changes(was, now, at) {
+        var out = [];
+        if (!was) return out;
+        if (now.quiet && !was.quiet && was.armed) out.push("Link lost");
+        if (!now.quiet && was.quiet && was.armed) out.push("Link back");
+        if (now.quiet) return out;
+        if (now.armed !== was.armed) {
+            out.push(now.armed ? "Armed" : "Disarmed");
+            voice.flight = now.armed && now.battery != null ? {at: at, battery: now.battery} : null;
+            voice.lastMinute = false;
+        }
+        if (now.mode !== was.mode && now.mode) out.push(mode(now.mode));
+        var left = now.armed ? timeLeft(now, at) : null;
+        if (now.battery != null && was.battery != null && now.battery < was.battery) {
+            var step = null;
+            for (var b = 100 - STEP; b > 0; b -= STEP) if (now.battery < b && was.battery >= b) step = b;
+            if (step != null) {
+                var low = now.landsAt != null ? now.battery <= now.landsAt + STEP : step <= 30;
+                out.push((low ? "Battery low, " : "Battery ") + step + " percent" + (left != null ? ", " + span(left) + " to landing" : ""));
+                if (left != null && left < 90) voice.lastMinute = true;
+            }
+        }
+        if (left != null && left < 60 && !voice.lastMinute) { voice.lastMinute = true; out.push("Under a minute of battery before it lands by itself"); }
+        if (!now.armed) out = out.concat(onTheGround(was, now, at));
+        return out;
+    }
+
+    /** While it waits on the ground: what it is waiting for, said when that changes and again every half minute, then "Ready to arm". */
+    function onTheGround(was, now, at) {
+        var out = [];
+        (now.complaints || []).forEach(function (c) { if ((was.complaints || []).indexOf(c) < 0) out.push("The drone says: " + c); });
+        if (now.gps === false && (was.gps !== false || was.armed || at - voice.waiting > AGAIN * 1000)) {
+            voice.waiting = at;
+            out.push("Waiting for G P S on the drone. " + now.satellites + " satellite" + (now.satellites === 1 ? "" : "s") + ". Please wait");
+        }
+        if (now.gps === true && was.gps === false) out.push("G P S ready");
+        if (now.ready && !was.ready) out.push("Ready to arm");
+        return out;
+    }
+
+    function speak(d, k, quiet) {
+        var rows = (d.testFlight || {}).go || [], gps = rows.filter(function (r) { return /^GPS/.test(r.what); })[0];
+        var complaints = rows.filter(function (r) { return /^The drone says/.test(r.what); }).map(function (r) { return r.what.replace(/^The drone says: "(PreArm: )?/, "").replace(/"$/, ""); });
+        var now = {quiet: quiet, armed: !!(k && k.armed), mode: k && k.mode, battery: k && k.battery != null ? Math.round(k.battery * 100) : null,
+            landsAt: d.landsAt != null ? Math.round(d.landsAt * 100) : null, gps: gps ? gps.ok : null, satellites: (k && k.satellites) || 0, complaints: complaints};
+        // Ready as far as the drone itself goes: heard, a good position, no complaint of its own. The list of checks is on the screen
+        now.ready = !quiet && !now.armed && now.gps === true && !complaints.length;
+        if (quiet && voice.was) ["armed", "mode", "battery", "gps", "ready", "complaints"].forEach(function (key) { now[key] = voice.was[key]; });
+        changes(voice.was, now, Date.now()).forEach(say);
+        voice.was = now;
+    }
+
+    // The screen is kept on while this page shows a drone: outdoors nobody touches the laptop, and a dark screen shows nothing.
+    // The browser lets go of the lock whenever the tab is hidden, so it is asked for again each time the tab comes back.
+    var awake = {lock: null, wanted: false, asking: false};
+
+    function stayAwake(wanted) {
+        awake.wanted = wanted;
+        if (!wanted) {
+            if (awake.lock) awake.lock.release().catch(function () { /* gone already */ });
+            awake.lock = null;
+            $("wa-awake").textContent = "";
+            return;
+        }
+        if (!navigator.wakeLock) {
+            $("wa-awake").textContent = "This browser can't keep the screen on" + (window.isSecureContext ? "" : " for a page opened this way (it allows it on localhost and https only)")
+                + ". Set the laptop's screen not to turn off while you fly, or touch it now and then.";
+            return;
+        }
+        if (awake.lock || awake.asking || document.visibilityState !== "visible") return;
+        awake.asking = true;
+        navigator.wakeLock.request("screen").then(function (lock) {
+            awake.lock = lock;
+            $("wa-awake").textContent = "The screen is kept on while this page is open and in view.";
+            lock.addEventListener("release", function () { if (awake.lock === lock) awake.lock = null; });
+            if (!awake.wanted) stayAwake(false);
+        }).catch(function (e) {
+            $("wa-awake").textContent = "The browser wouldn't keep the screen on (" + (e && e.name === "NotAllowedError" ? "it refuses on low battery or in battery saver" : (e && e.message) || "refused")
+                + "). Set the laptop's screen not to turn off while you fly, or touch it now and then.";
+        }).then(function () { awake.asking = false; });
+    }
+
     function banner(text) {
         $("wa-banner").textContent = text || "";
         $("wa-banner").hidden = !text;
@@ -167,6 +299,8 @@
         var quiet = !k || k.heard == null || k.heard > 5;
         banner(!k ? "Nothing has been heard from " + d.name + " on any radio link since the helper started. Is it switched on, and is its radio link listed on the Drones page?"
             : quiet ? "Nothing heard from " + d.name + " for " + Math.round(k.heard || 0) + " seconds. What is shown below is the last that arrived." : "");
+        speak(d, k, quiet);
+        stayAwake(true);
         testFlight(d, k);
         showCamera(d.camera);
         $("wa-who").textContent = k && k.control === "haris" ? "HARIS is flying this drone in a mission. Move the mode switch on the remote to take it back."
@@ -205,6 +339,19 @@
         }).then(function () { setTimeout(poll, 700); });
     })();
     window.addEventListener("resize", function () { draw(); });
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && awake.wanted) stayAwake(true); });
+    if (window.speechSynthesis) { pickVoice(); window.speechSynthesis.addEventListener("voiceschanged", pickVoice); }
+    if (!window.speechSynthesis) { $("wa-speak").disabled = true; $("wa-speak-note").textContent = "This browser has no voice, so the page can't speak. Chrome and Edge on Windows have one."; }
+    $("wa-speak").addEventListener("change", function () {
+        var w = voice.was;
+        if (this.checked) {
+            pickVoice();
+            say("Readouts on. " + (!w || w.quiet ? "Nothing heard from the drone yet." : (w.armed ? "Armed, " : "Disarmed, ") + mode(w.mode) + (w.battery == null ? "." : ", battery " + w.battery + " percent.")
+                + (!w.armed && w.gps === false ? " Waiting for G P S on the drone." : !w.armed && w.ready ? " Ready to arm." : "")));
+            voice.waiting = Date.now();
+        }
+        else if (window.speechSynthesis) window.speechSynthesis.cancel();
+    });
     $("wa-goal").addEventListener("input", function () { $("wa-goal").dataset.typed = "1"; });
     $("wa-camera-src").addEventListener("input", function () { $("wa-camera-src").dataset.typed = "1"; });
     $("wa-camera-src").addEventListener("change", function () {
