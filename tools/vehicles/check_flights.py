@@ -172,6 +172,56 @@ def two_drones(f):
         f.failed.append("second drone: " + what)
 
 
+def drones_page(f):
+    """As on the laptop, the Drones page's helper runs the adapter: a drone that isn't ready is refused, and an adapter that gets stuck in flight is replaced."""
+    f.signal("adapter", signal.SIGKILL)
+    f.processes["adapter"].wait()
+    f.start_helper()
+    f.need("the Drones page has the drone", f.until(lambda: f.on_page().get("board"), 40) is not None, f.on_page())
+    board = f.on_page()["board"]
+    ask = lambda: f.post("fleet/action", {"type": "handover", "address": f.link, "board": board})
+
+    def listed(still_open):
+        """The drone in this computer's list, as setting it up leaves it. The adapter reads that when it starts."""
+        (f.folder / "data").mkdir(exist_ok=True)
+        (f.folder / "data" / "drones.json").write_text(json.dumps({board: {"name": "Test drone", "number": 1, "calibrate": [], "open": still_open}}))
+        old = f.helper_adapter()
+        for p in old:
+            os.kill(p, signal.SIGKILL)
+        f.need("the helper starts its adapter again", f.until(lambda: f.helper_adapter() not in ([], old), 15) is not None, f.helper_adapter())
+        f.need("and it knows the drone", f.until(lambda: f.on_page().get("name") == "Test drone" and f.on_page().get("open") == still_open, 40) is not None, f.on_page())
+
+    listed(["the motor check"])
+    f.take_off()
+    ask()
+    f.stays("Hand over is refused while the ready-to-fly list is open", 4, 1.5, lambda: f.mode == "LOITER")
+    said = (f.folder / "helper.log").read_text()
+    f.check("and the helper says what is open", "not ready to fly (the motor check)" in said, said[-400:])
+    f.land()
+    listed([])
+    f.take_off()
+    f.waypoint(23, 0)
+    ask()
+    f.need("with the list done, Hand over is taken", f.until(lambda: f.mode == "GUIDED" and f.control() == "haris", 8) is not None, (f.mode, f.on_page()))
+    f.command("resume")
+    f.need("it is on its way", f.until(lambda: f.speed > 1.2 and f.at[0] > 3, 25) is not None, f.at)
+
+    vehicle, old = f.view()["id"], f.helper_adapter()
+    os.kill(old[0], signal.SIGSTOP)                 # stuck, as in a write to a Bluetooth port whose other end has gone
+    took = f.until(lambda: f.helper_adapter() not in ([], old), 15)
+    f.need("a stuck adapter is replaced, after %.1f s" % (took or 0), took is not None, f.helper_adapter())
+    f.need("HARIS hears the drone again", f.until(lambda: f.view().get("link") == "ok" and f.on_page().get("heard") is not None, 30) is not None, f.view())
+    f.check("as the same drone", f.view()["id"] == vehicle and len(f.http("GET", "vehicles")["vehicles"]) == 1, f.http("GET", "vehicles"))
+    f.until(lambda: f.speed < 0.3, 10)
+    f.stays("it holds still, and HARIS doesn't fly on by itself", 8, 1.5, lambda: f.control() == "pilot")
+    f.take_over()
+    f.need("the pilot has it with the mode switch", f.until(lambda: f.mode == "LOITER", 3) is not None, f.mode)
+    ask()
+    f.need("and can hand it over again", f.until(lambda: f.mode == "GUIDED" and f.control() == "haris", 8) is not None, (f.mode, f.on_page()))
+    f.take_over()
+    f.land()
+
+
 def on_its_way(f):
     """In the air, handed over, and flying to a task 23 m north."""
     f.take_off()
@@ -645,7 +695,7 @@ def switch_trouble(f):
     f.stays("after that SD does nothing", 3, 0.5, lambda: not f.armed and f.mode != "GUIDED")
 
 
-CASES = [two_drones, laptop_asleep, haris_restarted, gps_lost, gps_jumps, switch_trouble, switch, low_battery, lost_laptop, repeat_path, limits, switch_wrong, take_over, plotted_path, lost_haris, bad_radio, lost_remote]    # the longest first
+CASES = [two_drones, drones_page, laptop_asleep, haris_restarted, gps_lost, gps_jumps, switch_trouble, switch, low_battery, lost_laptop, repeat_path, limits, switch_wrong, take_over, plotted_path, lost_haris, bad_radio, lost_remote]    # the longest first
 
 
 def one(name, n, sitl, defaults, out):

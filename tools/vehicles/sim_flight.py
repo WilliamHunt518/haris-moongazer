@@ -210,6 +210,22 @@ class Flight:
         self.start("adapter", [sys.executable, "-u", HERE / "mavlink_adapter.py", "--connect", "udpin:127.0.0.1:%d" % (14600 + self.n),
                                "--server", "http://localhost:%d" % self.port])
 
+    def start_helper(self):
+        """The Drones page's helper, which starts the adapter by itself: what start-drones.bat runs on the laptop."""
+        self.link = "udpin:127.0.0.1:%d" % (14600 + self.n)
+        self.start("helper", [sys.executable, "-u", HERE / "fleet.py", "--link", self.link, "--data", self.folder / "data",
+                              "--server", "http://localhost:%d" % self.port])
+
+    def on_page(self):
+        """The drone's radio link, as the Drones page has it."""
+        links = ((self.http("GET", "fleet", quiet=True) or {}).get("state") or {}).get("links") or [{}]
+        return links[0]
+
+    def helper_adapter(self):
+        """The process ids of the adapter that the helper runs: one, or none."""
+        out = subprocess.run(["pgrep", "-P", str(self.processes["helper"].pid), "-f", "mavlink_adapter"], capture_output=True, text=True).stdout
+        return [int(p) for p in out.split()]
+
     def __exit__(self, *_):
         self.check("HARIS answered the page within 2 s all through (slowest %.1f s)" % self.slowest, self.slowest < 2)
         self.stop()
@@ -247,7 +263,7 @@ class Flight:
     def http(self, method, path, body=None, quiet=False, form=False):
         data = None if body is None else "&".join("%s=%s" % x for x in body.items()).encode() if form else json.dumps(body).encode()
         request = urllib.request.Request("http://localhost:%d/%s" % (self.port, path), method=method, data=data,
-                                         headers={"X-HARIS-Mission": "1", "Content-Type": "application/x-www-form-urlencoded" if form else "application/json"})
+                                         headers={"X-HARIS-Mission": "1", "X-HARIS-Fleet": "1", "Content-Type": "application/x-www-form-urlencoded" if form else "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=10) as r:
                 text = r.read().decode()
