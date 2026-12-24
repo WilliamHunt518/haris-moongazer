@@ -151,5 +151,43 @@ check("log: a report from before the settings were kept is left alone", fl.now_d
 check("log: the flight modes are a row of the report", ["Flight modes", "Alt Hold", "–"] in [list(r) for r in fl.words(log())[0]])
 check("log: a log with no flight says so", not fl.words(log(airSeconds=0))[0] and "no flight" in fl.words(log(airSeconds=0))[1][0])
 
+# A log that begins with the drone already armed has no record of the arming in it (seen on Drone 1's log 48, 24 Dec 2026)
+import types
+import drone_setup as _ds
+
+
+def _log(with_arming):
+    """A made-up log: 41 s in the air in Loiter, with or without the record that says it was armed."""
+    rows = [types.SimpleNamespace(t="MODE", TimeUS=0, Mode=5)]
+    if with_arming:
+        rows.append(types.SimpleNamespace(t="ARM", TimeUS=1, ArmState=1))
+    for i in range(400):
+        us = int(i * 1e5)
+        rows.append(types.SimpleNamespace(t="CTUN", TimeUS=us, ThO=0.35))
+        rows.append(types.SimpleNamespace(t="ATT", TimeUS=us, DesRoll=0, Roll=1, DesPitch=0, Pitch=1))
+    rows.append(types.SimpleNamespace(t="CTUN", TimeUS=int(41e6), ThO=0.0))
+    for r in rows:
+        r.get_type = lambda r=r: r.t
+
+    class Reader:
+        def __init__(self, path):
+            self.rows = iter(rows)
+
+        def recv_match(self, type=None):
+            return next(self.rows, None)
+    return Reader
+
+
+_real = _ds.mavutil.mavlink_connection
+try:
+    _ds.mavutil.mavlink_connection = _log(True)
+    with_it = fl.analyse("made up")
+    _ds.mavutil.mavlink_connection = _log(False)
+    without = fl.analyse("made up")
+finally:
+    _ds.mavutil.mavlink_connection = _real
+check("log: a flight is found in a log that begins already armed, the same as in one that records the arming",
+      with_it["airSeconds"] == 41 and without["airSeconds"] == 41 and without["modes"] == ["Loiter"] and without["flights"] == 1, (with_it, without))
+
 print("\n%s" % ("%d FAILED" % len(failed) if failed else "All passed"))
 sys.exit(bool(failed))

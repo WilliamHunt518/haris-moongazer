@@ -57,7 +57,11 @@ def analyse(path):
     """Measures one log file. Returns a dict of plain numbers; "airSeconds" is 0 if the drone never left the ground."""
     m = ds.mavutil.mavlink_connection(str(path))
     air, t0, rates, att, thr, vibe, clips, errors, modes, volts, texts = [], None, [], [], [], [], 0, [], [], [], []
-    armed, flying, mode, tuning = False, False, None, {}
+    # Whether it is armed isn't known until the log says so. A log can begin with the drone already armed or in the air, with no
+    # record of the arming in it: one that was started at the moment of arming, or any log when the drone starts a new file for
+    # each flight (LOG_FILE_DSRMROT). Until told otherwise, throttle going to the motors is taken as proof enough: a disarmed
+    # drone sends none.
+    armed, flying, mode, tuning = None, False, None, {}
     batches, batch, north, hold, settings = [], None, None, [], {}
     while True:
         x = m.recv_match(type=["ARM", "CTUN", "RATE", "ATT", "VIBE", "ERR", "MODE", "BAT", "MSG", "PARM", "ISBH", "ISBD", "PSCN", "PSCE"])
@@ -67,7 +71,7 @@ def analyse(path):
         if t == "ARM":
             armed = bool(x.ArmState)
         elif t == "CTUN":
-            now = armed and x.ThO > AIRBORNE
+            now = armed is not False and x.ThO > AIRBORNE
             if now and not flying:
                 t0 = s
                 if mode:
