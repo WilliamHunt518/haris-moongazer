@@ -295,6 +295,7 @@ class Bench:
         self.tries = {}                                             # how often each one's port was tried again by itself
         self.restarting = {}                                        # key: (when we restarted it, what to say once it is back)
         self.calibrating, self.signals = None, queue.Queue()        # what the page presses during a calibration
+        self.stop_log = threading.Event()                           # the page's Stop while a flight log is being read
         self.motor, self.stop_motor = {}, threading.Event()         # key: a motor check under way; set to end a spin early
         self.doing = None                                           # the card whose drone is being talked to now
         ds.Board.note = staticmethod(self.note)
@@ -610,15 +611,29 @@ class Bench:
             logs = flight_log.newest(board, meanwhile)
             if not logs:
                 return self.show(key, board, book, params, trouble="The drone has no flight log to read. Is there a memory card in the flight controller?")
-            def progress(done, of):
+            def progress(done, of, rate=None, left=None, resumed=0):
                 meanwhile()
                 self.card(key, stage="busy", name=known["name"], number=known["number"],
-                          message="Reading the flight log from the drone: %d of %d KB (%d%%). Leave it plugged in..." % (done // 1024, of // 1024, 100 * done // of))
+                          message="Reading flight log %d from the drone. Leave it plugged in. It changes nothing on the drone." % reading[0],
+                          transfer={"log": reading[0], "done": done, "of": of, "rate": round(rate) if rate else None,
+                                    "left": round(left) if left is not None else None, "resumed": resumed, "tries": reading[1]})
+            reading = [None, 1]
+            self.stop_log.clear()
             # The newest log with a flight in it. Plugging the drone in can start a new, empty log, so look a few back
             for number, size, written in logs[::-1][:4]:
                 name = "%s log %05d" % (time.strftime("%Y-%m-%d", time.gmtime(written)) if written else "undated", number)
                 if not ((folder / (name + ".bin")).exists() and (folder / (name + ".bin")).stat().st_size == size):
-                    flight_log.fetch(board, (number, size, written), folder / (name + ".bin"), progress)
+                    reading[:] = [number, 1]
+                    while True:
+                        try:
+                            flight_log.fetch(board, (number, size, written), folder / (name + ".bin"), progress, self.stop_log.is_set)
+                            break
+                        except ds.Problem as e:
+                            # A drone that went quiet is asked again, from where it stopped. Three goes, then it is the person's turn
+                            if self.stop_log.is_set() or board.armed or reading[1] >= 3:
+                                raise
+                            reading[1] += 1
+                            trail("%s Trying again by itself (go %d of 3)" % (e, reading[1]))
                 else:
                     trail("Log %d is already on this computer" % number)
                 self.card(key, stage="busy", name=known["name"], number=known["number"], message="Measuring the flight in log %d..." % number)
@@ -954,6 +969,8 @@ class Fleet:
             self.bench.signal(x)
         elif x.get("type") == "motorStop":
             self.bench.stop_motor.set()
+        elif x.get("type") == "logStop":
+            self.bench.stop_log.set()
         elif x.get("type") == "camera":
             # Where this drone's camera can be watched, if it has one: kept with the drone, played by the browser only
             book, src = ds.Book(self.a.data), str(x.get("src") or "").strip()

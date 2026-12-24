@@ -378,7 +378,7 @@
     }
 
     function afterFlight(c, ask) {
-        var g = c.log, body = [el("p", {class: "fl-small"}, "The drone keeps its own record of each flight, far more detailed than the radio link carries. Reading it takes about a minute for a short flight and changes nothing on the drone. Do it with the props off or the battery out.")];
+        var g = c.log, body = [el("p", {class: "fl-small"}, "The drone keeps its own record of each flight, far more detailed than the radio link carries. Reading it changes nothing on the drone. While fast logging is on for tuning, a log grows by roughly 14 MB for each minute of flying, so a few minutes in the air can take a long while to come off over the cable: the card shows how far it has got, and a read that is stopped or interrupted carries on from where it was. Do it with the props off or the battery out.")];
         if (g) {
             body.push(el("p", {class: "fl-small"}, "Read " + g.when + " · " + g.file));
             if (g.rows.length) {
@@ -390,6 +390,21 @@
         }
         body.push(el("div", {class: "fl-actions"}, el("button", {type: "button", class: g ? "" : "main", onclick: function () { act(ask("readLog")); }}, g ? "Read the newest log again" : "Read the newest flight log")));
         return el("details", {open: !!(c.done && /flight log/.test(c.done))}, el("summary", {}, "After a flight"), body);
+    }
+
+    function megabytes(bytes) { return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + " MB"; }
+    function minutes(s) { return s >= 90 ? Math.round(s / 60) + " minutes" : s >= 60 ? "1 minute" : s < 8 ? "a few seconds" : Math.round(s / 5) * 5 + " seconds"; }
+
+    /** A flight log coming off the drone: how big, how far, how fast, how long still. */
+    function transfer(c) {
+        var t = c.transfer, pc = t.of ? Math.floor(100 * t.done / t.of) : 0;
+        return el("div", {class: "fl-transfer"},
+            el("label", {class: "fl-bar"}, "Log " + t.log, el("progress", {max: 100, value: pc}), el("span", {}, pc + "%")),
+            el("p", {}, megabytes(t.done) + " of " + megabytes(t.of) + (t.rate ? " · " + (t.rate >= 1048576 ? (t.rate / 1048576).toFixed(1) + " MB" : Math.round(t.rate / 1024) + " KB") + " a second" : "")
+                + (t.left != null ? " · about " + minutes(t.left) + " left" : t.rate ? "" : " · waiting for the drone")),
+            t.resumed ? el("p", {class: "fl-small"}, "Carried on from " + megabytes(t.resumed) + " that had arrived before.") : null,
+            t.tries > 1 ? el("p", {class: "fl-small"}, "The drone went quiet, so HARIS asked again from where it stopped (go " + t.tries + " of 3).") : null,
+            el("div", {class: "fl-actions"}, el("button", {type: "button", onclick: function () { act({type: "logStop", key: c.key}, this); }}, "Stop. What has arrived is kept")));
     }
 
     /** Whose move it is: the person's, or HARIS's while the person waits. */
@@ -440,6 +455,7 @@
         if (c.stage === "busy") {
             parts.push(turn(false, c.message));
             if (c.spinning) parts.push(el("div", {class: "fl-actions"}, el("button", {type: "button", class: "main", onclick: function () { act({type: "motorStop", key: c.key}, this); }}, "Stop")));
+            if (c.transfer) parts.push(transfer(c));
         }
         else if (c.stage === "problem") parts.push(turn(true, c.message + " Then unplug the drone and plug it in again, or press Check again."));
         else if (c.stage === "restore") parts.push(turn(true, n ? "Look at what would change, then put it back or cancel." : "Press Cancel to go back."));
