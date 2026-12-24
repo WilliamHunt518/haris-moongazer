@@ -182,6 +182,10 @@ def lands_at(drone):
 
 STUCK, STUCK_AT_START = 10, 45      # seconds without a report before an adapter counts as stuck; opening a Bluetooth port is slow
 SILENT_PORT = 25                    # seconds with nothing at all arriving before a link's port is opened afresh
+# A drone in the air can't wait that long. For FLYING_FOR seconds after a link last reported an armed drone the waits are these.
+# A working link brings a report and the radio's own chatter every second, so neither is reached while the link is healthy; a
+# drone that is merely out of radio range still leaves the radio chattering, and its port is left alone
+STUCK_FLYING, SILENT_FLYING, FLYING_FOR = 4, 5, 120
 
 
 class Link:
@@ -191,6 +195,7 @@ class Link:
         self.address, self.a = address, a
         self.p, self.state, self.log, self.next_start, self.quiet = None, {}, [], 0.0, False
         self.told, self.began, self.why = 0.0, 0.0, None     # when the adapter last reported, when it was started, why it was restarted
+        self.armed_at = 0.0                                  # when it last reported an armed drone
 
     def tend(self, keep=False):
         """Starts the adapter, and starts it again if it stopped or if its drone has gone for good (unless keep)."""
@@ -198,11 +203,12 @@ class Link:
         if self.p and self.p.poll() is None:
             # It reports once a second. One that has stopped reporting is stuck, most likely in a write to a port whose other end
             # has gone: what it last said is not news, and only a fresh start opens the port again
-            if now - max(self.told, self.began) > (STUCK if self.told > self.began else STUCK_AT_START):
+            flying = now - self.armed_at < FLYING_FOR
+            if now - max(self.told, self.began) > ((STUCK_FLYING if flying else STUCK) if self.told > self.began else STUCK_AT_START):
                 self.again("it had stopped reporting for %d seconds" % (now - max(self.told, self.began)), kill=True)
             # A port that brings nothing at all, not even the radio's own chatter, may be a connection that has died quietly
             # (a Bluetooth port after the remote was switched off and on). Opening it afresh costs two seconds
-            elif (self.state.get("silent") or 0) > SILENT_PORT:
+            elif (self.state.get("silent") or 0) > (SILENT_FLYING if flying else SILENT_PORT):
                 self.again("nothing at all had arrived on the port for %d seconds" % self.state["silent"])
             # It listens to one drone only. If that one was landed and has been silent a while, make room for another
             elif not keep and self.state.get("heard") and self.state["heard"] > 30 and not self.state.get("armed"):
@@ -211,7 +217,8 @@ class Link:
         self.state = {}
         if now < self.next_start:
             return
-        self.next_start, self.began = now + 5, now
+        # While a drone is in the air a port that won't open is tried again every second, not every five
+        self.next_start, self.began = now + (1 if now - self.armed_at < FLYING_FOR else 5), now
         if not self.quiet:                          # said once, not at every try of a port that isn't there
             trail("[%s] Starting the adapter that listens on this link; it is tried again every 5 seconds until it answers" % self.address)
         self.quiet = True
@@ -227,6 +234,8 @@ class Link:
             if line.startswith("@{"):
                 if p is self.p:
                     self.state, self.told = json.loads(line[1:]), time.time()
+                    if self.state.get("armed"):
+                        self.armed_at = self.told
                     if self.state.get("radio") or self.state.get("heard") is not None:
                         self.quiet = self.why = False       # it works again: the next trouble is worth saying
             elif line:
