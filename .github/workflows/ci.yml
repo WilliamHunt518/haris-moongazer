@@ -58,6 +58,10 @@ jobs:
           path: pages
           if-no-files-found: ignore
 
+      - name: Scan missions with the 3D companion's stand-in, with a silent one, and without one
+        working-directory: .
+        run: python tools/world/check_companion.py
+
       - name: Smoke test (server starts, scenario loads, key placeholder is substituted)
         env:
           HARIS_MAPS_KEY: ci-placeholder-key

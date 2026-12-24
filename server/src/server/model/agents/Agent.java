@@ -44,6 +44,9 @@ public abstract class Agent extends MObject implements Serializable {
     }
     private static final double EPS = 1e-5;
 
+    /** The stand-in altitude of a simulated drone that nobody has given a height. */
+    public static final double UNSET_ALTITUDE = 3.0;
+
     //Used in client
     protected double altitude;
     protected double battery;
@@ -86,7 +89,7 @@ public abstract class Agent extends MObject implements Serializable {
         speed = Simulator.instance.getState().isLegacyStudyPhysics() ? LEGACY_SPEED : 12.0;
         heading = 0.0;
         battery = 1.0;
-        altitude = 3.0;
+        altitude = UNSET_ALTITUDE;
         timeInAir = 0.0;
         route = new Vector<>();
         tempRoute = new Vector<>();

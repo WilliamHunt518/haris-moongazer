@@ -57,6 +57,7 @@ public class Simulator {
     private final ImageController imageController;
     private final ScoutingController scoutingController;
     private final FeedController feedController;
+    private final CompanionController companionController;
     private final server.vehicles.VehicleGateway vehicleGateway;
     private final server.vehicles.FieldMission fieldMission;
     private final EpisodeController episodeController;
@@ -110,6 +111,7 @@ public class Simulator {
         imageController = new ImageController(this);
         scoutingController = new ScoutingController(this);
         feedController = new FeedController(this);
+        companionController = new CompanionController(this);
         vehicleGateway = new server.vehicles.VehicleGateway(this);
         fieldMission = new server.vehicles.FieldMission(this);
         episodeController = new EpisodeController(this);
@@ -598,6 +600,7 @@ public class Simulator {
 
         LOGGER.info(String.format("%s; SVRST; Server temporarily reset ", getState().getTime()));
         imageController.reset();
+        companionController.reset();
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -692,6 +695,7 @@ public class Simulator {
 
         LOGGER.info(String.format("%s; SVRST; Server reset ", getState().getTime()));
         imageController.reset();
+        companionController.reset();
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -724,6 +728,7 @@ public class Simulator {
             modelCaller.resetLogger(fileHandler);
             scoutingController.resetLogger(fileHandler);
             feedController.resetLogger(fileHandler);
+            companionController.resetLogger(fileHandler);
             vehicleGateway.resetLogger(fileHandler);
             episodeController.resetLogger(fileHandler);
             stratTacController.resetLogger(fileHandler);
@@ -1058,6 +1063,11 @@ public class Simulator {
                 }
             }
 
+            // Metres above the ground for simulated drones (1 to 120); read before the agents, which take it on
+            if (GsonUtils.getValue(obj, "flyingHeight") instanceof Double h) {
+                state.setFlyingHeight(Math.max(1, Math.min(120, h)));
+            }
+
             boolean containsProgrammed = false;
             List<Object> agentsJson = GsonUtils.getValue(obj, "agents");
             if (agentsJson != null) {
@@ -1223,6 +1233,7 @@ public class Simulator {
             }
 
             this.state.setGameSpeed((int) BASE_TICK_RATE);
+            companionController.loaded();
 
             return true;
         } catch (IOException e) {
@@ -1348,6 +1359,10 @@ public class Simulator {
 
     public server.vehicles.VehicleGateway getVehicleGateway() {
         return vehicleGateway;
+    }
+
+    public CompanionController getCompanionController() {
+        return companionController;
     }
 
     public FeedController getFeedController() {

@@ -92,6 +92,7 @@ public class State {
     private Map<String, Double> noiseOptions = new HashMap<>();
     private double uncertaintyRadius = 0;
     private double communicationRange = 0;
+    private Double flyingHeight;                    // Scenario "flyingHeight": metres above the ground for simulated drones, or null
     private boolean communicationConstrained = false;
     private double successChance;
     private double missionSuccessChance;
@@ -172,6 +173,7 @@ public class State {
         uncertaintyRadius = 0;
         communicationConstrained = false;
         communicationRange = 0;
+        flyingHeight = null;
         allocationMethod = "maxsum";
         flockingEnabled = false;
         uncertaintyRadius = 0;
@@ -957,6 +959,15 @@ public class State {
     public void setTerrain(String file, String attribution) {
         this.terrainFile = file;
         this.terrainAttribution = attribution;
+    }
+
+    /** Metres above the ground for simulated drones, or null when the scenario doesn't say. */
+    public Double getFlyingHeight() {
+        return flyingHeight;
+    }
+
+    public void setFlyingHeight(Double flyingHeight) {
+        this.flyingHeight = flyingHeight;
     }
 
     public String getTerrainFile() {

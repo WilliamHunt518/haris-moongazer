@@ -1,0 +1,158 @@
+package server.controller;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import server.Simulator;
+import server.controller.CompanionController.Refused;
+import server.model.agents.Agent;
+import server.model.target.Target;
+
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** A companion that connects, takes the scans, goes quiet, or was never there. */
+class CompanionControllerTest {
+
+    private static final String PNG = Base64.getEncoder().encodeToString(new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0});
+    private static final Map<String, Object> HELLO = Map.of("protocol", 1, "name", "Test");
+
+    private Simulator sim;
+    private CompanionController companion;
+    private long clock;
+
+    @BeforeAll
+    static void json() {
+        tool.GsonUtils.create();     // as the server does when it starts
+    }
+
+    @BeforeEach
+    void start() {
+        sim = new Simulator();
+        clock = 1_000_000;
+        companion = new CompanionController(sim) {
+            @Override
+            long now() {
+                return clock;
+            }
+        };
+    }
+
+    private Agent drone() {
+        return sim.getAgentController().addVirtualAgent(50.93, -1.41, -90);
+    }
+
+    private Target target() {
+        return sim.getTargetController().addTarget(50.93, -1.41, 0);
+    }
+
+    private static int status(org.junit.jupiter.api.function.Executable e) {
+        return assertThrows(Refused.class, e).status;
+    }
+
+    private static List<?> list(Object o) {
+        return (List<?>) o;
+    }
+
+    @Test
+    void withoutACompanionNothingIsAskedForAndNothingWaits() {
+        Target t = target();
+        companion.drone(drone(), t, false);
+        assertFalse(companion.isWaitingFor(t.getId(), false));
+        assertNull(companion.pictureFor(t.getId(), false));
+    }
+
+    @Test
+    void aScanIsAskedForOnceAndItsPictureIsShown() throws Exception {
+        String token = (String) companion.connect(HELLO).get("token");
+        Agent a = drone();
+        Target t = target();
+        companion.drone(a, t, true);
+        companion.drone(a, t, true);
+        List<?> scans = list(companion.update(token).get("scans"));
+        assertEquals(1, scans.size());
+        Map<?, ?> scan = (Map<?, ?>) scans.get(0);
+        assertEquals(a.getId(), scan.get("agent"));
+        assertEquals("high", scan.get("detail"));
+        assertEquals(CompanionController.DEFAULT_HEIGHT, scan.get("height"));
+        assertEquals(270.0, scan.get("heading"));
+        assertTrue(companion.isWaitingFor(t.getId(), true));
+        assertFalse(companion.isWaitingFor(t.getId(), false));
+
+        String id = (String) scan.get("id");
+        assertNull(companion.about(id));
+        companion.deliver(token, id, Map.of("picture", PNG, "visible", 0.4, "detections", List.of(
+                Map.of("label", "person", "score", 0.9, "box", List.of(0.1, 0.2, 0.3, 0.4)),
+                Map.of("label", "outside", "box", List.of(0.1, 0.2, 3, 0.4)))));
+        assertEquals("companion/pictures/" + id, companion.pictureFor(t.getId(), true));
+        assertEquals("image/png", companion.pictureType(id));
+        assertEquals(1, list(companion.about(id).get("detections")).size());
+        assertFalse(companion.about(id).containsKey("visible"));
+        assertTrue(list(companion.update(token).get("scans")).isEmpty());
+        assertEquals(409, status(() -> companion.deliver(token, id, Map.of("picture", PNG))));
+    }
+
+    @Test
+    void aPictureThatDoesntComeStopsHoldingUpTheScan() throws Exception {
+        String token = (String) companion.connect(HELLO).get("token");
+        Target t = target();
+        companion.drone(drone(), t, false);
+        for (int i = 0; i < 4; i++) {
+            clock += CompanionController.PICTURE_WAIT_MS / 4 - 1;
+            companion.update(token);
+        }
+        assertTrue(companion.isWaitingFor(t.getId(), false));
+        clock += 10;
+        assertFalse(companion.isWaitingFor(t.getId(), false));
+        assertNull(companion.pictureFor(t.getId(), false));
+    }
+
+    @Test
+    void aCompanionThatGoesQuietHoldsNothingUpAndCanBeReplaced() throws Exception {
+        String first = (String) companion.connect(HELLO).get("token");
+        Target t = target();
+        companion.drone(drone(), t, false);
+        assertEquals(409, status(() -> companion.connect(HELLO)));
+        clock += CompanionController.GONE_MS;
+        assertFalse(companion.isWaitingFor(t.getId(), false));
+        String second = (String) companion.connect(HELLO).get("token");
+        assertEquals(401, status(() -> companion.update(first)));
+        assertTrue(list(companion.update(second).get("scans")).isEmpty());
+    }
+
+    @Test
+    void aNewMissionDropsTheOldPicturesAndNeverReusesTheirNames() throws Exception {
+        String token = (String) companion.connect(HELLO).get("token");
+        Target t = target();
+        companion.drone(drone(), t, false);
+        Object mission = companion.update(token).get("mission");
+        companion.reset();
+        assertNotEquals(mission, companion.update(token).get("mission"));
+        assertEquals(404, status(() -> companion.deliver(token, "S1", Map.of("picture", PNG))));
+        companion.drone(drone(), t, false);
+        assertEquals("S2", ((Map<?, ?>) list(companion.update(token).get("scans")).get(0)).get("id"));
+    }
+
+    @Test
+    void whatIsNoPictureIsRefused() throws Exception {
+        assertEquals(400, status(() -> companion.connect(Map.of("protocol", 2))));
+        String token = (String) companion.connect(HELLO).get("token");
+        companion.drone(drone(), target(), false);
+        assertEquals(400, status(() -> companion.deliver(token, "S1", Map.of())));
+        assertEquals(400, status(() -> companion.deliver(token, "S1", Map.of("picture", "PHN2Zz4="))));     // an SVG could carry a script
+        assertEquals(401, status(() -> companion.deliver("wrong", "S1", Map.of("picture", PNG))));
+    }
+
+    @Test
+    void theScenariosFlyingHeightGoesToSimulatedDrones() {
+        assertEquals(3.0, drone().getAltitude());
+        assertEquals(30, CompanionController.height(drone()));
+        sim.getState().setFlyingHeight(45.0);
+        Agent a = drone();
+        assertEquals(45.0, a.getAltitude());
+        assertEquals(45.0, CompanionController.height(a));
+    }
+}

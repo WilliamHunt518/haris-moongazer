@@ -50,6 +50,7 @@ public class AgentController extends AbstractController {
     public synchronized Agent addVirtualAgent(double lat, double lng, double heading) {
         Agent agent = new AgentVirtual(generateUID(), new Coordinate(lat, lng), sensor);
         agent.setHeading(heading);
+        if (simulator.getState().getFlyingHeight() != null) agent.setAltitude(simulator.getState().getFlyingHeight());
         simulator.getFieldMission().pace(agent);
         simulator.getState().add(agent);
         return agent;

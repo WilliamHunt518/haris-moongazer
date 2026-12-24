@@ -13,6 +13,7 @@
 | [Testing](testing.md) | What is checked automatically and when, running the checks yourself, and what only a real drone can show |
 | [Contributing](../CONTRIBUTING.md) | Branches, CI, and the rules for changes |
 | [Camera and video feeds](video-feeds.md) | Recorded and live drone camera feeds in View Scans, snapshots, and the MediaMTX relay |
+| [3D companion](companion.md) | The program that draws the mission in 3D and takes the scans, its protocol, and flying heights |
 | [SARD detector demo](sard-demo.md) | View Scans with real drone images and a trained person detector; model and images downloaded separately |
 | [Real vehicles](real-vehicles.md) | Real drones in a mission: the vehicle gateway, safety limits, the fake drone and the DJI app |
 | [Several drones over mLRS](mlrs-fleet.md) | A sketch for later: radios, addresses and limits for more than one real drone |

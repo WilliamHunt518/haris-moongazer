@@ -1,0 +1,318 @@
+package server.controller;
+
+import server.Simulator;
+import server.model.Coordinate;
+import server.model.State;
+import server.model.agents.Agent;
+import server.model.agents.AgentProgrammed;
+import server.model.agents.AgentReal;
+import server.model.agents.Hub;
+import server.model.target.AdjustableTarget;
+import server.model.target.Target;
+import server.model.terrain.Movement;
+
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * The companion: a program on the operator's own machine or network that draws the mission in 3D (HARIS World, in
+ * Unreal) and takes the drones' scan pictures. HARIS works the same without one. Protocol: docs/companion.md.
+ *
+ * <p>The companion polls {@link #update}: where every vehicle is, and which scan pictures are wanted. A picture is
+ * asked for when a drone is over its target, and handed to the operator when the scan would have arrived anyway. If the
+ * picture isn't there by then HARIS waits a few seconds, and after that shows the scenario's own image file.
+ */
+public class CompanionController extends AbstractController {
+
+    public static final int PROTOCOL = 1;
+    /** Height given to the companion for simulated drones when the scenario sets no "flyingHeight", in metres. */
+    public static final double DEFAULT_HEIGHT = 30;
+    /** Silent for this long, the companion counts as gone. */
+    static final long GONE_MS = 5000;
+    /** How long a scan that is due waits for its picture, counted from when the picture was asked for. */
+    static final long PICTURE_WAIT_MS = 10000;
+    public static final int MAX_PICTURE_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_PICTURES = 200;
+    private static final String PATH = "companion/pictures/";
+
+    /** A request the companion made that can't be met, with the HTTP status to answer. */
+    public static class Refused extends Exception {
+        public final int status;
+
+        public Refused(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    /** One picture: asked for when the drone was over the target, filled in when the companion sends it. */
+    private static final class Scan {
+        String id, target, agent, type;
+        boolean deep;
+        long asked;
+        Map<String, Object> request;
+        byte[] picture;
+        List<Map<String, Object>> detections = Collections.emptyList();
+    }
+
+    private final Map<String, Scan> scans = new LinkedHashMap<>();
+    private String token, name;
+    private long lastSeen;
+    private int nextScan = 1;     // never starts again, so a browser can't show an earlier mission's picture
+    private int mission = 1;
+
+    public CompanionController(Simulator simulator) {
+        super(simulator, CompanionController.class.getName());
+    }
+
+    long now() {
+        return System.currentTimeMillis();
+    }
+
+    /** The scenario has finished loading: whatever the companion read while it loaded is out of date. */
+    public synchronized void loaded() {
+        mission++;
+    }
+
+    /** A new or cleared mission: the companion reads the world again, and pictures of the old one go. */
+    public synchronized void reset() {
+        scans.clear();
+        mission++;
+    }
+
+    public synchronized boolean isConnected() {
+        return token != null && now() - lastSeen < GONE_MS;
+    }
+
+    public synchronized Map<String, Object> connect(Map<?, ?> body) throws Refused {
+        if (!(body.get("protocol") instanceof Number p) || p.intValue() != PROTOCOL)
+            throw new Refused(400, "This HARIS speaks companion protocol " + PROTOCOL);
+        if (isConnected()) throw new Refused(409, "Another companion is connected: " + name);
+        token = UUID.randomUUID().toString();
+        name = clean(body.get("name"), 40, "companion");
+        lastSeen = now();
+        scans.values().removeIf(s -> s.picture == null);     // asked of the companion before
+        LOGGER.info(String.format("%s; CMPON; Companion connected (name); %s;", simulator.getState().getTime(), name));
+        return Map.of("protocol", PROTOCOL, "token", token);
+    }
+
+    public synchronized void disconnect(String t) throws Refused {
+        check(t);
+        token = null;
+        LOGGER.info(String.format("%s; CMPOFF; Companion disconnected (name); %s;", simulator.getState().getTime(), name));
+    }
+
+    /** For anyone: whether a companion is there. */
+    public synchronized Map<String, Object> status() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("protocol", PROTOCOL);
+        m.put("connected", isConnected());
+        if (isConnected()) m.put("name", name);
+        return m;
+    }
+
+    /** What to build: the place and what is in it. Read once per mission. Holds the truth, so only for the companion. */
+    public Map<String, Object> world(String t) throws Refused {
+        State state = simulator.getState();
+        Map<String, Object> m = new LinkedHashMap<>();
+        synchronized (this) {
+            check(t);
+            m.put("mission", mission);
+        }
+        m.put("name", state.getGameId());
+        m.put("centre", at(state.getGameCentre()));
+        m.put("hub", at(state.getHubLocation()));
+        m.put("terrain", state.getTerrainFile());
+        List<Map<String, Object>> targets = new ArrayList<>();
+        synchronized (state.getTargets()) {
+            for (Target target : state.getTargets()) {
+                Map<String, Object> o = new LinkedHashMap<>(at(target.getCoordinate()));
+                o.put("id", target.getId());
+                if (target instanceof AdjustableTarget a) o.put("real", a.isReal());
+                targets.add(o);
+            }
+        }
+        m.put("targets", targets);
+        return m;
+    }
+
+    /** What moves: polled many times a second. */
+    public Map<String, Object> update(String t) throws Refused {
+        State state = simulator.getState();
+        Map<String, Object> m = new LinkedHashMap<>();
+        List<Map<String, Object>> wanted = new ArrayList<>();
+        synchronized (this) {
+            check(t);
+            m.put("mission", mission);
+            for (Scan s : scans.values())
+                if (s.picture == null && now() - s.asked < PICTURE_WAIT_MS) wanted.add(s.request);
+        }
+        m.put("time", state.getTime());
+        m.put("speed", state.getSimSpeed());
+        m.put("running", state.isInProgress());
+        List<Map<String, Object>> vehicles = new ArrayList<>();
+        synchronized (state.getAgents()) {
+            for (Agent a : state.getAgents()) if (!(a instanceof Hub)) vehicles.add(vehicle(a));
+        }
+        m.put("vehicles", vehicles);
+        m.put("targets", state.getTargets().size());     // a changed number means: read the world again
+        m.put("scans", wanted);
+        return m;
+    }
+
+    private Map<String, Object> vehicle(Agent a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", a.getId());
+        m.put("kind", kind(a));
+        m.put("real", a instanceof AgentReal);
+        m.putAll(at(a.getCoordinate()));
+        m.put("height", height(a));
+        m.put("heading", ((a.getHeading() % 360) + 360) % 360);
+        return m;
+    }
+
+    static String kind(Agent a) {
+        if (a.getMovement() == Movement.GROUND) return "ground";
+        if (a.getMovement() == Movement.WATER) return "water";
+        return a instanceof AgentProgrammed p && "UseCasePolicy".equals(p.getPolicyType()) ? "ground" : "air";
+    }
+
+    /** Metres above the ground. Simulated drones have a stand-in height of 3 m unless the scenario or a request sets one. */
+    static double height(Agent a) {
+        if (!kind(a).equals("air")) return 0;
+        if (a instanceof AgentReal) return a.getAltitude();
+        double h = a.getAltitude();
+        return h == Agent.UNSET_ALTITUDE || h == 0 ? DEFAULT_HEIGHT : h;
+    }
+
+    /** A drone is over its target: ask for the picture, if there is a companion to take it. */
+    public synchronized void drone(Agent agent, Target target, boolean deep) {
+        if (target == null || !isConnected() || find(target.getId(), deep) != null) return;
+        Scan s = new Scan();
+        s.id = "S" + nextScan++;
+        s.target = target.getId();
+        s.agent = agent.getId();
+        s.deep = deep;
+        s.asked = now();
+        s.request = new LinkedHashMap<>(vehicle(agent));
+        s.request.put("agent", s.request.remove("id"));
+        s.request.put("id", s.id);
+        s.request.put("target", s.target);
+        s.request.put("targetAt", at(target.getCoordinate()));
+        s.request.put("detail", deep ? "high" : "low");
+        s.request.put("time", simulator.getState().getTime());
+        scans.put(s.id, s);
+        // The oldest pictures go first if a long mission makes very many
+        while (scans.size() > MAX_PICTURES) scans.remove(scans.keySet().iterator().next());
+    }
+
+    /** The companion's picture: {type: image/jpeg or image/png, picture: base64, visible: 0..1, detections: [...]}. */
+    public synchronized void deliver(String t, String id, Map<?, ?> body) throws Refused {
+        check(t);
+        Scan s = scans.get(id);
+        if (s == null) throw new Refused(404, "No such scan in this mission");
+        if (s.picture != null) throw new Refused(409, "That scan already has its picture");
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(String.valueOf(body.get("picture")));
+        } catch (IllegalArgumentException e) {
+            throw new Refused(400, "The picture must be base64");
+        }
+        String type = typeOf(bytes);
+        if (type == null) throw new Refused(400, "The picture must be a JPEG or a PNG");
+        if (bytes.length > MAX_PICTURE_BYTES) throw new Refused(413, "The picture is over 8 MB");
+        s.detections = detections(body.get("detections"));
+        s.type = type;
+        s.picture = bytes;
+        // How much of the person can be seen is the truth, for the log only: the operator's page is never sent it
+        Object visible = body.get("visible") instanceof Number v ? v.doubleValue() : null;
+        LOGGER.info(String.format("%s; CMPSCN; Companion took a scan (id, target, agent, detail, height, takenAt, visible, detections); %s; %s; %s; %s; %s; %s; %s; %s;",
+                simulator.getState().getTime(), s.id, s.target, s.agent, s.request.get("detail"), s.request.get("height"),
+                s.request.get("time"), visible, s.detections.size()));
+    }
+
+    /** Whether a scan that is due should wait a little longer for its picture. */
+    public synchronized boolean isWaitingFor(String target, boolean deep) {
+        Scan s = find(target, deep);
+        return s != null && s.picture == null && isConnected() && now() - s.asked < PICTURE_WAIT_MS;
+    }
+
+    /** @return the path the browser loads the picture from, or null when the scenario's own image is to be used */
+    public synchronized String pictureFor(String target, boolean deep) {
+        Scan s = find(target, deep);
+        return s == null || s.picture == null ? null : PATH + s.id;
+    }
+
+    public synchronized byte[] picture(String id) {
+        Scan s = scans.get(id);
+        return s == null ? null : s.picture;
+    }
+
+    public synchronized String pictureType(String id) {
+        Scan s = scans.get(id);
+        return s == null ? null : s.type;
+    }
+
+    /** What the operator may know about a picture, or null. */
+    public synchronized Map<String, Object> about(String id) {
+        Scan s = scans.get(id);
+        if (s == null || s.picture == null) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("by", name);
+        m.put("agent", s.agent);
+        m.put("height", s.request.get("height"));
+        m.put("time", s.request.get("time"));
+        m.put("detections", s.detections);
+        return m;
+    }
+
+    private Scan find(String target, boolean deep) {
+        for (Scan s : scans.values()) if (s.deep == deep && s.target.equals(target)) return s;
+        return null;
+    }
+
+    private void check(String t) throws Refused {
+        if (token == null || !token.equals(t)) throw new Refused(401, "Connect first");
+        lastSeen = now();
+    }
+
+    private static Map<String, Object> at(Coordinate c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (c == null) return m;
+        m.put("lat", c.getLatitude());
+        m.put("lng", c.getLongitude());
+        return m;
+    }
+
+    private static String typeOf(byte[] b) {
+        if (b.length > 3 && (b[0] & 0xff) == 0xff && (b[1] & 0xff) == 0xd8 && (b[2] & 0xff) == 0xff) return "image/jpeg";
+        if (b.length > 8 && (b[0] & 0xff) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return "image/png";
+        return null;
+    }
+
+    /** Boxes in the viewer's format; anything else is left out. */
+    static List<Map<String, Object>> detections(Object json) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!(json instanceof List<?> list)) return out;
+        for (Object o : list) {
+            if (out.size() >= 100 || !(o instanceof Map<?, ?> d) || !(d.get("box") instanceof List<?> box) || box.size() != 4
+                    || !box.stream().allMatch(v -> v instanceof Number n && n.doubleValue() >= 0 && n.doubleValue() <= 1)) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("label", clean(d.get("label"), 40, "object"));
+            if (d.get("score") instanceof Number n) m.put("score", n.doubleValue());
+            m.put("box", box);
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static String clean(Object o, int max, String otherwise) {
+        String s = o == null ? "" : String.valueOf(o).replaceAll("[;\\r\\n]", " ").strip();
+        return s.isEmpty() ? otherwise : s.length() > max ? s.substring(0, max) : s;
+    }
+}

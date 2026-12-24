@@ -1,0 +1,81 @@
+# 3D companion
+
+The companion is a separate program that draws the mission in 3D and takes the drones' scan pictures. It runs on the operator's machine, or on another one on the same network, and connects to HARIS. HARIS flies the mission as always: the companion only looks. Without one, HARIS behaves as it always has.
+
+HARIS World, the companion we are building in Unreal, isn't here yet. `tools/world/test_companion.py` stands in for it, with plain drawings.
+
+```
+ HARIS server ──▶ where every vehicle is, which scans are wanted ──▶ companion
+      ▲                                                                  │
+      └──────────── the picture, and what a detector found in it ◀───────┘
+```
+
+Try it:
+
+```bash
+(cd server && ./gradlew run)                 # then load a Resolution study scenario and start it
+python3 tools/world/test_companion.py        # in another terminal
+```
+
+Scan a target and open View Scans: the picture is the companion's, and Details says which drone took it, from what height, and when. A chip on the picture says "Simulated camera".
+
+## What happens to a scan
+
+1. A drone reaches its target. HARIS asks the companion for a picture from the drone's position, height and heading at that moment.
+2. The companion sends it.
+3. The operator gets it when they would have got the scan anyway: 3 simulated seconds later for a low resolution scan, and when the drone is back at the hub for a high resolution one.
+
+If the picture isn't there when it is due, that scan waits until 10 seconds (real time) after it was asked for. After that, or as soon as the companion has been silent for 5 seconds, the operator gets the image file that the scenario names. Give every target its `lowRes` and `highRes` files even when you plan to use a companion.
+
+A target has one picture of each kind per mission. A scan with no drone involved (revealing a hidden target, progressive scouting) always uses the scenario's files.
+
+## Flying height
+
+`flyingHeight` in the scenario sets how high simulated drones fly, in metres above the ground, from 1 to 120:
+
+```json
+"flyingHeight": 40
+```
+
+It changes what the companion's cameras see, not how the mission runs: drones don't climb, and speed and battery stay the same. Without it, the companion is told 30 m, and `altitude` in the state stays at the 3 m it has always been. `POST /agents/<id>` with `altitude` changes one drone. Ground vehicles and boats are at 0. Real drones report their own height, which is above their take-off point.
+
+## Protocol
+
+HTTP and JSON, version 1. Refused in the online demo.
+
+| Method | Path | Body | Purpose |
+|---|---|---|---|
+| POST | `/companion` | `{protocol: 1, name}` | Connect. Needs the header `X-Companion: 1`, which web pages on other sites can't send. Answers `{protocol, token}`; send the token as `X-Companion-Token` from then on. **409** while another companion is connected. |
+| GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
+| GET | `/companion/update` | | What moves. Ask 10 or more times a second. |
+| POST | `/companion/scans/<id>` | `{picture, visible, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
+| DELETE | `/companion` | | Disconnect. |
+| GET | `/companion` | | For anyone: `{protocol, connected, name}`. |
+| GET | `/companion/pictures/<id>`, `/companion/pictures/<id>/about` | | For the browser: the picture, and its drone, height, time and detections. |
+
+An update:
+
+```json
+{ "mission": 2, "time": 41.3, "speed": 1.0, "running": true, "targets": 12,
+  "vehicles": [ { "id": "UAV-1", "kind": "air", "real": false, "lat": 50.9288, "lng": -1.409, "height": 30, "heading": 271.5 } ],
+  "scans": [ { "id": "S4", "target": "Target-Unknown-3", "targetAt": { "lat": 50.9291, "lng": -1.4122 }, "detail": "high", "time": 41.2,
+               "agent": "UAV-1", "kind": "air", "real": false, "lat": 50.9291, "lng": -1.4122, "height": 30, "heading": 271.5 } ] }
+```
+
+- `mission` or `targets` changed: read the world again.
+- `kind` is `air`, `ground` or `water`. `heading` is in degrees, clockwise from north.
+- A scan is listed until its picture arrives or its 10 seconds are up. Take it from the position in the scan, not from where the drone is by then.
+- **401** means that HARIS restarted or another companion took over: connect again.
+
+`detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target can be seen, from 0 to 1.
+
+`real` and `visible` are the truth. They go to the companion and the log only, and never with a picture to the operator's page.
+
+## Log
+
+| Code | Meaning |
+|---|---|
+| `CMPON`, `CMPOFF` | A companion connected or disconnected (name) |
+| `CMPSCN` | A picture arrived: id, target, agent, detail, height, time it was taken, visible, number of detections |
+
+`TKIMG` still names the scenario's image, which is what the operator sees if no `CMPSCN` came for that target.

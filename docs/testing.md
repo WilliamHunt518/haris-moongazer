@@ -5,6 +5,7 @@
 | `server`: `./gradlew test` | The server's rules: vehicle gateway, limits, missions, switch steps, study games | Every pull request | 30 s |
 | `tools/strattac-golden/check.sh` | The StratTac study engine gives exactly its recorded outputs | Every pull request | 3 min |
 | Smoke and gateway tests (in `ci.yml`) | Every launch page tile loads, the studies answer, the online demo's gateway | Every pull request | 1 min |
+| `tools/world/check_companion.py` | Whole scan missions with a stand-in for the 3D companion, with one that sends nothing, and without one: every scan arrives, with the right image | Every pull request | 1 min |
 | `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; every other page opens without an error; the weather card warns of gusts and never shows green without a forecast; nothing is asked of another site | Every pull request | 1 min |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
 | `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk, what is said aloud | Every pull request | 75 s |

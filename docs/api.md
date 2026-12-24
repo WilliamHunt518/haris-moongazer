@@ -111,6 +111,10 @@ These change the temporary allocation, except `confirm`, which makes it the main
 
 Details in [Camera and video feeds](video-feeds.md).
 
+## 3D companion (`/companion`)
+
+For the program that draws the mission in 3D and takes the scan pictures; refused in the online demo. Every endpoint is in [3D companion](companion.md#protocol).
+
 ## Strategic/tactical study (`/strattac`)
 
 Available when the loaded scenario has a `strattac` block. See [HARIS Studio](studio.md).
