@@ -438,6 +438,7 @@
         var box = $("fm-speak"), V = window.HarisVoice, note = function () { $("fm-speak-note").textContent = V ? V.note() : "The voice file didn't load."; };
         if (!V) { box.disabled = true; return note(); }
         V.start({rank: 2, changed: note});
+        $("fm-speak-note").after(V.dialControls());
         box.disabled = !V.available();
         box.checked = V.available() && V.on();
         note();
@@ -454,6 +455,7 @@
         vehicles.forEach(function (v) {
             var k = linkFor(v), b = v.battery || {}, charge = k && k.battery != null ? k.battery : b.charge;
             if (!k) return;                 // a simulated drone, or one on its own app: nothing here knows its switches
+            V.channels(k.channels);         // a dial on the remote sets how loud it speaks
             var fix = k.fix != null ? k.fix >= 3 : null, complaints = (k.prearm || []).slice();
             V.status(v.name, {quiet: v.link === "lost" || k.heard == null || k.heard > 3, armed: !!k.armed, mode: k.mode,
                 battery: charge != null ? Math.round(charge * 100) : null, landsAt: b.landsAt != null ? Math.round(b.landsAt * 100) : null, low: !!b.low,
@@ -778,7 +780,8 @@
 
     function thePath() {
         var paths = mission.paths || [];
-        return paths.filter(function (p) { return p.id === chosenPath; })[0] || paths[0] || null;
+        var flying = vehicles.map(function (v) { return pathOf(v).flying; }).filter(Boolean)[0];
+        return paths.filter(function (p) { return p.id === flying; })[0] || paths.filter(function (p) { return p.id === chosenPath; })[0] || paths[0] || null;
     }
 
     /** Recorded before the flight the drone is on now (or before it was last armed). */
@@ -795,16 +798,43 @@
             .then(function () { button.disabled = false; return refresh(); });
     }
 
+    var pathFlown = null, pathEnd = null, FLOWN = "#2e9d5b";
+
+    /** The part of this path that has been flown: {line, whether that is all of it, where the drone is on it now}, or null. */
+    function flownOf(p) {
+        var on = vehicles.filter(function (v) { return pathOf(v).flying === p.id; })[0];
+        if (on) return {line: pathOf(on).flown || [], done: false, at: pathOf(on).toStart ? null : pathOf(on).at};
+        var last = vehicles.filter(function (v) { return !pathOf(v).flying && pathOf(v).last === p.id; })[0];
+        return last ? {line: pathOf(last).flown || [], done: !!pathOf(last).finished, at: null} : null;
+    }
+
+    /** A letter on a pole: tall enough to be seen above a drone that is standing on the spot, and it hides nothing. */
+    function pathMark(at, letter, title, done) {
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="58"><path d="M12 24V58" stroke="#fff" stroke-width="3"/><path d="M12 24V58" stroke="' + (done ? FLOWN : "#003b46") + '" stroke-width="1.5"/><circle cx="12" cy="12" r="10.5" fill="' + (done ? FLOWN : "#003b46") + '" stroke="#fff" stroke-width="2"/>'
+            + '<text x="12" y="16.5" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#fff">' + letter + "</text></svg>";
+        return new google.maps.Marker({map: map, position: at, clickable: false, title: title, optimized: false,
+            icon: {url: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg), anchor: new google.maps.Point(12, 58)}});
+    }
+
+    /** The path: blue still to fly, green flown. S is its start and E its end, with a tick once all of it has been flown. A plotted one ends where the drone set out. */
     function drawPath(p) {
-        var key = p ? p.id : null;
+        var flown = p && flownOf(p), key = p ? JSON.stringify([p.id, flown && [flown.line.length, flown.done, flown.at]]) : null;
         if (key === pathKey) return;
         pathKey = key;
-        if (pathLine) { pathLine.setMap(null); pathStart.setMap(null); pathLine = null; }
+        [pathLine, pathFlown, pathStart, pathEnd].forEach(function (x) { if (x) x.setMap(null); });
+        pathLine = pathFlown = pathStart = pathEnd = null;
         if (!p) return;
-        var pts = p.line.map(function (x) { return {lat: x[0], lng: x[1]}; });
+        var pts = p.line.map(function (x) { return {lat: x[0], lng: x[1]}; }), done = !!flown && flown.done, behind = [], apart = p.open > 2 && !p.plotted;
         pathLine = new google.maps.Polyline({map: map, path: pts, strokeColor: "#00b8d4", strokeWeight: 5, strokeOpacity: 0.9, clickable: false, zIndex: 5,
             icons: [{icon: {path: "M -2,2 0,-2 2,2", strokeColor: "#003b46", strokeWeight: 2, scale: 1.6}, offset: "40px", repeat: "70px"}]});
-        pathStart = new google.maps.Marker({map: map, position: pts[0], clickable: false, title: "Start of the path", label: "S"});
+        if (flown && flown.line.length) {
+            behind = flown.line.map(function (x) { return {lat: x[0], lng: x[1]}; });
+            if (flown.at) behind.push({lat: flown.at[0], lng: flown.at[1]});
+            pathFlown = new google.maps.Polyline({map: map, path: behind, strokeColor: FLOWN, strokeWeight: 8, strokeOpacity: 1, clickable: false, zIndex: 6});
+        }
+        pathStart = pathMark(pts[0], done && !apart && !p.plotted ? "\u2713" : "S", "Start of the path", done);
+        if (p.plotted && done) pathEnd = pathMark(behind[behind.length - 1], "\u2713", "Finished: the drone holds here", true);
+        if (apart) pathEnd = pathMark(pts[pts.length - 1], done ? "\u2713" : "E", done ? "Finished: the drone holds here" : "End of the path: the drone holds here", done);
     }
 
     // What is said aloud about paths, once each: the person is looking at the drone. HarisVoice (voice.js) does the speaking, if it is there
@@ -845,9 +875,13 @@
     function guidedSteps() {
         if (!guiding()) {
             // Only paths on the map, nobody in the air, and a switch that is known: that is started before the take-off
-            var tasks = mission.pathTasks || [], ground = vehicles.filter(function (v) { return v.link !== "lost" && (mission.switches || {})[v.id]; })[0];
-            if (!tasks.length || tasks.length !== taskCount() || !ground || vehicles.some(inAir)) return null;
-            return [turn(true, "Press Start for " + ground.name + " under \"From the remote\", then take off.", "SD in the middle first. After that you don't need the laptop until you have landed.")];
+            var tasks = mission.pathTasks || [], given = null, ground = vehicles.filter(function (v) { return v.link !== "lost" && (mission.switches || {})[v.id]; })[0];
+            if (!ground || vehicles.some(inAir)) return null;
+            given = ownTask(ground);
+            if (!given && (!tasks.length || tasks.length !== taskCount())) return null;
+            if (given && (mission.openTasks || []).length && vehicles.length > 1) return null;      // there is more to share out first
+            return [turn(true, "Press Start for " + ground.name + " under \"From the remote\", then take off.", "SD in the middle first. After that you don't need the laptop until you have landed."
+                + (given ? " Or without SD: take off, hold in Loiter, press Hand over to HARIS and then Fly " + given.id + "." : ""))];
         }
         var g = mission.guided, haris = g.step === "HANDING_OVER" || g.step === "FLYING";
         return [turn(!haris, (g.prompt || "Waiting for " + g.name) + ".", g.detail)];
@@ -855,25 +889,40 @@
 
     function taskOf(v) { return (mission.pathTasks || []).filter(function (t) { return t.drones.indexOf(v.id) >= 0; })[0] || null; }
 
+    /** The ordinary task this drone has been given, such as a patrol. */
+    function ownTask(v) { return (mission.tasks || []).filter(function (t) { return !t.setAside && t.drones.indexOf(v.id) >= 0; })[0] || null; }
+
+    /** One position of a newly found switch, for the person to compare with the switch in their hand. */
+    function checkSwitch(r) {
+        var all = {FLY: ["towards you", "HARIS FLIES"], MIDDLE: ["in the middle", "YOU FLY"], RECORD: ["away from you", "RECORDS"]}, is = all[r.check.position];
+        var answer = function (right) { return function () { pathDo("checkSwitch", {position: r.check.position, right: right}, this); }; };
+        return [el("p", {}, r.check.there ? "HARIS reads SD as " : "Put SD " + is[0] + ". It should read ", el("b", {}, is[1]), r.check.there ? ". Is SD " + is[0] + "?" : all[r.reads] ? ", and reads " + all[r.reads][1] + " now." : "."),
+            el("div", {class: "fm-buttons"}, el("button", {type: "button", class: "main", disabled: !r.check.there, onclick: answer(true)}, "Yes, SD is " + is[0]),
+                el("button", {type: "button", onclick: answer(false)}, "No, start again"))];
+    }
+
     function remoteParts() {
         sayGuided();
-        var g = mission.guided, on = guiding(), chosen = thePath(), p = chosen && !chosen.plotted ? chosen : null, tasks = mission.pathTasks || [], switches = mission.switches || {};
+        var g = mission.guided, on = guiding(), chosen = thePath(), p = chosen, tasks = mission.pathTasks || [], switches = mission.switches || {};
         var rows = vehicles.filter(function (v) { return v.link !== "lost" && linkFor(v); }).map(function (v) {
-            var t = taskOf(v) || tasks.filter(function (x) { return !x.path && !x.drones.length; })[0];      // its own, or one still waiting to be recorded
-            return {id: v.id, name: v.name, channel: switches[v.id] || null, task: t && t.id, taskPath: t && t.path, mine: on && g.vehicle === v.id};
+            var own = taskOf(v) ? null : ownTask(v);
+            var t = taskOf(v) || own || tasks.filter(function (x) { return !x.path && !x.drones.length; })[0];      // its own, or one still waiting to be recorded
+            return {id: v.id, name: v.name, channel: switches[v.id] || null, task: t && t.id, taskPath: t && t.path, ordinary: !!own, mine: on && g.vehicle === v.id, check: on && g.vehicle === v.id ? g.check : null, reads: on && g.vehicle === v.id ? g.position : null};
         });
         redraw("fm-remote", [rows, on, on && [g.step, g.position], !on && g && g.prompt, tasks, p && [p.id, p.problem], !!mission.limits], function () {
             if (!rows.length && !tasks.length && !mission.limits) return null;
             var place = {RECORD: "away: record", MIDDLE: "middle: you fly", FLY: "towards: HARIS flies"};
             return [el("h4", {}, "From the remote, with switch SD"),
-                el("p", {class: "fm-small"}, "Away from you records, the middle is you flying, towards you has HARIS fly the path. Turn on the spoken readouts in the Drones card first: HARIS tells you each step."),
+                el("p", {class: "fm-small"}, "Away from you records, the middle is you flying, towards you has HARIS fly the path or the task the drone has been given. Turn on the spoken readouts in the Drones card first: HARIS tells you each step."),
                 rows.map(function (r) {
-                    if (r.mine) return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill ok"}, g.step === "LEARN" ? "Finding the switch" : "SD " + (place[g.position] || "not heard yet"))),
+                    if (r.mine) return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name), el("span", {class: "fm-pill ok"}, g.step === "LEARN" || g.step === "CHECK" ? "Finding the switch" : "SD " + (place[g.position] || "not heard yet"))),
+                        r.check ? checkSwitch(r) : null,
                         el("div", {class: "fm-buttons"}, el("button", {type: "button", onclick: function () { pathDo("stopGuide", {}, this); }}, "Stop, back to the laptop")));
                     var known = r.task ? r.taskPath : p && !p.problem && p.id, start = function (body, button) { pathDo("guide", Object.assign({vehicle: r.id, speed: number("fm-path-speed")}, body), button); };
                     return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name)),
                         el("div", {class: "fm-buttons"}, !r.channel ? el("button", {type: "button", class: "main", disabled: on, onclick: function () { pathDo("findSwitch", {vehicle: r.id}, this); }}, "Find the switch")
-                            : [el("button", {type: "button", class: "main", disabled: on, onclick: function () { start(r.task ? {task: r.task} : {}, this); }}, !r.task ? "Start with a new path" : (r.taskPath ? "Start: fly " : "Start: record ") + r.task),
+                            : [el("button", {type: "button", class: "main", disabled: on, onclick: function () { start(r.task ? {task: r.task} : {record: true}, this); }}, !r.task ? "Start with a new path" : (r.taskPath || r.ordinary ? "Start: fly " : "Start: record ") + r.task),
+                               r.ordinary ? el("button", {type: "button", disabled: on, onclick: function () { start({record: true}, this); }}, "Start with a new path") : null,
                                !r.task && known ? el("button", {type: "button", disabled: on, onclick: function () { start({path: p.id}, this); }}, "Start with the blue path") : null,
                                el("button", {type: "button", disabled: on, onclick: function () { pathDo("findSwitch", {vehicle: r.id}, this); }}, "Find the switch again")]),
                         el("p", {class: "fm-small"}, r.channel ? "SD is on channel " + r.channel + ". Start on the ground, with SD in the middle." : "Once, on the ground with the motors off and the drone on its battery: HARIS finds out which channel SD is on."));
@@ -883,7 +932,7 @@
                     el("button", {type: "button", disabled: !mission.limits, onclick: function () { pick("Click the map where the path should start.", function (at) { pathDo("task", at, {}); }); }}, "Add a path to record: click its start"),
                     p && !tasks.some(function (t) { return t.path === p.id; }) ? el("button", {type: "button", onclick: function () { pathDo("task", {path: p.id}, this); }}, "Make the blue path a task") : null),
                 tasks.map(function (t) {
-                    return el("p", {class: "fm-small"}, el("b", {}, t.id), ": " + (!t.path ? "to be recorded" : t.flown ? "flown" : "recorded, not flown yet")
+                    return el("p", {class: "fm-small"}, el("b", {}, t.id), ": " + (!t.path ? "to be recorded" : t.flown ? "flown" : "not flown yet")
                         + (t.drones.length ? ", given to " + t.drones.map(function (id) { return (vehicles.filter(function (v) { return v.id === id; })[0] || {name: id}).name; }).join(", ") : "")
                         + ". Being given a path never makes a drone move. ",
                         t.drones.length ? null : rows.filter(function (r) { return !taskOf(r); }).map(function (r) {
@@ -901,13 +950,14 @@
         var rows = vehicles.filter(function (v) { return v.link !== "lost"; }).map(function (v) {
             var x = pathOf(v);
             return {id: v.id, name: v.name, recording: !!x.recording, seconds: x.recordedSeconds, metres: x.recordedMetres, height: x.height, gaps: x.gaps, flying: x.flying || null,
-                reached: x.reached, of: x.of, toStart: !!x.toStart, note: x.note || null, haris: v.control === "haris", why: p && p.notReady ? p.notReady[v.id] || null : null};
+                reached: x.reached, of: x.of, toStart: !!x.toStart, finished: !x.flying && !!x.finished && !!p && x.last === p.id, note: x.note || null, haris: v.control === "haris", why: p && p.notReady ? p.notReady[v.id] || null : null};
         });
         redraw("fm-paths-body", [rows, !!p], function () {
             if (!rows.length) return el("p", {class: "fm-small"}, "When a drone has joined, you can record what you fly and have HARIS fly the same path.");
             return rows.map(function (r) {
                 return el("div", {class: "fm-drone"}, el("div", {class: "fm-head"}, el("b", {}, r.name),
-                    r.recording ? el("span", {class: "fm-pill bad"}, "Recording") : r.flying ? el("span", {class: "fm-pill ok"}, r.toStart ? "Going to the start" : "Repeating: point " + r.reached + " of " + r.of) : null),
+                    r.recording ? el("span", {class: "fm-pill bad"}, "Recording") : r.flying ? el("span", {class: "fm-pill ok"}, r.toStart ? "Going to the start" : "Repeating: point " + r.reached + " of " + r.of)
+                        : r.finished ? el("span", {class: "fm-pill ok"}, "\u2713 Finished") : null),
                     r.recording ? el("p", {class: "fm-small" + (r.gaps ? " fm-bad" : "")}, r.metres + " m in " + r.seconds + " s" + (r.gaps ? ". The link dropped " + r.gaps + " time" + (r.gaps > 1 ? "s" : "") : "")
                         + (r.seconds ? "" : ". It starts when the drone reads half a metre or more") + ". Height now: " + (r.height == null ? "?" : r.height.toFixed(1)) + " m") : null,
                     r.note && !r.recording && !r.flying ? el("p", {class: "fm-small" + (/^(Nothing kept|Not started|Path stopped)/.test(r.note) ? " fm-bad" : "")}, r.note + ".") : null,
@@ -930,7 +980,7 @@
                     x !== p ? null : [
                         x.plotted ? el("p", {class: "fm-small"}, "Plotted on the map. HARIS flies it at " + x.highest.toFixed(0) + " m, from where the drone is, along the blue line (S is its first corner) and back.")
                         : el("p", {class: "fm-small"}, "Flown at " + x.lowest.toFixed(1) + " to " + x.highest.toFixed(1) + " m high" + (x.source === "log" ? ", from the drone's own log" : "")
-                            + (x.gaps ? ". " + x.gaps + " gap" + (x.gaps > 1 ? "s" : "") + " in the recording, the longest " + x.longestGap + " s" : "") + ". The blue line is what HARIS will fly; S is the start."
+                            + (x.gaps ? ". " + x.gaps + " gap" + (x.gaps > 1 ? "s" : "") + " in the recording, the longest " + x.longestGap + " s" : "") + ". The line is what HARIS will fly, blue until it has been flown and then green. S is the start" + (x.open > 2 ? " and E the end." : ".")
                             + (x.open > 2 ? " It ends " + x.open + " m from its start, and HARIS will hold there." : "")),
                         x.problem ? el("p", {class: "fm-small fm-bad"}, "HARIS won't fly it: " + x.problem + ".") : null,
                         x.warning ? el("p", {class: "fm-small fm-bad"}, x.warning + ".") : null,

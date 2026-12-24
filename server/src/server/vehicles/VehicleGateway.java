@@ -118,6 +118,9 @@ public class VehicleGateway {
         // drone on gives it a new GPS fix, so a path is only where the drone really went as long as this stays the same
         long flight;
         String pathNote = "";                // how the last one ended, or why it didn't start
+        String lastPath = "";                // the last one it flew, how far along it got, and whether that was all of it
+        List<List<Double>> lastFlown = List.of();
+        boolean lastFinished;
         long pathNoteAt;                     // when that was said, so that the page says each one once
 
         Link(String id, String token, String platform, String name, AgentReal agent) {
@@ -635,6 +638,14 @@ public class VehicleGateway {
     }
 
     /** Why this drone can't start on this path now, or null. */
+    /** Why this drone can't do the task it has at the moment, or null. The route itself is checked as it is sent. */
+    synchronized String refuseTask(String id) {
+        Link l = links.get(id);
+        if (l == null || policy == null) return "the drone isn't in the mission";
+        if (!"ok".equals(l.agent.getLink())) return "the drone's link is " + l.agent.getLink();
+        return l.lowBattery ? "its battery is low" : null;
+    }
+
     synchronized String refusePath(String id, FlownPath f, double speed) {
         Link l = links.get(id);
         SafetyPolicy p = policy;
@@ -737,6 +748,9 @@ public class VehicleGateway {
     private void endPath(Link l, String why) {
         if (l.path == null) return;
         List<FlownPath.Point> w = l.path.waypoints();
+        l.lastPath = l.path.id;
+        l.lastFinished = why == null;
+        l.lastFlown = passed(l, l.lastFinished);
         l.path = null;
         l.approach = List.of();
         l.pathCommand = -1;
@@ -752,6 +766,13 @@ public class VehicleGateway {
         note(l, "VPATH", l.pathNote);
     }
 
+    /** The points of its path that the drone has passed, for the map. */
+    private static List<List<Double>> passed(Link l, boolean all) {
+        List<FlownPath.Point> w = l.path.waypoints();
+        int n = all ? w.size() : Math.max(0, Math.min(w.size(), l.pathReached - l.approach.size()));
+        return w.subList(0, n).stream().map(p -> List.of(p.lat(), p.lng())).toList();
+    }
+
     private Map<String, Object> describePath(Link l) {
         Map<String, Object> m = new LinkedHashMap<>();
         FlownPath r = l.recording, f = l.path;
@@ -764,13 +785,21 @@ public class VehicleGateway {
         }
         if (f != null) {
             m.put("flying", f.id);
-            m.put("earlier", f.flight == 0 || f.flight != l.flight);
+            m.put("earlier", !FieldMission.PLOTTED.equals(f.source) && (f.flight == 0 || f.flight != l.flight));
             m.put("reached", Math.max(0, l.pathReached - l.approach.size()));
+            m.put("flown", passed(l, false));
+            Coordinate at = l.agent.getCoordinate();
+            m.put("at", List.of(round(at.getLatitude()), round(at.getLongitude())));
             m.put("toStart", l.pathReached <= l.approach.size());
             m.put("of", f.waypoints().size());
         }
         m.put("note", l.pathNote.isEmpty() ? null : l.pathNote);
         m.put("noteAt", l.pathNoteAt);
+        if (f == null && !l.lastPath.isEmpty()) {
+            m.put("last", l.lastPath);
+            m.put("flown", l.lastFlown);
+            m.put("finished", l.lastFinished);
+        }
         return m;
     }
 
@@ -810,7 +839,7 @@ public class VehicleGateway {
      * Starts one: finding the switch (learn), recording a path (path is null; from is where, if that is known) and then
      * flying it, or flying a path there is. Whoever starts it is at the laptop; the rest is done from the remote.
      */
-    synchronized void startGuided(String id, File switches, boolean learn, FlownPath path, Coordinate from, double speed,
+    synchronized void startGuided(String id, File switches, boolean learn, FlownPath path, GuidedFlight.Job job, Coordinate from, double speed,
                                   java.util.function.Consumer<FlownPath> kept, Runnable flown) throws Refused {
         Link l = linkOr404(id);
         if (policy == null) throw new Refused(409, "Set the fence first");
@@ -825,19 +854,25 @@ public class VehicleGateway {
             String why = path == null ? null : path.problem(policy);
             if (why != null) throw new Refused(409, "Not started: " + why);
         }
-        guided = new GuidedFlight(this, id, l.name, switches, learn, path, from, speed, kept, flown,
+        guided = new GuidedFlight(this, id, l.name, switches, learn, path, job, from, speed, kept, flown,
                 guided == null ? 0 : guided.asked(), guided == null ? 0 : guided.lastLine());
-        LOGGER.info(String.format("%s; VGUIDE; Guided flight started (id, what); %s; %s;", time(), id, learn ? "find the switch" : path == null ? "record" : path.id));
+        LOGGER.info(String.format("%s; VGUIDE; Guided flight started (id, what); %s; %s;", time(), id, learn ? "find the switch" : job != null && job.task() != null ? job.task().getId() : path == null ? "record" : path.id));
         note(l, "VGUIDE", "Guided flight started");
     }
 
     /** Stopped on the laptop. If HARIS is flying the path, the drone holds, and the switch or the mode switch takes it back. */
+    /** The person's answer to one step of checking the switch (GuidedFlight.confirm). */
+    synchronized void checkSwitch(String position, boolean right) throws Refused {
+        if (guided == null) throw new Refused(409, "There is no switch to check at the moment");
+        guided.confirm(position, right);
+    }
+
     synchronized void stopGuided() throws Refused {
         if (guided == null || guided.isOver()) return;
         Link l = links.get(guided.vehicle);
         guided.end("Stopped on the laptop");
         if (l == null) return;
-        if (l.path != null) operatorCommand(l.id, "hold");
+        if (l.path != null || guided.ordinary() && "haris".equals(l.agent.getControl())) operatorCommand(l.id, "hold");
         l.recording = null;
         LOGGER.info(String.format("%s; VGUIDE; Guided flight stopped on the laptop (id); %s;", time(), l.id));
     }

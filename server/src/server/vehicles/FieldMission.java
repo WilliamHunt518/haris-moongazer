@@ -693,7 +693,6 @@ public class FieldMission {
                 // a path as a task: one there is, or one to be recorded from about this place
                 if (limits == null) throw new VehicleGateway.Refused(409, "Set the fence first");
                 FlownPath f = body.get("path") == null ? null : path(body);
-                if (f != null && PLOTTED.equals(f.source)) throw new VehicleGateway.Refused(409, "Only a path flown with the remote can be a task so far. Fly the plotted one from its own card");
                 Coordinate at = f != null ? f.waypoints().get(0).at() : SafetyPolicy.coord(body);
                 if (at == null) throw new VehicleGateway.Refused(400, "lat and lng are needed, or a path");
                 String why = refuseTask(List.of(at));
@@ -701,7 +700,8 @@ public class FieldMission {
                 PathTask t = simulator.getTaskController().createPathTask(at);
                 if (f != null) t.setPath(f.id, at);
             }
-            case "findSwitch" -> gateway.startGuided(vehicle, switchesFile(), true, null, null, PATH_SPEED, f -> { }, () -> { });
+            case "findSwitch" -> gateway.startGuided(vehicle, switchesFile(), true, null, null, null, PATH_SPEED, f -> { }, () -> { });
+            case "checkSwitch" -> gateway.checkSwitch(String.valueOf(body.get("position")), Boolean.TRUE.equals(body.get("right")));
             case "guide" -> guide(vehicle, body);
             case "stopGuide" -> gateway.stopGuided();
             case "delete" -> {
@@ -716,7 +716,7 @@ public class FieldMission {
                 }
                 LOGGER.info(String.format("%s; VPATH; Path deleted, kept in paths/deleted (path); %s;", time(), f.id));
             }
-            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot, task, findSwitch, guide, stopGuide or delete");
+            default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot, task, findSwitch, checkSwitch, guide, stopGuide or delete");
         }
     }
 
@@ -725,29 +725,32 @@ public class FieldMission {
     }
 
     /**
-     * A flight worked from the remote: JSON {vehicle, task | path, speed}. The task is the one named, or else the drone's own if
-     * that is a path. With a path there is, HARIS flies it; otherwise it is recorded first.
+     * A flight worked from the remote: JSON {vehicle, task | path | record: true, speed}. The task is the one named, or else the
+     * drone's own, of whatever kind. HARIS does it when the switch says so; without a task or a path, one is recorded first.
      */
     private void guide(String vehicle, Map<?, ?> body) throws VehicleGateway.Refused {
         Agent agent = simulator.getState().getAgent(vehicle);
         Task t = body.get("task") != null ? simulator.getState().getTask(String.valueOf(body.get("task")))
-                : body.get("path") == null && agent != null ? agent.getTask() : null;
-        if (body.get("task") != null && !(t instanceof PathTask)) throw new VehicleGateway.Refused(404, "That path is no longer among the tasks");
+                : body.get("path") == null && !Boolean.TRUE.equals(body.get("record")) && agent != null ? agent.getTask() : null;
+        if (body.get("task") != null && t == null) throw new VehicleGateway.Refused(404, "That task is no longer on the map");
+        if (t != null && !(t instanceof PathTask) && (agent == null || !t.getId().equals(agent.getAllocatedTaskId())))
+            throw new VehicleGateway.Refused(409, "Give " + t.getId() + " to the drone first");
         PathTask task = t instanceof PathTask p ? p : null;
         if (task != null && !task.getAgents().isEmpty() && task.getAgents().stream().noneMatch(a -> a.getId().equals(vehicle)))
             throw new VehicleGateway.Refused(409, task.getId() + " has been given to another drone");
         String known = task != null ? task.getPath() : body.get("path") == null ? null : String.valueOf(body.get("path"));
         FlownPath f = known == null ? null : path(Map.of("path", known));
-        if (f != null && PLOTTED.equals(f.source)) throw new VehicleGateway.Refused(409, "Only a path flown with the remote can be flown from its switch so far. Fly the plotted one from its own card");
+        boolean plotted = f != null && PLOTTED.equals(f.source);
+        GuidedFlight.Job job = plotted ? new GuidedFlight.Job(null, () -> forDrone(f, vehicle)) : t != null && task == null ? new GuidedFlight.Job(t, null) : null;
         PathTask[] flying = {task};
-        simulator.getVehicleGateway().startGuided(vehicle, switchesFile(), false, f, task != null && f == null ? task.getCoordinate() : null,
+        simulator.getVehicleGateway().startGuided(vehicle, switchesFile(), false, f, job, task != null && f == null ? task.getCoordinate() : null,
                 SafetyPolicy.num(body, "speed", PATH_SPEED), kept -> {
                     try {
                         kept.write(pathsFolder());
                     } catch (IOException e) {
                         throw new RuntimeException("the path couldn't be saved: " + e.getMessage(), e);
                     }
-                    PathTask into = task != null ? task : simulator.getTaskController().createPathTask(kept.waypoints().get(0).at());
+                    PathTask into = task != null && !plotted ? task : simulator.getTaskController().createPathTask(kept.waypoints().get(0).at());
                     flying[0] = into;
                     into.setPath(kept.id, kept.waypoints().get(0).at());
                 }, () -> {

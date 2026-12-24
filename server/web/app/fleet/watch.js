@@ -129,6 +129,7 @@
         // Ready as far as the drone itself goes: heard, a good position, no complaint of its own. The list of checks is on the screen
         now.ready = !quiet && !now.armed && now.gps === true && !complaints.length;
         spoken = d.name || "The drone";
+        HarisVoice.channels(k && !quiet ? k.channels : null);       // a dial on the remote sets how loud it speaks
         HarisVoice.status(spoken, now);
     }
 
@@ -256,6 +257,7 @@
     $("wa-speak").disabled = !HarisVoice.available();
     $("wa-speak").checked = HarisVoice.available() && HarisVoice.on();
     $("wa-speak-note").textContent = HarisVoice.note();
+    $("wa-speak-note").after(HarisVoice.dialControls());
     $("wa-speak").addEventListener("change", function () {
         HarisVoice.setOn(this.checked);
         $("wa-speak-note").textContent = HarisVoice.note();

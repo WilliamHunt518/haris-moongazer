@@ -93,14 +93,15 @@ class GuidedFlightTest {
         fly(3);
         armed = false;
         mission.path("findSwitch", Map.of("vehicle", id));
-        fly(1);
+        fly(3);
         for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
         assertEquals("OVER", step());
         FlownPath f = VehicleGatewayTest.flown(3);
-        g.startGuided(id, new File(new File(dir, "x"), "none"), true, null, null, 1, p -> { }, () -> { });
+        g.startGuided(id, new File(new File(dir, "x"), "none"), true, null, null, null, 1, p -> { }, () -> { });
         g.stopGuided();
         File switches = new File(dir, "switches.json");
-        g.startGuided(id, switches, false, f, null, 1, p -> { }, () -> { });
+        g.startGuided(id, switches, false, f, null, null, 1, p -> { }, () -> { });
         armed = true;
         alt = 3;
         fly(3);
@@ -113,12 +114,95 @@ class GuidedFlightTest {
         handovers++;
     }
 
+    private void yes(String position) throws VehicleGateway.Refused {
+        mission.path("checkSwitch", Map.of("position", position, "right", true));
+    }
+
+    private void confirmSwitch() throws Exception {
+        assertEquals("CHECK", step());
+        sd(2000);
+        yes("FLY");
+        sd(1000);
+        yes("RECORD");
+        sd(1500);
+        yes("MIDDLE");
+    }
+
+    @Test
+    void aSwitchThatDidNotStartInTheMiddleIsNeverKept() throws Exception {
+        armed = false;
+        File file = new File(dir, "switches.json");
+        // From each end, by whatever way the person gets round the prompts
+        for (int[] moves : new int[][]{{2000, 1000, 1500, 2000}, {1000, 2000, 1500, 1000}, {2000, 1500, 1000, 2000}, {1000, 1500, 2000, 1000}}) {
+            sd = moves[0];
+            mission.path("findSwitch", Map.of("vehicle", id));
+            fly(3);
+            for (int i = 1; i < 4; i++) sd(moves[i]);
+            assertEquals("LEARN", step());
+            assertFalse(file.exists());
+            assertTrue(((List<?>) g.describeGuided().get("lines")).toString().contains("didn't start in the middle"));
+            // put in the middle it begins again, and then finds the right one
+            sd(1500);
+            fly(4);
+            for (int v : new int[]{1000, 2000, 1500}) sd(v);
+            confirmSwitch();
+            assertEquals(new GuidedFlight.Switch(9, 1000, 1500, 2000), GuidedFlight.readSwitch(file, "Drone 1"));
+            assertTrue(file.delete());
+        }
+    }
+
+    @Test
+    void movedTheWrongWayFirstItStartsAgainInsteadOfWaitingForEver() throws Exception {
+        armed = false;
+        mission.path("findSwitch", Map.of("vehicle", id));
+        fly(3);
+        sd(2000);                             // towards instead of away, so "now towards you" can't happen
+        fly(16);
+        assertTrue(said().contains("start again"), said());
+        sd(1500);
+        fly(4);
+        for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
+        assertEquals("OVER", step());
+    }
+
+    @Test
+    void nothingIsKeptUntilAllThreePositionsAreConfirmed() throws Exception {
+        armed = false;
+        File file = new File(dir, "switches.json");
+        mission.path("findSwitch", Map.of("vehicle", id));
+        fly(3);
+        for (int v : new int[]{2000, 1000, 1500}) sd(v);               // the wrong way round: towards first
+        assertEquals("CHECK", step());
+        sd(2000);                                                      // really towards the person, but read as "record"
+        assertThrows(VehicleGateway.Refused.class, () -> yes("FLY"));
+        mission.path("checkSwitch", Map.of("position", "FLY", "right", false));
+        assertEquals("LEARN", step());
+        sd(1500);
+        fly(4);
+        for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        assertThrows(VehicleGateway.Refused.class, () -> yes("MIDDLE"));     // not asked for yet
+        sd(2000);
+        yes("FLY");
+        sd(1000);
+        yes("RECORD");
+        assertFalse(file.exists());
+        sd(1500);
+        yes("MIDDLE");
+        assertEquals("OVER", step());
+        assertTrue(file.exists());
+        // a file with a mixed-up switch counts as none
+        java.nio.file.Files.writeString(file.toPath(), "{\"Drone 1\": {\"channel\": 9, \"record\": 1000, \"middle\": 2000, \"fly\": 1500}}");
+        assertNull(GuidedFlight.readSwitch(file, "Drone 1"));
+        assertThrows(VehicleGateway.Refused.class, () -> mission.path("guide", Map.of("vehicle", id)));
+    }
+
     @Test
     void theSwitchIsFoundAndOneThatIsInUseIsRefused() throws Exception {
         armed = false;
         assertThrows(VehicleGateway.Refused.class, () -> mission.path("guide", Map.of("vehicle", id)));      // not known yet
         mission.path("findSwitch", Map.of("vehicle", id));
-        fly(1);
+        fly(3);
         sc = 1000;
         fly(1);
         assertTrue(((List<?>) g.describeGuided().get("lines")).toString().contains("not that one, kept for the in-air tune"));
@@ -126,6 +210,7 @@ class GuidedFlightTest {
         fly(1);
         // The search takes the present positions as its middle again, so SC back in the middle is noticed and refused as well
         for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
         assertEquals("OVER", step());
         GuidedFlight.Switch s = GuidedFlight.readSwitch(new File(dir, "switches.json"), "Drone 1");
         assertEquals(new GuidedFlight.Switch(9, 1000, 1500, 2000), s);
@@ -235,13 +320,125 @@ class GuidedFlightTest {
         armed = false;
         sd = 2000;
         fly(1);
-        g.startGuided(id, new File(dir, "switches.json"), false, VehicleGatewayTest.flown(3), null, 1, p -> { }, () -> { });
+        g.startGuided(id, new File(dir, "switches.json"), false, VehicleGatewayTest.flown(3), null, null, 1, p -> { }, () -> { });
         fly(1);
         armed = true;
         alt = 3;
         fly(10);
         assertEquals("MIDDLE_FIRST", step());
         assertFalse(askedForHandover());
+    }
+
+    /** Finds the switch and goes up with whatever the drone has been given, by way of the page's Start. */
+    private void readyWith(Map<String, Object> start) throws Exception {
+        fly(3);
+        mission.path("guide", start);
+        armed = true;
+        alt = 3;
+        fly(3);
+        assertEquals("READY", step());
+    }
+
+    private void findSwitch() throws Exception {
+        fly(3);
+        armed = false;
+        mission.path("findSwitch", Map.of("vehicle", id));
+        fly(3);
+        for (int v : new int[]{1000, 2000, 1500}) sd(v);
+        confirmSwitch();
+        assertEquals("OVER", step());
+    }
+
+    private String commandType() { return String.valueOf(((Map<?, ?>) answer.get("command")).get("type")); }
+
+    @Test
+    void towardsStartsAPatrolAndNothingElseDoes() throws Exception {
+        findSwitch();
+        server.model.Coordinate c = VehicleGatewayTest.flown(3).waypoints().get(0).at();
+        String patrol = sim.getTaskController().createPatrolTask(List.of(c, new server.model.Coordinate(c.getLatitude() + 0.0001, c.getLongitude()),
+                new server.model.Coordinate(c.getLatitude() + 0.0001, c.getLongitude() + 0.0001), c)).getId();
+        assertThrows(VehicleGateway.Refused.class, () -> mission.path("guide", Map.of("vehicle", id, "task", patrol)));     // not given to it yet
+        mission.give(Map.of("task", patrol, "vehicle", id));
+        readyWith(Map.of("vehicle", id));
+        assertEquals("ready. S D towards you to fly " + patrol, said());
+        sd(1000);
+        assertEquals("MIDDLE_FIRST", step());                   // nothing to record
+        sd(1500);
+        assertEquals("READY", step());
+        sd(2000);
+        fly(1);
+        assertTrue(askedForHandover());
+        takenOver();
+        fly(1);
+        assertEquals("hold", commandType());                    // it holds until HARIS has had it for a moment
+        fly(2);
+        assertEquals("FLYING", step());
+        assertEquals("mission", commandType());
+        fly(20);
+        assertEquals("FLYING", step());
+        // SG: the pilot has it, and SD left at "fly" starts nothing, not even with HARIS in control again
+        control = "pilot";
+        mode = "LOITER";
+        fly(10);
+        assertEquals("MIDDLE_FIRST", step());
+        assertTrue(said().contains("you took over"), said());
+        assertFalse(askedForHandover());
+        takenOver();
+        fly(5);
+        assertEquals("hold", commandType());
+        control = "pilot";
+        mode = "LOITER";
+        sd(1500);
+        fly(2);
+        assertEquals("READY", step());
+        // taken off the drone in the meantime: nothing to fly
+        mission.give(Map.of("task", patrol));
+        sd(2000);
+        fly(3);
+        assertEquals("MIDDLE_FIRST", step());
+        assertFalse(askedForHandover());
+    }
+
+    @Test
+    void stoppingOnTheLaptopHoldsThePatrol() throws Exception {
+        findSwitch();
+        server.model.Coordinate c = VehicleGatewayTest.flown(3).waypoints().get(0).at();
+        String patrol = sim.getTaskController().createPatrolTask(List.of(c, new server.model.Coordinate(c.getLatitude() + 0.0001, c.getLongitude()), c)).getId();
+        mission.give(Map.of("task", patrol, "vehicle", id));
+        readyWith(Map.of("vehicle", id));
+        sd(2000);
+        fly(1);
+        takenOver();
+        fly(3);
+        assertEquals("mission", commandType());
+        g.stopGuided();
+        fly(1);
+        assertEquals("hold", commandType());
+    }
+
+    @Test
+    void aPlottedPathStartsFromWhereTheDroneIs() throws Exception {
+        findSwitch();
+        server.model.Coordinate c = VehicleGatewayTest.flown(3).waypoints().get(0).at();
+        mission.path("plot", Map.of("points", List.of(List.of(c.getLatitude() + 0.0001, c.getLongitude()), List.of(c.getLatitude() + 0.0001, c.getLongitude() + 0.0001))));
+        String path = FlownPath.list(new File(dir, "paths"), 1).get(0).id;
+        mission.path("task", Map.of("path", path));
+        String task = String.valueOf(((Map<?, ?>) ((List<?>) mission.view().get("pathTasks")).get(0)).get("id"));
+        mission.give(Map.of("task", task, "vehicle", id));
+        readyWith(Map.of("vehicle", id));
+        north = -6;                                             // 17 m from the first corner, and that is fine
+        fly(8);
+        sd(2000);
+        fly(3);
+        assertTrue(askedForHandover(), said());
+        takenOver();
+        fly(2);
+        assertEquals("FLYING", step());
+        assertEquals("path started", said());
+        List<?> w = (List<?>) ((Map<?, ?>) answer.get("command")).get("waypoints");
+        double from = ((Number) ((Map<?, ?>) w.get(0)).get("lat")).doubleValue(), to = ((Number) ((Map<?, ?>) w.get(w.size() - 1)).get("lat")).doubleValue();
+        assertEquals(from, to, 1e-6);                           // round and back to where it set out
+        assertEquals(sim.getState().getAgent(id).getCoordinate().getLatitude(), to, 1e-6);
     }
 
     @Test
