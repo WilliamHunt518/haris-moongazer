@@ -319,17 +319,19 @@ The path is flown at the heights it was recorded at, not at the mission's flying
 
 | SD | |
 |---|---|
-| Away from you | Records what you fly |
+| Away from you | Records what you fly. With a task such as a patrol there is nothing to record, and it says so |
 | Middle | You fly. Ends a recording and keeps it, and takes the drone back from HARIS, in Loiter |
-| Towards you | HARIS flies the path: the one just recorded, or the one you started with |
+| Towards you | HARIS flies the path just recorded, or does the task the drone was given: a recorded path, a plotted path, or a patrol, area or point |
 
-Once for each remote, press **Find the switch** with the drone on its battery and its motors off, and move SD from the middle to away, towards you and back when told. HARIS refuses a channel that already does something on the drone (arming, flight mode, a stick) and channel 7, which is kept for the in-air tune. The answer is kept in `local-data/missions/switches.json`.
+Once for each remote, press **Find the switch** with the drone on its battery and its motors off, and move SD from the middle to away, towards you and back when told. Then the page names each position as HARIS reads it, and you confirm all three; nothing is kept before that. If SD didn't start in the middle, HARIS notices and begins again. HARIS refuses a channel that already does something on the drone (arming, flight mode, a stick) and channel 7, which is kept for the in-air tune. The answer is kept in `local-data/missions/switches.json`.
 
-For each flight, on the ground: SD in the middle, press **Start**, take off and hold in Loiter. HARIS says "ready". Record and fly as often as you like in one flight. For "fly", HARIS says what is missing (which way the start is from the drone's nose, throttle stick in the middle, switch to Loiter) and takes the drone once it is within 3 m of the start and still; after 45 s it gives up. It ends when the drone is disarmed.
+For each flight, on the ground: give the drone its task if it is to have one, put SD in the middle, press **Start**, take off and hold in Loiter. HARIS says "ready". Record and fly as often as you like in one flight. For "fly", HARIS says what is missing (which way the start is from the drone's nose, throttle stick in the middle, switch to Loiter) and takes the drone once it is still, and for a recorded path within 3 m of the start. A plotted path and a task start from wherever the drone is; after 45 s it gives up. It ends when the drone is disarmed.
 
 - Moving SD out of "fly" gives the drone back at once. The adapter does that by itself, also when HARIS has stopped answering. If the throttle stick isn't in the middle it holds the drone still first and says so, because the drone would drop.
 - The flight mode switch (SG) always wins, as before. It is also the only way back after a lost laptop link, when the drone brakes by itself.
 - "Record" and "fly" count only from the middle, and the middle only once it has been seen for about half a second (the drone's reports arrive four times a second). A switch left over at take-off, knocked right across, or flicked faster than that starts nothing. After a take-over, a refused hand-over or a path that was stopped, nothing starts again until SD has been in the middle.
+
+**On the map.** S marks where a path starts and E where it ends, if that is somewhere else: the drone holds at E, not at the hub. (A plotted path ends where the drone set out, so it gets no E.) The part HARIS has flown turns green as it goes. When the whole path has been flown the line is green, a tick marks the end, and the card says **Finished**. A path that was broken off stays green as far as the drone got.
 
 **Paths as tasks.** **Add a path to record** puts a task where the path should start; recording from the remote fills it in and moves its marker to where the path really starts. A path recorded from the remote without one becomes a task by itself, and **Make the blue path a task** does it for one from before. Give it to a drone like any other task: the drone holds until you start the path, by SD or by **Fly this path**. Run Auto Allocation leaves paths alone. A task stays when its path has been flown, so that it can be flown again.
 
