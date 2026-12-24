@@ -90,6 +90,7 @@ Header `X-Vehicle-Token: <token>`. About 4 times a second:
 ```
 
 - `control`: `haris` or `pilot`.
+- `positionAge`: optional, seconds since the position was measured.
 - `flightState`: free text such as `landed`, `flying`, `landing`, `returning`.
 - `command`: the status of the latest command: `accepted`, `done`, `rejected` or `failed` (with a `reason`).
 
@@ -110,7 +111,7 @@ The adapter runs a command only when its `id` is new, so repeating it in every a
 { "id": 12, "type": "velocity", "vn": 1.5, "ve": -0.5, "vu": 0.0, "yawRate": 15, "ttl": 1.0 }
 ```
 
-`mission` flies the waypoints in order, then holds. `hold` stops and hovers. `rth` is the drone's own return to home (it lands there). `velocity` (manual control) flies north, east and up at the given m/s and turns at `yawRate` degrees a second, for `ttl` seconds after the adapter last saw it in an answer; then the adapter hovers. There is no take-off command.
+`mission` flies the waypoints in order, then holds. With `"asFlown": true` (a repeat of a path that was flown with the remote) it goes straight from point to point, heights included, counts a point as reached within `arrivalRadius` metres, reports `reached` (points so far) with the command status, and reports `failed` if it is broken off. `hold` stops and hovers. `rth` is the drone's own return to home (it lands there). `velocity` (manual control) flies north, east and up at the given m/s and turns at `yawRate` degrees a second, for `ttl` seconds after the adapter last saw it in an answer; then the adapter hovers. There is no take-off command.
 
 ### Operator and admin
 
@@ -288,6 +289,28 @@ What stays the same: HARIS never arms or takes off, the pilot's remote always wi
 The mission is saved after every change to `local-data/missions/last.json`, on this computer only. `local-data` is ignored by git, because the file holds where you are. After a restart the panel offers **Carry on with the last mission**; saved tasks that no longer fit the fence are left out.
 
 Tested with the fake drone and ArduCopter 4.7 SITL (join, hand over from the panel, fly to a task, fence locked in the air). The tree heights were read for real (Southampton Common, where they match the photograph); the OpenStreetMap part was tested on a made-up answer only. Not yet tried outdoors. It needs the Google map, so it needs an internet connection for now.
+
+### Repeat a path you have flown
+
+Card 4 of the Mission panel. You fly a path with the remote; HARIS then flies the same path, once. It suits a first flight under HARIS, because HARIS only goes where the drone has just been.
+
+1. Set the hub and the fence as above (greatest height above the path, speed limit 1 m/s or more). Draw no tasks.
+2. Take off and hold in Loiter where the path should start. Press **Record what I fly**. It can also be pressed on the ground: recording starts once the drone reads half a metre or more. The card shows the height and the metres recorded so far; when nothing is kept it says why until the next recording.
+3. Fly the path slowly, well clear of everything. For a loop, finish where you began. Hold still and press **Stop recording**. The blue line on the map is what HARIS will fly; S is the start.
+4. Bring the drone to the start if it isn't there, hold in Loiter, throttle stick in the middle, and press **Hand over to HARIS**. It holds still.
+5. Press **Fly this path**. It flies the line at 1 m/s unless changed, then holds at the end. Take over with the mode switch and land.
+
+What HARIS checks. The drone must be within 3 m of the start (1.5 m in height), so the way to the start is always yours. The path must be inside the fence and the height limits and clear of no-fly areas, all the way. A stretch where the link dropped and the drone moved more than 3 m is never filled in with a guess: the path is refused. If the drone's flight time is set under Battery packs, the path and the landing must fit in what is left. While it flies, HARIS stops and holds if the drone gets more than 4 m from the path.
+
+A repeat that is broken off, by you, by **Stop and hold here**, by a lost link or by HARIS going quiet, is never taken up again by itself. It starts again from the start, when you press the button.
+
+The path is flown at the heights it was recorded at, not at the mission's flying height, even where that is below the 2 m that HARIS would choose itself. Anything lower than 1 m is flown at 1 m. A low path (under 2 m) or a very short one (under 5 m) is flown with a warning on the page; height layers don't apply to it. Heights count from the take-off spot and GPS wanders by a metre or more, so repeat a path on the same flight if you can. The page warns about one that is more than 15 minutes old.
+
+**From the drone's own log.** The recording depends on the radio link. When that drops, read the flight's log on the Drones page, then run `python tools/vehicles/flown_path.py`: it takes the longest flight above 0.5 m out of the newest log and lists it on the page. `--from 40 --to 95` keeps only that part, in seconds.
+
+Paths are saved in `local-data/missions/paths` on this computer only, because they hold where you are.
+
+Tested with ArduCopter 4.7.1 SITL and the MAVLink adapter only; not yet with a real drone.
 
 ## Fleet monitor and tablets
 

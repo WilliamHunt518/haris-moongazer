@@ -94,6 +94,17 @@ public class VehicleGateway {
         boolean lowBattery;                  // it has started its own low-battery landing: HARIS leaves it alone
         String fitTask = "";                 // the task last checked against the pack and sent
         String batteryNote = "";             // why a task was not sent
+        // Repeating a flown path (FlownPath). While path is set, override is "path"
+        FlownPath recording;                 // what the pilot is flying now, if it is being recorded
+        long recordingSince;
+        double recordingHighest;
+        FlownPath path;                      // what HARIS is flying again
+        double pathSpeed;
+        int pathCommand = -1;                // the id of the command that carries it
+        int pathReached;                     // waypoints reached so far, as the adapter counts them
+        int offPath;                         // reports in a row that were too far from it
+        boolean holdAfterPath;               // it has ended: hold until the pilot takes the drone back
+        String pathNote = "";                // how the last one ended
 
         Link(String id, String token, String platform, String name, AgentReal agent) {
             this.id = id;
@@ -257,6 +268,7 @@ public class VehicleGateway {
             link.commandSignature = "";
             link.lastAck = "";
             link.teleop = null;
+            endPath(link, "the drone's link came back afresh");
             link.agent.setLink("ok");
             link.agent.setMarker("UAV");
             link.agent.setTimedOut(false);
@@ -354,10 +366,16 @@ public class VehicleGateway {
                 boolean teleopAck = link.command != null && "velocity".equals(link.command.get("type"))
                         && link.command.get("id") instanceof Number cid && cid.longValue() == n.longValue();
                 if (!teleopAck) note(link, "VACK", "Command " + n.longValue() + " " + status + (c.get("reason") != null && !String.valueOf(c.get("reason")).isBlank() ? ": " + clean(c.get("reason"), "") : ""));
+                if (link.path != null && n.longValue() == link.pathCommand) {
+                    if ("done".equals(status)) endPath(link, null);
+                    else if ("rejected".equals(status) || "failed".equals(status)) endPath(link, clean(c.get("reason"), status));
+                }
                 if ("rejected".equals(status) || "failed".equals(status))
                     link.agent.setVehicleMessage("Vehicle " + status + " command " + n.longValue() + ": " + clean(c.get("reason"), ""));
             }
         }
+        if (link.path != null && body.get("command") instanceof Map<?, ?> c && SafetyPolicy.num(c, "id", -1) == link.pathCommand)
+            link.pathReached = (int) SafetyPolicy.num(c, "reached", link.pathReached);
         updateCommand(link);
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("command", link.command);
@@ -368,6 +386,8 @@ public class VehicleGateway {
     public synchronized void operatorCommand(String id, String type) throws Refused {
         Link link = links.get(id);
         if (link == null) throw new Refused(404, "No such vehicle");
+        endPath(link, "stopped from HARIS");
+        link.holdAfterPath = false;
         switch (type) {
             case "hold", "rth", "teleop" -> link.override = type;
             case "resume" -> link.override = null;
@@ -516,6 +536,7 @@ public class VehicleGateway {
             m.put("flightState", l.agent.getFlightState());
             m.put("secondsSinceTelemetry", (System.currentTimeMillis() - l.lastSeen) / 1000.0);
             m.put("override", l.override);
+            m.put("path", describePath(l));
             m.put("command", l.command);
             m.put("message", l.agent.getVehicleMessage());
             return m;
@@ -525,6 +546,164 @@ public class VehicleGateway {
     public Map<String, Object> limits() {
         SafetyPolicy p = policy;
         return p == null ? null : p.describe();
+    }
+
+    // ----- Repeating a flown path -----
+
+    static final double START_WITHIN = 3, START_HEIGHT_WITHIN = 1.5;   // metres: the pilot brings it this close to the start
+    static final double STRAY = 4;                                     // metres off the path at which HARIS stops it
+    static final double PATH_ARRIVAL = 1.0;                            // metres: tighter than for a task, to cut corners less
+    static final double SLOWEST = 0.5;
+
+    private Link linkOr404(String id) throws Refused {
+        Link l = links.get(id);
+        if (l == null) throw new Refused(404, "No such vehicle");
+        return l;
+    }
+
+    /** Starts recording what the pilot flies. May be pressed on the ground: it begins once the drone is high enough. */
+    synchronized void record(String id) throws Refused {
+        Link l = linkOr404(id);
+        if (l.recording != null) throw new Refused(409, "It is being recorded already");
+        if (!"ok".equals(l.agent.getLink())) throw new Refused(409, "The drone's link is " + l.agent.getLink());
+        if ("haris".equals(l.agent.getControl())) throw new Refused(409, "HARIS has control. A path is recorded while you fly");
+        l.recording = new FlownPath();
+        l.recording.drone = l.name;
+        l.recordingSince = System.currentTimeMillis();
+        l.recordingHighest = l.agent.getAltitude();
+        l.pathNote = "";
+        note(l, "VPATH", "Recording the path you fly");
+    }
+
+    /** Ends the recording and returns it, trimmed. */
+    synchronized FlownPath stopRecording(String id) throws Refused {
+        Link l = linkOr404(id);
+        FlownPath f = l.recording;
+        if (f == null) throw new Refused(409, "Nothing is being recorded");
+        l.recording = null;
+        f.finish();
+        LOGGER.info(String.format("%s; VPATH; Path recorded (id, points, waypoints, metres); %s; %s; %s; %.0f;", time(), id, f.points.size(), f.waypoints().size(), f.length()));
+        if (f.waypoints().size() < 2 || f.length() < FlownPath.SHORTEST) {
+            // kept on the page until the next recording: the person is looking at the drone, not at the screen
+            l.pathNote = l.recordingHighest < FlownPath.FLOOR
+                    ? String.format("Nothing kept: it never read higher than %.1f m, and recording needs %.1f m", l.recordingHighest, FlownPath.FLOOR)
+                    : String.format("Nothing kept: it moved less than %.0f m while it was above %.1f m", FlownPath.SHORTEST, FlownPath.FLOOR);
+            note(l, "VPATH", l.pathNote);
+            throw new Refused(409, l.pathNote);
+        }
+        note(l, "VPATH", String.format("Path recorded: %.0f m", f.length()));
+        return f;
+    }
+
+    String pathProblem(FlownPath f) {
+        return f.problem(policy);
+    }
+
+    /** Why this drone can't start on this path now, or null. */
+    synchronized String refusePath(String id, FlownPath f, double speed) {
+        Link l = links.get(id);
+        SafetyPolicy p = policy;
+        if (l == null || p == null) return "the drone isn't in the mission";
+        String why = f.problem(p);
+        if (why != null) return why;
+        if (l.path != null) return "it is flying a path already";
+        if (!"ok".equals(l.agent.getLink())) return "the drone's link is " + l.agent.getLink();
+        if (l.lowBattery) return "its battery is low";
+        FlownPath.Point start = f.waypoints().get(0);
+        double away = l.agent.getCoordinate().getDistance(start.at()), up = start.alt() - l.agent.getAltitude();
+        if (away > START_WITHIN || Math.abs(up) > START_HEIGHT_WITHIN) {
+            List<String> parts = new ArrayList<>();
+            if (away > START_WITHIN) parts.add(String.format("%.0f m to the %s", away, compass(l.agent.getCoordinate(), start.at())));
+            if (Math.abs(up) > START_HEIGHT_WITHIN) parts.add(String.format("%.0f m %s", Math.abs(up), up > 0 ? "up" : "down"));
+            return "fly it to the start of the path first: " + String.join(" and ", parts);
+        }
+        double[] pack = simulator.getFieldMission().pack(l.name);
+        if (pack != null && battery(l, p).get("left") instanceof Double left) {
+            double needs = pathSeconds(f, speed);
+            if (left < needs) return String.format("the path needs about %.0f s with the landing, and the pack has about %.0f s left", needs, left);
+        }
+        if (!"haris".equals(l.agent.getControl()) || l.needsHandover) return "hand it over to HARIS first";
+        return null;
+    }
+
+    /** Seconds to fly the path and land where it ends, with a quarter added. */
+    static double pathSeconds(FlownPath f, double speed) {
+        List<FlownPath.Point> w = f.waypoints();
+        return w.isEmpty() ? 0 : (f.length() / speed + w.get(w.size() - 1).alt() / DESCENT_MS) * BATTERY_MARGIN;
+    }
+
+    private static String compass(Coordinate from, Coordinate to) {
+        double north = to.getLatitude() - from.getLatitude();
+        double east = (to.getLongitude() - from.getLongitude()) * Math.cos(Math.toRadians(from.getLatitude()));
+        String[] names = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+        return names[(int) Math.round((Math.toDegrees(Math.atan2(east, north)) + 360) % 360 / 45) % 8];
+    }
+
+    /** Flies a path once, from its start, and then holds. */
+    synchronized void flyPath(String id, FlownPath f, double speed) throws Refused {
+        Link l = linkOr404(id);
+        if (policy == null || !(speed >= SLOWEST && speed <= policy.maxSpeed))
+            throw new Refused(400, String.format("The speed must be from %.1f to %.1f m/s", SLOWEST, policy == null ? SLOWEST : policy.maxSpeed));
+        String why = refusePath(id, f, speed);
+        if (why != null) throw new Refused(409, "Not started: " + why);
+        l.path = f;
+        l.pathSpeed = speed;
+        l.pathReached = l.offPath = 0;
+        l.pathNote = "";
+        l.pathCommand = -1;
+        l.holdAfterPath = false;
+        l.teleop = null;
+        l.override = "path";
+        LOGGER.info(String.format("%s; VPATH; Repeating a flown path (id, path, waypoints, metres, speed); %s; %s; %s; %.0f; %s;",
+                time(), id, f.id, f.waypoints().size(), f.length(), speed));
+        note(l, "VPATH", String.format("Repeating a flown path: %.0f m at %.1f m/s", f.length(), speed));
+        updateCommand(l);
+    }
+
+    /** The path is over: flown (why is null) or cut short. It is never taken up again by itself; the drone holds. */
+    private void endPath(Link l, String why) {
+        if (l.path == null) return;
+        l.path = null;
+        l.pathCommand = -1;
+        l.pathNote = why == null ? "Path flown. It is holding at the end" : "Path stopped: " + why;
+        boolean pilot = "pilot".equals(l.agent.getControl()) || l.lowBattery;
+        l.override = pilot ? null : "hold";
+        l.holdAfterPath = !pilot;
+        LOGGER.info(String.format("%s; VPATH; Path ended (id, why); %s; %s;", time(), l.id, why == null ? "flown" : why));
+        note(l, "VPATH", l.pathNote);
+    }
+
+    private Map<String, Object> describePath(Link l) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        FlownPath r = l.recording, f = l.path;
+        if (r != null) {
+            m.put("recording", true);
+            m.put("recordedSeconds", r.points.isEmpty() ? 0 : Math.round(r.points.get(r.points.size() - 1).t() - r.points.get(0).t()));
+            m.put("recordedMetres", r.points.isEmpty() ? 0 : Math.round(r.length()));
+            m.put("gaps", Math.round(r.gaps()[0]));
+            m.put("height", l.agent.getAltitude());
+        }
+        if (f != null) {
+            m.put("flying", f.id);
+            m.put("reached", l.pathReached);
+            m.put("of", f.waypoints().size());
+        }
+        m.put("note", l.pathNote.isEmpty() ? null : l.pathNote);
+        return m;
+    }
+
+    /** Each report: adds to a recording, and stops a repeat that has left its path. */
+    private void followPath(Link l, Coordinate pos, Double alt, Map<?, ?> body) {
+        if (alt == null) return;
+        double old = Math.max(0, SafetyPolicy.num(body, "positionAge", 0));
+        if (l.recording != null && "pilot".equals(l.agent.getControl())) {
+            l.recordingHighest = Math.max(l.recordingHighest, alt);
+            l.recording.add((System.currentTimeMillis() - l.recordingSince) / 1000.0 - old, pos.getLatitude(), pos.getLongitude(), alt);
+        }
+        if (l.path != null) {
+            l.offPath = l.path.offPath(new FlownPath.Point(0, pos.getLatitude(), pos.getLongitude(), alt)) > STRAY ? l.offPath + 1 : 0;
+            if (l.offPath >= 2) endPath(l, String.format("it was more than %.0f m from the path", STRAY));
+        }
     }
 
     // ----- Battery -----
@@ -605,6 +784,7 @@ public class VehicleGateway {
     /** The drone says it has started its own low-battery landing. HARIS shows it, frees its tasks and sends nothing more. */
     private void lowBattery(Link link) {
         link.lowBattery = true;
+        endPath(link, "low battery");
         link.override = null;
         link.teleop = null;
         link.command = null;
@@ -709,6 +889,7 @@ public class VehicleGateway {
                 if (!"ok".equals(state)) link.teleop = null;
                 // A lost vehicle drops its task so the operator or allocator can give it to another drone
                 if ("lost".equals(state)) {
+                    endPath(link, "the link was lost");
                     link.agent.setTimedOut(true);
                     release(link);
                 }
@@ -750,6 +931,11 @@ public class VehicleGateway {
             LOGGER.info(String.format("%s; VCTRL; Vehicle control (id, control); %s; %s;", time(), link.id, control));
             note(link, "VCTRL", "pilot".equals(control) ? "Pilot took control" : "HARIS has control");
             link.teleop = null;
+            if ("pilot".equals(control)) {
+                endPath(link, "you took over");
+                if (link.holdAfterPath) link.override = null;      // the hold after a path ends with it
+                link.holdAfterPath = false;
+            }
             if ("haris".equals(control)) {
                 link.commandSignature = "";   // send the current mission again from here
                 if (!link.needsHandover) handedOver(link);
@@ -761,6 +947,7 @@ public class VehicleGateway {
             link.chargeSeen = true;
             link.lastCharge = battery;
         }
+        followPath(link, pos, alt, body);
         String fs = clean(body.get("flightState"), link.agent.getFlightState());
         long clock = System.currentTimeMillis();
         if (inAir(fs)) {
@@ -837,6 +1024,22 @@ public class VehicleGateway {
                 cmd.put("ttl", 1.0);
                 sig = "vel:" + v[0] + ":" + v[1] + ":" + v[2] + ":" + v[3];
             }
+        } else if (link.path != null) {
+            List<Map<String, Object>> wps = new ArrayList<>();
+            for (FlownPath.Point x : link.path.waypoints()) {
+                Map<String, Object> w = new LinkedHashMap<>();
+                w.put("lat", round(x.lat()));
+                w.put("lng", round(x.lng()));
+                w.put("alt", Math.round(x.alt() * 10) / 10.0);
+                wps.add(w);
+            }
+            cmd.put("type", "mission");
+            cmd.put("waypoints", wps);
+            cmd.put("speed", link.pathSpeed);
+            cmd.put("onComplete", "hold");
+            cmd.put("asFlown", true);            // straight from point to point, heights included: that is where it flew
+            cmd.put("arrivalRadius", PATH_ARRIVAL);
+            sig = "path:" + link.path.id + ":" + System.identityHashCode(link.path);
         } else if (link.override != null) {
             cmd.put("type", link.override);
             sig = link.override;
@@ -902,6 +1105,7 @@ public class VehicleGateway {
         if (sig.equals(link.commandSignature)) return;
         link.commandSignature = sig;
         cmd.put("id", ++link.commandSeq);
+        if (link.path != null) link.pathCommand = link.commandSeq;
         Map<String, Object> ordered = new LinkedHashMap<>();
         ordered.put("id", cmd.remove("id"));
         ordered.putAll(cmd);

@@ -92,7 +92,9 @@ MAX_CLIMB, MAX_YAW_RATE = 2.0, 45.0   # m/s and degrees a second, as the gateway
 LOOK_AHEAD = 2.0                 # seconds: manual control stops anything that would leave the limits within this
 USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
-AIRBORNE = 1.5                   # metres above take-off; below this HARIS never gets control
+AIRBORNE = 1.0                   # metres above take-off; below this HARIS never gets control
+STILL_AIRBORNE = 0.5             # once it has control, a dip in the height reading doesn't take it away above this
+FLOWN_FLOOR = 1.0                # the lowest a path that was flown with the remote is repeated at, whatever the mission's own minimum
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
 LINK_GONE = 15.0                 # seconds without the drone: when it comes back, the pilot must hand it over again
 
@@ -148,14 +150,15 @@ class Limits:
             return self.within(self.polygon, p)
         return self.centre is not None and dist(self.centre, p) <= self.radius
 
-    def refuse(self, start, end, alt):
+    def refuse(self, start, end, alt, lowest=None):
         """Why the straight line from start to end at this height is not allowed, or None if it is."""
         if not all(map(math.isfinite, (*end, alt))):
             return "not a number"
         if alt > self.max_alt + 0.01:
             return "above the %g m limit" % self.max_alt
-        if alt < self.min_alt - 0.01:
-            return "below the %g m minimum" % self.min_alt
+        lowest = self.min_alt if lowest is None else lowest
+        if alt < lowest - 0.01:
+            return "below the %g m minimum" % lowest
         n = max(1, int(dist(start, end)))     # about every metre
         if not all(self.inside((start[0] + (end[0] - start[0]) * i / n, start[1] + (end[1] - start[1]) * i / n)) for i in range(n + 1)):
             return "outside the geofence, or across a no-fly area"
@@ -229,7 +232,7 @@ class Drone:
 
     @property
     def airborne(self):
-        return self.armed and self.alt is not None and self.alt >= AIRBORNE
+        return self.armed and self.alt is not None and self.alt >= (STILL_AIRBORNE if self.taken else AIRBORNE)
 
     @property
     def haris_control(self):
@@ -507,11 +510,12 @@ class Drone:
         self.m.mav.set_position_target_global_int_send(0, self.sysid, 1, M.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, VELOCITY_ONLY,
                                                        0, 0, 0, vn, ve, -vu, 0, 0, 0, 0, math.radians(yaw_rate))
 
-    def fly(self, points, speed):
-        """Height first, then across, so it never cuts diagonally through something it should have climbed over."""
+    def fly(self, points, speed, as_flown=False):
+        """Height first, then across, so it never cuts diagonally through something it should have climbed over. A path that
+        was flown with the remote (as_flown) goes straight from point to point, since that is where the drone has been."""
         self.legs, at, alt, self.reached, self.vel = [], self.pos, self.alt, False, None
         for p, z in points:
-            if abs(z - alt) > 0.7:
+            if abs(z - alt) > 0.7 and not as_flown:
                 self.legs.append((at, z))
             self.legs.append((p, z))
             at, alt = p, z
@@ -663,6 +667,7 @@ class Adapter:
         self.typed = queue.Queue()
         self.seen_id = None                 # (vehicle id, number) of the newest command looked at
         self.status = None                  # its status, for HARIS
+        self.path = None                    # (points, arrival radius) while repeating a path that was flown
         self.message = ""
         self.lost_haris = False
         self.last_report = 0.0
@@ -680,6 +685,7 @@ class Adapter:
             self.log("PILOT HAS CONTROL")
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="failed", reason="pilot took over")
+            self.path = None
         elif new == ap.haris and not self.drone.taken:
             self.log("found already in %s: not HARIS's to fly until the pilot switches out and hands it over again" % ap.haris_name)
         elif new == ap.haris:
@@ -702,14 +708,14 @@ class Adapter:
             if control != "haris":
                 self.seen_id = key
             return
-        self.seen_id = key
+        self.seen_id, self.path = key, None
         kind, why = c.get("type"), d.not_ready(self.limits)
         points = []
         if why is None and kind == "mission":
             at = d.pos
             for w in c.get("waypoints", []):
                 p, z = (float(w["lat"]), float(w["lng"])), float(w.get("alt", d.alt))
-                why = self.limits.refuse(at, p, z)
+                why = self.limits.refuse(at, p, z, min(FLOWN_FLOOR, self.limits.min_alt) if c.get("asFlown") is True else None)
                 if why:
                     break
                 points.append((p, z))
@@ -724,7 +730,10 @@ class Adapter:
         self.status = {"id": c["id"], "status": "accepted", "reason": ""}
         self.log("command", c["id"], kind, "%d waypoints" % len(points) if points else "")
         if kind == "mission":
-            d.fly(points, min(self.limits.max_speed, float(c.get("speed", self.limits.max_speed))))
+            as_flown = c.get("asFlown") is True
+            if as_flown:
+                self.path = (len(points), min(self.limits.arrival, max(0.5, float(c.get("arrivalRadius", 1.0)))))
+            d.fly(points, min(self.limits.max_speed, float(c.get("speed", self.limits.max_speed))), as_flown)
         elif kind == "hold":
             d.hold()
             self.status["status"] = "done"
@@ -747,6 +756,12 @@ class Adapter:
             d.hold()
             self.status.update(status="rejected", reason="unknown command")
 
+    def path_stopped(self, why):
+        """A repeat of a flown path that is broken off stays off: HARIS is told, and the person starts it again."""
+        if self.path and self.status and self.status["status"] == "accepted":
+            self.status = dict(self.status, status="failed", reason=why)
+        self.path = None
+
     def typed_line(self, line):
         d, w = self.drone, line.lower().split()
         if not w:
@@ -761,6 +776,7 @@ class Adapter:
             return d.hand_over(self.limits)
         if w[0] == "hold":
             d.hold()
+            self.path_stopped("told to hold still")
             return self.log("holding" if d.haris_control else "the pilot has control; nothing sent")
         turn = {"forward": 0, "right": 90, "back": 180, "left": 270}
         if not self.a.steps or len(w) != 2 or w[0] not in (*turn, "up", "down"):
@@ -815,7 +831,11 @@ class Adapter:
             self.log("fence: %g m round this spot, up to %g m high" % (self.a.radius, self.a.max_alt))
         if self.a.steps and not d.armed:
             self.step_limits = None
-        if d.progress(self.limits.arrival if self.limits else 1.5):
+        arrived = d.progress(self.path[1] if self.path else self.limits.arrival if self.limits else 1.5)
+        if self.path and self.status:
+            self.status["reached"] = self.path[0] - len(d.legs)
+        if arrived:
+            self.path = None
             self.log("arrived, holding")
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="done")
@@ -834,7 +854,7 @@ class Adapter:
             state = {"name": d.name, "position": {"lat": d.pos[0], "lng": d.pos[1], "alt": round(d.alt, 1)},
                      "control": "haris" if d.haris_control or (returning and d.armed) else "pilot",
                      "flightState": "landed" if not d.armed else "returning" if d.mode == d.ap.rtl else "flying" if d.airborne else "on the ground",
-                     "handovers": d.handovers,
+                     "handovers": d.handovers, "positionAge": round(time.time() - d.seen["GLOBAL_POSITION_INT"], 2),
                      "message": self.message or (("Low battery: the drone is landing by itself, or land it now. HARIS will not fly it on this pack" if d.airborne else "Low battery: fit a fresh pack before the next flight") if d.low_battery else
                                                  "HARIS is flying" if d.haris_control else
                                                  "Came back in %s: switch out of it, then hand over again" % d.mode_name()
@@ -863,6 +883,7 @@ class Adapter:
                 self.message = "Lost HARIS: " + h.limits.link_loss_action
                 self.log(self.message)
                 d.return_home() if h.limits.link_loss_action == "rth" else d.hold()
+                self.path_stopped("lost HARIS for %g s" % h.limits.link_loss_s)
         elif self.lost_haris and time.time() - h.last_answer < 1:
             self.lost_haris, self.message = False, ""
             self.log("HARIS is back")
