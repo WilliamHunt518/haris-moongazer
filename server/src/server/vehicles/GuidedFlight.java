@@ -46,6 +46,7 @@ final class GuidedFlight {
     static final long AGAIN_MS = 6000;                       // before a direction that has changed is said again
     static final long REST_MS = 2000;                        // before the switches' resting places are taken
     static final long STUCK_MS = 15000;                      // finding the switch gets nowhere: it was moved the wrong way first
+    static final long BACK_MS = 3000;                        // SD has left "fly" and HARIS still has the drone: giving it back takes about a second
     static final long QUIET_MS = 2000;                       // the adapter itself stops reporting after 2.5 s without a position
     static final double STILL = 0.6;                         // m/s
     static final double NEAR_START = 2.8;                    // metres; the gateway's own limit is 3
@@ -89,6 +90,7 @@ final class GuidedFlight {
     private Position position, raw;
     private long rawSince;
     private long readySince, stepSince, steadySince;
+    private long sinceLast, notBack;            // ms since the report before this one, and how long the drone hasn't been given back
     private int asked;
     private double saidMetres;
     // Finding the switch
@@ -193,6 +195,7 @@ final class GuidedFlight {
         stepSince = gateway.clock();
         readySince = 0;
         spoken = "";
+        notBack = 0;
     }
 
     void end(String why) {
@@ -218,6 +221,7 @@ final class GuidedFlight {
 
     void report(VehicleGateway.Link l, Map<?, ?> body) {
         if (over) return;
+        sinceLast = heardAt == 0 ? 0 : gateway.clock() - heardAt;
         heardAt = gateway.clock();
         harisHadIt = "haris".equals(l.agent.getControl());
         if (quiet) {
@@ -547,13 +551,15 @@ final class GuidedFlight {
     }
 
     private void flying(VehicleGateway.Link l, Map<?, ?> remote) {
+        // After a dropout the new mode and the switch's move arrive together: let the switch settle before saying who did what
+        if ("pilot".equals(l.agent.getControl()) && raw != null && raw != position) return;
         if (ordinary()) {
             flyingTask(l, remote);
             return;
         }
         if (l.path != null) return;
-        String note = l.pathNote;
         boolean pilot = "pilot".equals(l.agent.getControl()), away = position != Position.FLY;
+        String note = pilot && away ? l.pathNote.replace("you took over", "you took it back") : l.pathNote;
         if (note.startsWith("Path finished")) {
             flown = true;
             whenFlown.run();
@@ -602,11 +608,13 @@ final class GuidedFlight {
         if (noGps) return;                               // the last thing said stands
         if (braking(remote)) ask(BRAKING, STICKS_DEAD, false);
         else if (Boolean.TRUE.equals(remote.get("waitsForThrottle"))) {
-            stepSince = gateway.clock();                 // it comes back once the stick is right: count from then
+            notBack = 0;                                 // it comes back once the stick is right: count from then
             ask("put the throttle stick in the middle, then you have it", "HARIS holds it still until then, because the drone would drop with the stick down.", false);
         }
         else if (pilot && position == Position.MIDDLE) go(up(l) ? Step.READY : Step.TAKE_OFF);
-        else if (!pilot && position != Position.FLY && gateway.clock() - stepSince > 4000)
+        else if (pilot || position == Position.FLY) notBack = 0;
+        // Only time with the drone in hearing counts: in a dropout it can't be given back, and nobody can tell whether it was
+        else if (sinceLast < 1000 && SafetyPolicy.num(remote, "age", 99) < 1 && (notBack += sinceLast) >= BACK_MS)
             ask("take it back with S G: middle, then back", null, false);
     }
 
