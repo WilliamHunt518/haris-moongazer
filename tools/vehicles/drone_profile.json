@@ -14,6 +14,7 @@
     { "param": "RTL_ALT_M", "value": 20, "what": "Return-home height", "unit": "m" },
     { "param": "WP_SPD", "value": 2, "what": "Automatic flight speed", "unit": "m/s" },
     { "param": "WP_SPD_UP", "value": 1, "what": "Automatic climb speed", "unit": "m/s" },
+    { "param": "FLTMODE_CH", "value": 8, "what": "Flight mode switch", "means": "channel 8, switch SG on the remote" },
     { "param": "FLTMODE1", "value": 0, "what": "Mode switch, first position", "means": "Stabilize" },
     { "param": "FLTMODE2", "value": 0, "what": "Mode switch, slot 2 (a 3-position switch skips it)", "means": "Stabilize" },
     { "param": "FLTMODE3", "value": 0, "what": "Mode switch, slot 3 (a 3-position switch skips it)", "means": "Stabilize" },
