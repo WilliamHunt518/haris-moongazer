@@ -89,6 +89,10 @@ public class VehicleGateway {
         long flownAt;                        // when flownMs was last brought up to date; 0 on the ground
         boolean chargeSeen;                  // the drone reports a charge
         double lastCharge = -1;
+        final java.util.Set<String> knownTasks = new java.util.HashSet<>();    // tasks that were about while it was last in the air
+        // After a hand-over, or after a task is given by name, the drone holds until a person says go ("Fly it", or
+        // confirming an allocation): being given a task never makes a drone move by itself
+        volatile boolean awaitGo;
         long clearedAt;                      // when a low battery was last cleared, or a fresh pack reported
         boolean lowReported;                 // its last report still said so
         boolean lowBattery;                  // it has started its own low-battery landing: HARIS leaves it alone
@@ -395,7 +399,10 @@ public class VehicleGateway {
         link.holdAfterPath = false;
         switch (type) {
             case "hold", "rth", "teleop" -> link.override = type;
-            case "resume" -> link.override = null;
+            case "resume" -> {
+                link.override = null;
+                link.awaitGo = false;
+            }
             default -> throw new Refused(400, "type must be hold, rth, teleop or resume");
         }
         link.teleop = null;
@@ -535,6 +542,7 @@ public class VehicleGateway {
             m.put("link", l.agent.getLink());
             m.put("control", l.agent.getControl());
             m.put("needsHandover", l.needsHandover);
+            m.put("awaitingGo", l.awaitGo && l.agent.getAllocatedTaskId() != null);
             SafetyPolicy p = policy;
             if (p != null) m.put("battery", battery(l, p));
             m.put("flyingHeight", policy == null ? null : flyingHeight(l.id));
@@ -869,10 +877,17 @@ public class VehicleGateway {
 
     static final double LOW_SOON = 0.10, LOW_SOON_S = 20;
 
+    /** After a pack change nothing from the flight before starts again unasked: its own task is freed, and old open tasks are set aside. */
+    private void leaveOldTasks(Link link) {
+        release(link);
+        simulator.getFieldMission().setAside(link.knownTasks, link.name);
+        link.knownTasks.clear();
+    }
+
     private void backFromLow(Link link) {
         link.lowBattery = false;
         link.clearedAt = System.currentTimeMillis();
-        release(link);
+        leaveOldTasks(link);
         link.agent.setManuallyControlled("pilot".equals(link.agent.getControl()) || link.needsHandover);
         link.commandSignature = "";
         LOGGER.info(String.format("%s; VBATT; No longer reported low (id); %s;", time(), link.id));
@@ -884,9 +899,9 @@ public class VehicleGateway {
         link.fitTask = "";
         link.batteryNote = "";
         link.clearedAt = System.currentTimeMillis();
+        leaveOldTasks(link);
         if (link.lowBattery) {
             link.lowBattery = false;
-            release(link);
             link.agent.setManuallyControlled("pilot".equals(link.agent.getControl()) || link.needsHandover);
             link.commandSignature = "";
         }
@@ -916,9 +931,20 @@ public class VehicleGateway {
     /** Called by the allocator when an allocation is confirmed. */
     public void allocationConfirmed() {
         allocationConfirmedAt = System.currentTimeMillis();
+        for (Link l : links.values()) l.awaitGo = false;         // Confirm Allocation is the operator saying go
+    }
+
+    /** The drone has a task that a person gave it by name: it holds until they say go. */
+    public void holdUntilGo(String id) {
+        Link l = links.get(id);
+        if (l != null) {
+            l.awaitGo = true;
+            l.commandSignature = "";
+        }
     }
 
     private void handedOver(Link link) {
+        link.awaitGo = true;
         // not for an allocation from before a low-battery landing or a pack change: that would be a surprise
         if (System.currentTimeMillis() - allocationConfirmedAt <= LATE_HANDOVER_MS && allocationConfirmedAt >= link.clearedAt) lateHandover = link.id;
     }
@@ -941,6 +967,7 @@ public class VehicleGateway {
         synchronized (this) { note(link, "VLATE", "Handed over just after an allocation: allocating again"); }
         simulator.getAllocator().runAutoAllocation();
         simulator.getAllocator().confirmAllocation(simulator.getState().getTempAllocation());
+        link.awaitGo = true;                 // that confirm was from before the hand-over: the task is kept, and waits for go
     }
 
     // ----- Every sim tick -----
@@ -1038,6 +1065,8 @@ public class VehicleGateway {
         // charge or by the Fresh pack button.
         else if (!saysLow && link.lowBattery && link.lowReported && !inAir(link.agent.getFlightState())) backFromLow(link);
         link.lowReported = saysLow;
+        if (inAir(link.agent.getFlightState()))
+            for (server.model.task.Task t : new ArrayList<>(simulator.getState().getTasks())) link.knownTasks.add(t.getId());
         // A task handed to a drone that is landing on low battery would sit there and be flown at the next hand-over
         String given = link.agent.getAllocatedTaskId();
         if (link.lowBattery && (given != null || simulator.getState().getTempAllocation().containsKey(link.id))) {
@@ -1128,6 +1157,7 @@ public class VehicleGateway {
             }
             double height = flyingHeight(link.id);
             String taskId = link.agent.getAllocatedTaskId();
+            if (link.awaitGo) route = new ArrayList<>();         // it has a task, and holds until a person says go
             if (link.agent.getTask() != null && taskId != null && !taskId.equals(link.fitTask) && !route.isEmpty()) {
                 // A new task: is there enough left in the pack to do it and come back?
                 Map<String, Object> b = battery(link, p);
