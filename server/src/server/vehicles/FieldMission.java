@@ -469,8 +469,6 @@ public class FieldMission {
             }
             case "stopRecording" -> {
                 FlownPath f = gateway.stopRecording(vehicle);
-                if (f.waypoints().size() < 2 || f.length() < FlownPath.SHORTEST)
-                    throw new VehicleGateway.Refused(409, String.format("Nothing kept: the drone moved less than %.0f m while it was above %.0f m", FlownPath.SHORTEST, MIN_HEIGHT));
                 try {
                     f.write(pathsFolder());
                 } catch (IOException e) {
@@ -505,6 +503,7 @@ public class FieldMission {
             for (FlownPath.Point p : w) line.add(List.of(p.lat(), p.lng()));
             m.put("line", line);
             m.put("problem", gateway.pathProblem(f));
+            m.put("warning", f.warning());
             Map<String, Object> notReady = new LinkedHashMap<>();
             for (Map<String, Object> v : gateway.list()) {
                 String id = String.valueOf(v.get("id"));

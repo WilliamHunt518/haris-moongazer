@@ -97,6 +97,7 @@ public class VehicleGateway {
         // Repeating a flown path (FlownPath). While path is set, override is "path"
         FlownPath recording;                 // what the pilot is flying now, if it is being recorded
         long recordingSince;
+        double recordingHighest;
         FlownPath path;                      // what HARIS is flying again
         double pathSpeed;
         int pathCommand = -1;                // the id of the command that carries it
@@ -569,6 +570,8 @@ public class VehicleGateway {
         l.recording = new FlownPath();
         l.recording.drone = l.name;
         l.recordingSince = System.currentTimeMillis();
+        l.recordingHighest = l.agent.getAltitude();
+        l.pathNote = "";
         note(l, "VPATH", "Recording the path you fly");
     }
 
@@ -578,8 +581,16 @@ public class VehicleGateway {
         FlownPath f = l.recording;
         if (f == null) throw new Refused(409, "Nothing is being recorded");
         l.recording = null;
-        f.finish(policy == null ? FieldMission.MIN_HEIGHT : policy.minAltitude);
+        f.finish();
         LOGGER.info(String.format("%s; VPATH; Path recorded (id, points, waypoints, metres); %s; %s; %s; %.0f;", time(), id, f.points.size(), f.waypoints().size(), f.length()));
+        if (f.waypoints().size() < 2 || f.length() < FlownPath.SHORTEST) {
+            // kept on the page until the next recording: the person is looking at the drone, not at the screen
+            l.pathNote = l.recordingHighest < FlownPath.FLOOR
+                    ? String.format("Nothing kept: it never read higher than %.1f m, and recording needs %.1f m", l.recordingHighest, FlownPath.FLOOR)
+                    : String.format("Nothing kept: it moved less than %.0f m while it was above %.1f m", FlownPath.SHORTEST, FlownPath.FLOOR);
+            note(l, "VPATH", l.pathNote);
+            throw new Refused(409, l.pathNote);
+        }
         note(l, "VPATH", String.format("Path recorded: %.0f m", f.length()));
         return f;
     }
@@ -670,6 +681,7 @@ public class VehicleGateway {
             m.put("recordedSeconds", r.points.isEmpty() ? 0 : Math.round(r.points.get(r.points.size() - 1).t() - r.points.get(0).t()));
             m.put("recordedMetres", r.points.isEmpty() ? 0 : Math.round(r.length()));
             m.put("gaps", Math.round(r.gaps()[0]));
+            m.put("height", l.agent.getAltitude());
         }
         if (f != null) {
             m.put("flying", f.id);
@@ -684,9 +696,10 @@ public class VehicleGateway {
     private void followPath(Link l, Coordinate pos, Double alt, Map<?, ?> body) {
         if (alt == null) return;
         double old = Math.max(0, SafetyPolicy.num(body, "positionAge", 0));
-        if (l.recording != null && "pilot".equals(l.agent.getControl()))
-            l.recording.add((System.currentTimeMillis() - l.recordingSince) / 1000.0 - old, pos.getLatitude(), pos.getLongitude(), alt,
-                    policy == null ? FieldMission.MIN_HEIGHT : policy.minAltitude);
+        if (l.recording != null && "pilot".equals(l.agent.getControl())) {
+            l.recordingHighest = Math.max(l.recordingHighest, alt);
+            l.recording.add((System.currentTimeMillis() - l.recordingSince) / 1000.0 - old, pos.getLatitude(), pos.getLongitude(), alt);
+        }
         if (l.path != null) {
             l.offPath = l.path.offPath(new FlownPath.Point(0, pos.getLatitude(), pos.getLongitude(), alt)) > STRAY ? l.offPath + 1 : 0;
             if (l.offPath >= 2) endPath(l, String.format("it was more than %.0f m from the path", STRAY));
