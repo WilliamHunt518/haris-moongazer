@@ -221,6 +221,36 @@
         voice.was = now;
     }
 
+    // The screen is kept on while this page shows a drone: outdoors nobody touches the laptop, and a dark screen shows nothing.
+    // The browser lets go of the lock whenever the tab is hidden, so it is asked for again each time the tab comes back.
+    var awake = {lock: null, wanted: false, asking: false};
+
+    function stayAwake(wanted) {
+        awake.wanted = wanted;
+        if (!wanted) {
+            if (awake.lock) awake.lock.release().catch(function () { /* gone already */ });
+            awake.lock = null;
+            $("wa-awake").textContent = "";
+            return;
+        }
+        if (!navigator.wakeLock) {
+            $("wa-awake").textContent = "This browser can't keep the screen on" + (window.isSecureContext ? "" : " for a page opened this way (it allows it on localhost and https only)")
+                + ". Set the laptop's screen not to turn off while you fly, or touch it now and then.";
+            return;
+        }
+        if (awake.lock || awake.asking || document.visibilityState !== "visible") return;
+        awake.asking = true;
+        navigator.wakeLock.request("screen").then(function (lock) {
+            awake.lock = lock;
+            $("wa-awake").textContent = "The screen is kept on while this page is open and in view.";
+            lock.addEventListener("release", function () { if (awake.lock === lock) awake.lock = null; });
+            if (!awake.wanted) stayAwake(false);
+        }).catch(function (e) {
+            $("wa-awake").textContent = "The browser wouldn't keep the screen on (" + (e && e.name === "NotAllowedError" ? "it refuses on low battery or in battery saver" : (e && e.message) || "refused")
+                + "). Set the laptop's screen not to turn off while you fly, or touch it now and then.";
+        }).then(function () { awake.asking = false; });
+    }
+
     function banner(text) {
         $("wa-banner").textContent = text || "";
         $("wa-banner").hidden = !text;
@@ -270,6 +300,7 @@
         banner(!k ? "Nothing has been heard from " + d.name + " on any radio link since the helper started. Is it switched on, and is its radio link listed on the Drones page?"
             : quiet ? "Nothing heard from " + d.name + " for " + Math.round(k.heard || 0) + " seconds. What is shown below is the last that arrived." : "");
         speak(d, k, quiet);
+        stayAwake(true);
         testFlight(d, k);
         showCamera(d.camera);
         $("wa-who").textContent = k && k.control === "haris" ? "HARIS is flying this drone in a mission. Move the mode switch on the remote to take it back."
@@ -308,6 +339,7 @@
         }).then(function () { setTimeout(poll, 700); });
     })();
     window.addEventListener("resize", function () { draw(); });
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && awake.wanted) stayAwake(true); });
     if (window.speechSynthesis) { pickVoice(); window.speechSynthesis.addEventListener("voiceschanged", pickVoice); }
     if (!window.speechSynthesis) { $("wa-speak").disabled = true; $("wa-speak-note").textContent = "This browser has no voice, so the page can't speak. Chrome and Edge on Windows have one."; }
     $("wa-speak").addEventListener("change", function () {
