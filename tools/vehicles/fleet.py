@@ -37,6 +37,7 @@ import drone_setup as ds
 import flight_log
 import range_walk
 import remote_check
+import battery_values
 import noise_filter
 import own_sets
 import quicktune
@@ -168,6 +169,15 @@ class Ports:
 def digest(changes):
     """Names exactly the changes that were shown, so that the button can't approve different ones."""
     return hashlib.sha256(json.dumps(sorted((p, "%.6g" % v) for p, v in changes.items())).encode()).hexdigest()[:16]
+
+
+def lands_at(drone):
+    """The share of its battery at which this drone lands or comes home by itself, from the Battery choice kept for it: 0.25 for
+    2000 mAh with 500 left counting as low. None if no pack has been chosen for it."""
+    b = drone.get(battery_values.KEY) or {}
+    if not b.get("capacity"):
+        return None
+    return round((b.get("low") or battery_values.default_low(b["capacity"])) / b["capacity"], 3)
 
 
 STUCK, STUCK_AT_START = 10, 45      # seconds without a report before an adapter counts as stuck; opening a Bluetooth port is slow
@@ -933,7 +943,7 @@ class Fleet:
                 "bluetoothPorts": self.ports.offers({Ports.name(x.address) for x in self.links}),
                 "addresses": self.addresses, "range": self.range.view(self.links),
                 "drones": [{"board": i, "name": d["name"], "number": d["number"], "firmware": d.get("firmware"), "seen": d.get("seen"),
-                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "camera": d.get("camera"),
+                            "undoable": bool(d.get("undo")), "calibrate": ds.needs(d), "camera": d.get("camera"), "landsAt": lands_at(d),
                             "open": d.get("open", ["It hasn't been through the ready-to-fly list"]), "link": by_board.get(i),
                             "testFlight": self.flights.view(by_board.get(i), dict(d, board=i, calibrate=ds.needs(d),
                                                                                    open=d.get("open", ["It hasn't been through the ready-to-fly list"])))}
