@@ -51,3 +51,11 @@
 .fm-pack input { width: 64px; padding: 3px 5px; border: 1px solid var(--mg-line-strong, #a9c0c8); border-radius: 4px; font: inherit; }
 
 .fm-check { display: block; margin-top: 10px; font-size: 13px; }
+
+/* A plotted path: the check before take-off, and the stop button */
+.fm-plan { margin: 4px 0 8px; padding-left: 20px; font-size: 13px; }
+.fm-plan li { margin: 3px 0; }
+.fm-plan li.fm-good { list-style-type: "\2713  "; }
+.fm-plan li.fm-bad { list-style-type: "\2717  "; color: #a4262c; font-weight: 600; }
+#fm-panel button.fm-stop { background: #a4262c; border-color: #7d1c21; color: #fff; font-weight: 700; padding: 10px 14px; font-size: 15px; }
+.fm-plan li.fm-note-line { list-style-type: "!  "; }

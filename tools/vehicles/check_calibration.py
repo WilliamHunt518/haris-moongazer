@@ -600,7 +600,7 @@ def motors(sim):
 def remote_person(sim, wrong=False, slip=False):
     """Someone with the remote, doing what the page asks, sticks moving at a hand's pace. With wrong, a remote that doesn't suit
     the drone. With slip, someone who pushes the roll stick the wrong way the first time."""
-    ov, did, began = [1500, 1500, 1000, 1500, 1000, 1000, 0, 0], set(), {}
+    ov, did, began = [1500, 1500, 1000, 1500, 1000, 1000, 0, 1000], set(), {}     # mode switch on channel 8, as the profile says
     at, last = list(ov), ""
     t = threading.Thread(target=sim.bench.remote, args=(sim.key, sim.pressed()))
     t.start()
@@ -627,7 +627,7 @@ def remote_person(sim, wrong=False, slip=False):
             ov[0] = ov[1] = ov[3] = 1500
         elif "flight mode switch" in say:
             mode_began = min(v for k, v in began.items() if "flight mode switch" in k)
-            ov[5 if wrong else 4] = (1000, 1500, 1900)[min(2, int(time.time() - mode_began))]
+            ov[5 if wrong else 7] = (1000, 1500, 1900)[min(2, int(time.time() - mode_began))]
             if time.time() - mode_began > 3.5 and "next" not in did:
                 did.add("next")
                 sim.bench.signal(sim.pressed(type="calibrateNext"))
@@ -686,7 +686,7 @@ def remote_wrong(sim):
     check("remote: a pitch stick the wrong way round is found after asking twice, and the remote is named first",
           "pitch stick read the wrong way round for the drone, twice" in found and "on the remote first" in found, card)
     check("remote: the throttle and yaw sticks, moved at a hand's pace, are not blamed", "throttle" not in found and "yaw" not in found, found)
-    check("remote: a mode switch on another channel is found, and named", "didn't move channel 5" in found and "channel 6 did move" in found, found)
+    check("remote: a mode switch on another channel is found, and named", "didn't move channel 8" in found and "channel 6 did move" in found, found)
     check("remote: a drone that doesn't notice the remote going off is found", "didn't notice that the remote was switched off" in found, found)
     check("remote: so it fails, and stays open on the list", not card["remote"]["ok"] and not {x["what"]: x["done"] for x in card["ready"]}["Remote check"], card)
 

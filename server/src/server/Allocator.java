@@ -96,6 +96,8 @@ public class Allocator {
         // Rescue (ground) tasks are for the ground crews, which pick them up themselves; drones never take them
         // A path belongs to the drone a person gives it to
         tasksToAllocate.removeIf(task -> task.getType() == Task.TASK_GROUND || task.getType() == Task.TASK_PATH);
+        // Mission from here: tasks left over from before a drone's pack change wait until the operator puts them back
+        tasksToAllocate.removeIf(task -> simulator.getFieldMission() != null && simulator.getFieldMission().isSetAside(task.getId()));
 
         String allocationMethod = simulator.getState().getAllocationMethod();
 
@@ -374,6 +376,9 @@ public class Allocator {
                     simulator.getState().getTempAllocation().entrySet().removeIf(entry -> entry.getValue().equals(taskId));
                 }
             }
+            // Dragging a task that was set aside onto a drone is the operator choosing it
+            if (simulator.getFieldMission() != null && simulator.getFieldMission().isSetAside(taskId))
+                simulator.getFieldMission().putBack(Map.of("tasks", List.of(taskId)));
             //Add new allocation
             simulator.getState().getTempAllocation().put(agentId, taskId);
             //Set agent route to task coordinate.
