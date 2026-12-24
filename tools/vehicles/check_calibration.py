@@ -350,7 +350,7 @@ def battery_and_filter(sim):
     sim.set(**agreed)
     pick("battery", capacity=1000, cells=4)
     check("battery: values already on the drone are recognised, with nothing to write", sim.card["stage"] == "right" and own("battery")["on"]
-          and own("battery")["says"] == "1000 mAh, 4 cells" and own("battery")["canPutBack"], own("battery"))
+          and own("battery")["says"] == "1000 mAh, 4 cells, low with 350 mAh left" and own("battery")["canPutBack"], own("battery"))
     old = next(b["file"] for b in sim.card["backups"])
     sim.bench.restore(sim.key, dict(sim.pressed(), file=old), False)
     check("battery: comparing with a backup from before them warns that it would undo them", sim.card["stage"] == "restore"
@@ -367,6 +367,11 @@ def battery_and_filter(sim):
     now = sim.params()
     check("battery: taken off, the drone is as it was found", all(ds.same(now[p], found[p]) for p in battery_values.PARAMS) and not own("battery")["chosen"],
           {p: (now[p], found[p]) for p in battery_values.PARAMS})
+    check("battery: the charge left that counts as low can be typed, within reason",
+          battery_values.values(battery_values.choice({"capacity": 2000, "cells": 4, "low": 400}), {})["BATT_LOW_MAH"] == 400
+          and battery_values.values(battery_values.choice({"capacity": 2000, "cells": 4}), {})["BATT_LOW_MAH"] == 700
+          and "low" not in battery_values.choice({"capacity": 1000, "cells": 4, "low": 350})
+          and battery_values.choice({"capacity": 2000, "cells": 4, "low": 50}) is None and battery_values.choice({"capacity": 2000, "cells": 4, "low": 1900}) is None)
     check("battery: a pack that makes no sense is refused", battery_values.choice({"capacity": 5, "cells": 4}) is None and battery_values.choice({"capacity": "x"}) is None)
 
     check("noise filter: nothing to aim at before a log is read", own("noise-filter")["measured"] is None and "No flight log" in own("noise-filter")["why"])
@@ -637,6 +642,7 @@ def remote_right(sim):
         d.calibrate, d.open = [], []
         d.fresh = lambda: False
         d.ekf, d.armed, d.alt, d.fix, d.sats, d.hdop = None, False, None, 0, 0, 99.0
+        d.low_battery = False
         d.recognise()
         return d.not_ready(None)
     check("ready to fly: HARIS won't take a drone with a check open, and says which", "not ready to fly (motor check)" in why_not(), why_not())

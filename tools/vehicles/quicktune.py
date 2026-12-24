@@ -101,6 +101,8 @@ def choice(x, known=None):
 def refuse(c, params):
     """Why this choice can't be used on this drone, or None."""
     now = params.get("RC%d_OPTION" % c["channel"])
+    if params.get("FLTMODE_CH") == c["channel"]:
+        return "Channel %d is this drone's flight mode switch. Choose a switch that does nothing else." % c["channel"]
     if now not in (0, SWITCH):
         return "Channel %d already does something on this drone (option %d). Choose a switch that does nothing else." % (c["channel"], now)
     return None
