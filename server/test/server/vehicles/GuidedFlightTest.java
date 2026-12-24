@@ -400,6 +400,37 @@ class GuidedFlightTest {
     }
 
     @Test
+    void aPatrolTheDroneBreaksOffIsSaidAndStaysOff() throws Exception {
+        findSwitch();
+        server.model.Coordinate c = VehicleGatewayTest.flown(3).waypoints().get(0).at();
+        String patrol = sim.getTaskController().createPatrolTask(List.of(c, new server.model.Coordinate(c.getLatitude() + 0.0001, c.getLongitude()), c)).getId();
+        mission.give(Map.of("task", patrol, "vehicle", id));
+        readyWith(Map.of("vehicle", id));
+        sd(2000);
+        fly(1);
+        takenOver();
+        fly(3);
+        assertEquals("mission", commandType());
+        Map<String, Object> m = report();
+        m.put("command", Map.of("id", ((Map<?, ?>) answer.get("command")).get("id"), "status", "failed", "reason", "the GPS has no fix"));
+        now += 250;
+        answer = g.telemetry(id, token, m);
+        assertEquals("HOLDING", step());
+        assertTrue(said().contains("the GPS has no fix. Take over with S G"), said());
+        fly(10);
+        assertEquals("hold", commandType());
+        assertTrue(said().contains("Take over with S G"), said());
+        // the pilot has it: from here on as after any take-over
+        control = "pilot";
+        mode = "ALT_HOLD";
+        sd(1500);
+        fly(1);
+        mode = "LOITER";
+        fly(2);
+        assertEquals("READY", step());
+    }
+
+    @Test
     void stoppingOnTheLaptopHoldsThePatrol() throws Exception {
         findSwitch();
         server.model.Coordinate c = VehicleGatewayTest.flown(3).waypoints().get(0).at();
