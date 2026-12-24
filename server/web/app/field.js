@@ -414,7 +414,9 @@
                 el("div", {id: "fm-fence-tools"}),
                 el("div", {id: "fm-areas"}),
                 el("div", {id: "fm-fence-go"})),
-            el("details", {id: "fm-drones", class: "fm-card", open: true}, el("summary", {}, "3. Drones"), el("div", {id: "fm-drones-body"}), el("div", {id: "fm-packs"})),
+            el("details", {id: "fm-drones", class: "fm-card", open: true}, el("summary", {}, "3. Drones"), el("div", {id: "fm-drones-body"}), el("div", {id: "fm-packs"}),
+                el("label", {class: "fm-check"}, el("input", {type: "checkbox", id: "fm-speak"}), " Say the important changes out loud, as \"Drone 1, HARIS flying\""),
+                el("p", {id: "fm-speak-note", class: "fm-small"})),
             el("details", {id: "fm-plot", class: "fm-card", open: true}, el("summary", {}, "4. What HARIS flies: a plotted path, or tasks"), el("div", {id: "fm-plot-body"})),
             el("details", {id: "fm-paths", class: "fm-card", open: true}, el("summary", {}, "5. Repeat a path I've flown"), el("div", {id: "fm-paths-body"}),
                 field("fm-path-speed", "Repeat at", "m/s", {min: 0.5, max: 5, step: 0.5, value: 1}), el("div", {id: "fm-paths-list"})),
@@ -427,6 +429,38 @@
         });
         $("fm-path-speed").replaceWith(el("input", {id: "fm-path-speed", type: "number", inputmode: "decimal", min: 0.5, max: 5, step: 0.5, value: 1}));
         $("fm-typed").addEventListener("keydown", function (e) { if (e.key === "Enter") typedPosition(); });
+        voiceBox();
+    }
+
+    // Spoken readouts, so that the pilot can keep their eyes on the drone: the wording and the voice are in app/voice.js.
+    // This page says who is flying each drone, hand-overs, the battery and the link; the path section says its own steps.
+    function voiceBox() {
+        var box = $("fm-speak"), V = window.HarisVoice, note = function () { $("fm-speak-note").textContent = V ? V.note() : "The voice file didn't load."; };
+        if (!V) { box.disabled = true; return note(); }
+        V.start({rank: 2, changed: note});
+        box.disabled = !V.available();
+        box.checked = V.available() && V.on();
+        note();
+        box.addEventListener("change", function () {
+            V.setOn(box.checked);
+            note();
+            if (box.checked) V.say("Readouts on. " + (vehicles.map(function (v) { return V.summary(v.name); }).join(". ") || "No drone has joined yet"));
+        });
+    }
+
+    function speak() {
+        var V = window.HarisVoice;
+        if (!V) return;
+        vehicles.forEach(function (v) {
+            var k = linkFor(v), b = v.battery || {}, charge = k && k.battery != null ? k.battery : b.charge;
+            if (!k) return;                 // a simulated drone, or one on its own app: nothing here knows its switches
+            var fix = k.fix != null ? k.fix >= 3 : null, complaints = (k.prearm || []).slice();
+            V.status(v.name, {quiet: v.link === "lost" || k.heard == null || k.heard > 3, armed: !!k.armed, mode: k.mode,
+                battery: charge != null ? Math.round(charge * 100) : null, landsAt: b.landsAt != null ? Math.round(b.landsAt * 100) : null, low: !!b.low,
+                gps: fix, satellites: k.satellites || 0, complaints: complaints, ready: !k.armed && fix === true && !complaints.length,
+                control: v.control === "haris" ? "haris" : "pilot", waiting: !!waitingFor(v), notReady: k.notReady || (v.needsHandover ? "switch out of Loiter and back first" : null),
+                message: v.message || null});
+        });
     }
 
     function turn(yours, text, more) {
@@ -898,7 +932,7 @@
             var out = [];
             if (p) {
                 out.push(el("p", {class: "fm-small"}, el("b", {}, "Check before take-off"), " for the blue path, " + p.metres + " m long:"));
-                out.push(el("ul", {class: "fm-check"}, plotCheck(p).map(function (l) { return el("li", {class: l.bad ? "fm-bad" : "fm-good"}, l.text); })));
+                out.push(el("ul", {class: "fm-plan"}, plotCheck(p).map(function (l) { return el("li", {class: l.bad ? "fm-bad" : "fm-good"}, l.text); })));
                 rows.forEach(function (r) {
                     out.push(el("div", {class: "fm-buttons"}, r.flying
                         ? el("button", {type: "button", class: "fm-stop", onclick: function () { stopPath(r, this); }}, "Stop " + r.name + " and hold here")
@@ -992,6 +1026,7 @@
             links = (helper && r[2].state && r[2].state.links) || [];
             sync();
             render();
+            speak();
         });
     }
 
