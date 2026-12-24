@@ -301,19 +301,19 @@ Card 4 of the Mission panel. You fly a path with the remote; HARIS then flies th
 
 1. Set the hub and the fence as above (greatest height above the path, speed limit 1 m/s or more). Draw no tasks.
 2. Take off and hold in Loiter where the path should start. Press **Record what I fly**. It can also be pressed on the ground: recording starts once the drone reads half a metre or more. The card shows the height and the metres recorded so far; when nothing is kept it says why until the next recording.
-3. Fly the path slowly, well clear of everything. For a loop, finish where you began. Hold still and press **Stop recording**. The blue line on the map is what HARIS will fly; S is the start.
+3. Fly the path slowly, well clear of everything. For a loop, finish where you began. Hold still and press **Stop recording**. The climb and the landing are left out if they were recorded. The blue line on the map is what HARIS will fly; S is the start.
 4. Bring the drone to the start if it isn't there, hold in Loiter, throttle stick in the middle, and press **Hand over to HARIS**. It holds still.
-5. Press **Fly this path**. It flies the line at 1 m/s unless changed, then holds at the end. Take over with the mode switch and land.
+5. Press **Fly this path**. It goes to the height the path starts at, flies the line at 1 m/s unless changed, then holds where the path ends. The card says how far that is from the start, and why, if it doesn't start or is stopped; each of these also goes in the log (`VPATH`). Take over with the mode switch and land.
 
-What HARIS checks. The drone must be within 3 m of the start (1.5 m in height), so the way to the start is always yours. The path must be inside the fence and the height limits and clear of no-fly areas, all the way. A stretch where the link dropped and the drone moved more than 3 m is never filled in with a guess: the path is refused. If the drone's flight time is set under Battery packs, the path and the landing must fit in what is left. While it flies, HARIS stops and holds if the drone gets more than 4 m from the path.
+What HARIS checks. The drone must be within 3 m of the start, seen from above, so the way there is yours. HARIS only corrects the height: straight up first if the start is higher, across and then down if it is lower. The path must be inside the fence and the height limits and clear of no-fly areas, all the way. A stretch where the link dropped and the drone moved more than 3 m is never filled in with a guess: the path is refused. If the drone's flight time is set under Battery packs, the path and the landing must fit in what is left. While it flies, HARIS stops and holds if the drone gets more than 4 m from the path, or if it can't get to the next point (15 s over the time that should take). A point counts as reached within 1 m (0.7 m in height), or once the drone has gone past it at 1.5 m or less.
 
 A repeat that is broken off, by you, by **Stop and hold here**, by a lost link or by HARIS going quiet, is never taken up again by itself. It starts again from the start, when you press the button.
 
-The path is flown at the heights it was recorded at, not at the mission's flying height, even where that is below the 2 m that HARIS would choose itself. Anything lower than 1 m is flown at 1 m. A low path (under 2 m) or a very short one (under 5 m) is flown with a warning on the page; height layers don't apply to it. Heights count from the take-off spot and GPS wanders by a metre or more, so repeat a path on the same flight if you can. The page warns about one that is more than 15 minutes old.
+The path is flown at the heights it was recorded at, not at the mission's flying height, even where that is below the 2 m that HARIS would choose itself. Anything lower than 1 m is flown at 1 m. A low path (under 2 m) or a very short one (under 5 m) is flown with a warning on the page; height layers don't apply to it. Heights count from the take-off spot and GPS wanders by a metre or more, so repeat a path on the same flight if you can: every arming sets a new height zero, and switching the drone on gives it a new GPS fix, which can move the whole path a few metres. The page warns about a path from an earlier flight, or one more than 15 minutes old.
 
 **From the drone's own log.** The recording depends on the radio link. When that drops, read the flight's log on the Drones page, then run `python tools/vehicles/flown_path.py`: it takes the longest flight above 0.5 m out of the newest log and lists it on the page. `--from 40 --to 95` keeps only that part, in seconds.
 
-Paths are saved in `local-data/missions/paths` on this computer only, because they hold where you are.
+Paths are saved in `local-data/missions/paths` on this computer only, because they hold where you are. **Delete this path** moves the file to `paths/deleted`.
 
 Tested with ArduCopter 4.7.1 SITL and the MAVLink adapter only; not yet with a real drone.
 

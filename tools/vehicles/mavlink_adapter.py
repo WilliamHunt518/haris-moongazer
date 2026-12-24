@@ -94,6 +94,8 @@ USE_YAW = 0x0400                 # clear this bit to use the yaw field too
 HARD_MAX_ALTITUDE, HARD_MAX_SPEED = 120.0, 10.0
 AIRBORNE = 1.0                   # metres above take-off; below this HARIS never gets control
 STILL_AIRBORNE = 0.5             # once it has control, a dip in the height reading doesn't take it away above this
+PASSED_WITHIN = 1.5              # metres: on a flown path, having gone past a point this near it counts as reaching it
+TOO_LONG = 15.0                  # seconds over the time a leg should take, before a flown path is given up
 FLOWN_FLOOR = 1.0                # the lowest a path that was flown with the remote is repeated at, whatever the mission's own minimum
 RADIO_STALE = 2.5                # seconds without a position: stop reporting to HARIS
 LINK_GONE = 15.0                 # seconds without the drone: when it comes back, the pilot must hand it over again
@@ -199,6 +201,7 @@ class Drone:
         self.seq, self.arrivals = None, collections.deque()     # (when, messages missed just before it)
         self.last_beat = self.last_ask = self.last_send = 0.0
         self.legs, self.speed = [], None
+        self.as_flown, self.leg_from, self.leg_at = False, None, 0.0    # a flown path: the point before this leg, and when it began
         self.reached = False                # PX4: the last leg has been reached (it is still streamed)
         self.yaw = None                     # PX4: heading to hold, radians from north
         self.vel, self.vel_until = None, 0.0  # manual control: (north, east, up m/s, yaw degrees a second), and until when
@@ -519,16 +522,33 @@ class Drone:
                 self.legs.append((at, z))
             self.legs.append((p, z))
             at, alt = p, z
-        self.speed = speed
+        self.speed, self.as_flown = speed, as_flown
+        self.leg_from, self.leg_at = (self.pos, self.alt), time.time()
         self.command(M.MAV_CMD_DO_CHANGE_SPEED, 1, speed, -1)
         self.send_leg()
+
+    def passed(self, p, z):
+        """Gone past the point (p, z), close by it, on the way from the one before. In gusts, or when GPS wanders, a drone can
+        go by a point without ever being inside a small radius round it, and would otherwise turn back or wait there."""
+        (a, az), k = self.leg_from, math.cos(math.radians(p[0]))
+        leg = ((p[0] - a[0]) * METRES_PER_DEGREE, (p[1] - a[1]) * METRES_PER_DEGREE * k, z - az)
+        beyond = ((self.pos[0] - p[0]) * METRES_PER_DEGREE, (self.pos[1] - p[1]) * METRES_PER_DEGREE * k, self.alt - z)
+        return math.hypot(*leg) > 0.5 and sum(x * y for x, y in zip(leg, beyond)) >= 0 and math.hypot(*beyond) <= PASSED_WITHIN
+
+    def stuck(self):
+        """On a flown path: how far off the next point is, if getting there has taken far longer than it should. Or None."""
+        if not (self.as_flown and self.legs and self.haris_control):
+            return None
+        (a, az), (p, z) = self.leg_from, self.legs[0]
+        due = math.hypot(dist(a, p), z - az) / max(0.1, self.speed or 1.0)
+        return math.hypot(dist(self.pos, p), self.alt - z) if time.time() - self.leg_at > due + TOO_LONG else None
 
     def progress(self, radius):
         """Moves on to the next leg when this one is reached. True once, when the last one is."""
         if not (self.legs and self.haris_control):
             return False
         p, z = self.legs[0]
-        if dist(self.pos, p) > radius or abs(self.alt - z) > 0.7:
+        if (dist(self.pos, p) > radius or abs(self.alt - z) > 0.7) and not (self.as_flown and self.passed(p, z)):
             return False
         if len(self.legs) == 1:
             if self.ap.paced:
@@ -539,12 +559,12 @@ class Drone:
                 return True
             self.legs = []                          # GUIDED keeps holding at the last target
             return True
-        self.legs.pop(0)
+        self.leg_from, self.leg_at = self.legs.pop(0), time.time()
         self.send_leg()
         return False
 
     def hold(self):
-        self.legs, self.reached, self.vel, self.yaw = [], False, None, None
+        self.legs, self.reached, self.vel, self.yaw, self.as_flown = [], False, None, None, False
         if self.haris_control:
             self.legs = [(self.pos, self.alt)]
             self.send_leg()
@@ -839,6 +859,12 @@ class Adapter:
             self.log("arrived, holding")
             if self.status and self.status["status"] == "accepted":
                 self.status = dict(self.status, status="done")
+        off = d.stuck() if self.path else None
+        if off is not None:
+            why = "it couldn't get to point %d of %d, still %.1f m away" % (self.path[0] - len(d.legs) + 1, self.path[0], off)
+            self.log(why, "- holding")
+            d.hold()
+            self.path_stopped(why)
         while not self.typed.empty():
             try:
                 self.typed_line(self.typed.get())

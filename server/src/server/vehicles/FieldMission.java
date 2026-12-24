@@ -674,7 +674,15 @@ public class FieldMission {
             case "plot" -> plot(body);
             case "delete" -> {
                 FlownPath f = path(body);
-                if (!new File(pathsFolder(), f.id + ".json").delete()) throw new VehicleGateway.Refused(500, "Couldn't delete it");
+                // put aside rather than erased: a path takes a flight to make
+                File bin = new File(pathsFolder(), "deleted");
+                try {
+                    Files.createDirectories(bin.toPath());
+                    Files.move(new File(pathsFolder(), f.id + ".json").toPath(), new File(bin, f.id + ".json").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    throw new VehicleGateway.Refused(500, "Couldn't delete it: " + e.getMessage());
+                }
+                LOGGER.info(String.format("%s; VPATH; Path deleted, kept in paths/deleted (path); %s;", time(), f.id));
             }
             default -> throw new VehicleGateway.Refused(400, "do must be record, stopRecording, fly, plot or delete");
         }
@@ -693,6 +701,7 @@ public class FieldMission {
             m.put("metres", Math.round(f.length()));
             m.put("lowest", w.stream().mapToDouble(FlownPath.Point::alt).min().orElse(0));
             m.put("highest", w.stream().mapToDouble(FlownPath.Point::alt).max().orElse(0));
+            m.put("open", Math.round(f.open()));
             m.put("gaps", Math.round(f.gaps()[0]));
             m.put("longestGap", Math.round(f.gaps()[1]));
             List<List<Double>> line = new ArrayList<>();
@@ -700,11 +709,13 @@ public class FieldMission {
             m.put("line", line);
             m.put("problem", gateway.pathProblem(f));
             m.put("warning", f.warning());
-            Map<String, Object> notReady = new LinkedHashMap<>();
+            Map<String, Object> notReady = new LinkedHashMap<>(), earlier = new LinkedHashMap<>();
             for (Map<String, Object> v : gateway.list()) {
                 String id = String.valueOf(v.get("id"));
                 notReady.put(id, gateway.refusePath(id, forDrone(f, id), PATH_SPEED));
+                earlier.put(id, !PLOTTED.equals(f.source) && gateway.fromEarlierFlight(id, f));
             }
+            m.put("earlier", earlier);
             m.put("notReady", notReady);
             if (PLOTTED.equals(f.source)) {
                 m.put("plotted", true);

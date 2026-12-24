@@ -427,8 +427,8 @@ class VehicleGatewayTest {
         assertTrue(assertThrows(VehicleGateway.Refused.class, () -> g.flyPath(id, f, 1)).getMessage().contains("hand it over"));
         g.telemetry(id, token, at("haris", -6, 0, 3));
         assertTrue(g.refusePath(id, f, 1).contains("6 m to the north"), g.refusePath(id, f, 1));
-        g.telemetry(id, token, at("haris", 0, 0, 5));
-        assertTrue(g.refusePath(id, f, 1).contains("2 m down"), g.refusePath(id, f, 1));
+        assertThrows(VehicleGateway.Refused.class, () -> g.flyPath(id, f, 1));
+        assertTrue(String.valueOf(path(g, id).get("note")).startsWith("Not started: fly it to the start"));     // stays to be read
         g.telemetry(id, token, at("haris", 1, 1, 3));
         assertEquals(400, assertThrows(VehicleGateway.Refused.class, () -> g.flyPath(id, f, 9)).status);
         g.flyPath(id, f, 1);
@@ -446,6 +446,65 @@ class VehicleGatewayTest {
         assertNull(path(g, id).get("flying"));
         g.telemetry(id, token, at("pilot", 10, 8, 4));
         assertNull(listed(g, id).get("override"));                                   // the next hand-over starts clean
+    }
+
+    /** The pilot needn't match the height of the start: up on the spot, or across first and then down. */
+    @Test
+    void harisGoesToTheHeightOfTheStartItself(@TempDir File dir) throws Exception {
+        Simulator sim = mission(dir);
+        VehicleGateway g = sim.getVehicleGateway();
+        Map<String, Object> r = g.register(at("pilot", 0, 0, 3));
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        for (double height : new double[]{2, 9}) {
+            g.telemetry(id, token, at("haris", 2, 0, height));
+            g.flyPath(id, flown(5), 1);
+            Map<?, ?> c = (Map<?, ?>) g.telemetry(id, token, at("haris", 2, 0, height)).get("command");
+            Map<?, ?> first = (Map<?, ?>) ((List<?>) c.get("waypoints")).get(0), second = (Map<?, ?>) ((List<?>) c.get("waypoints")).get(1);
+            assertEquals(Math.max(height, 5), ((Number) first.get("alt")).doubleValue());
+            assertEquals((Double) ((Map<?, ?>) at("haris", height < 5 ? 2 : 0, 0, 0).get("position")).get("lat"), (Double) first.get("lat"), 1e-6);
+            assertEquals(5.0, second.get("alt"));
+            assertEquals(true, path(g, id).get("toStart"));
+            for (int i = 0; i < 3; i++) g.telemetry(id, token, at("haris", 1, 0, height));       // far from the path in height, but on its way
+            assertEquals("a", path(g, id).get("flying"));
+            g.operatorCommand(id, "hold");
+        }
+    }
+
+    @Test
+    void aPathFromAnEarlierFlightIsMarked(@TempDir File dir) throws Exception {
+        VehicleGateway g = mission(dir).getVehicleGateway();
+        Map<String, Object> down = at("pilot", 0, 0, 0);
+        down.put("flightState", "landed");
+        Map<String, Object> r = g.register(down);
+        String id = (String) r.get("id"), token = (String) r.get("token");
+        g.record(id);
+        for (int i = 0; i < 6; i++) {
+            Thread.sleep(110);
+            g.telemetry(id, token, at("pilot", i, 0, 3));
+        }
+        FlownPath f = g.stopRecording(id);
+        assertFalse(g.fromEarlierFlight(id, f));
+        f.write(dir);
+        assertFalse(g.fromEarlierFlight(id, FlownPath.list(dir, 1).get(0)));
+        g.telemetry(id, token, down);
+        g.telemetry(id, token, at("pilot", 0, 0, 3));
+        assertTrue(g.fromEarlierFlight(id, f));
+    }
+
+    /** A landing that drifts, as real ones do, isn't part of the path; a low flight without one keeps its ends. */
+    @Test
+    void theClimbAndTheLandingAreLeftOut() {
+        FlownPath f = new FlownPath();
+        double[][] flight = {{0, 0.6}, {0.3, 1.5}, {0.8, 3}, {2, 3}, {4, 3.2}, {6, 3}, {8, 3}, {8.7, 2.4}, {9.3, 1.6}, {9.9, 0.7}, {10, 0.2}};
+        double t = 0;
+        for (double[] p : flight) f.add(t += 1, 50 + p[0] / 111320, 1, p[1]);
+        f.finish();
+        assertTrue(f.points.stream().allMatch(p -> p.alt() >= 2.9), String.valueOf(f.points));
+        assertEquals(7.2, f.length(), 0.4);
+        FlownPath low = new FlownPath();
+        for (int i = 0; i < 12; i++) low.add(i, 50 + i / 111320.0, 1, 0.9 + 0.2 * (i % 2));
+        low.finish();
+        assertEquals(11, low.length(), 1.2);
     }
 
     @Test
