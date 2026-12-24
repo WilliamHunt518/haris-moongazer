@@ -1,0 +1,65 @@
+# Testing
+
+| Check | What it covers | When | Time |
+|---|---|---|---|
+| `server`: `./gradlew test` | The server's rules: vehicle gateway, limits, missions, switch steps, study games | Every pull request | 30 s |
+| `tools/strattac-golden/check.sh` | The StratTac study engine gives exactly its recorded outputs | Every pull request | 3 min |
+| Smoke and gateway tests (in `ci.yml`) | Every launch page tile loads, the studies answer, the online demo's gateway | Every pull request | 1 min |
+| `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; every other page opens without an error; nothing is asked of another site | Every pull request | 40 s |
+| `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
+| `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk, what is said aloud | Every pull request | 75 s |
+| `tools/vehicles/check_flights.py` | Ten simulated flights, below | When drone code changes, and nightly | 6 min |
+| `tools/vehicles/check_drone_setup.py`, `tools/vehicles/check_calibration.py` | The Drones page's set-up and calibration | When drone code changes, and nightly | 1 and 9 min |
+
+The nightly run needs `moongazer` to be the repository's default branch: GitHub starts scheduled runs only from there. Until then, start it from the Actions tab or by changing drone code.
+
+## The simulated flights
+
+Each one starts its own HARIS server, the MAVLink adapter and ArduPilot's own flight code in its simulator (SITL), with the settings from `tools/vehicles/drone_profile.json`. A script plays the pilot, over the simulator's radio input, so a lost laptop link and a lost remote are two different things, as they are outside. The checks go by what the drone does, seen by an onlooker that HARIS knows nothing of.
+
+| Flight | What must hold |
+|---|---|
+| `take_over` | A hand-over alone never moves the drone. A flick of the mode switch takes it back within 2 s, and nothing carries on by itself afterwards |
+| `lost_haris` | HARIS stops answering: the drone holds, the pilot can take it, and nothing resumes |
+| `lost_laptop` | The laptop's link drops: the drone brakes by itself. The adapter crashes and restarts: the drone isn't flown until it is handed over again |
+| `lost_remote` | The remote goes silent: the drone lands, whatever HARIS says |
+| `limits` | Fence, no-fly areas and heights, for tasks, manual control and hand-overs, and the drone's own fence |
+| `low_battery` | The drone lands itself, HARIS lets go and refuses it until the pack is changed |
+| `repeat_path` | A path flown by hand is flown again on the same line; a repeat that is broken off never goes on by itself |
+| `plotted_path` | A path plotted on the map, and refused when it leaves the fence |
+| `switch` | Finding the remote's three-position switch, recording and repeating a path with it |
+| `switch_trouble` | The switch knocked across, a take-over with it still on, HARIS frozen: nothing starts by itself, and the pilot always gets the drone |
+
+In all of them HARIS must answer the page within 2 s throughout.
+
+## Running them yourself
+
+On Linux, or in WSL on Windows:
+
+```bash
+(cd server && ./gradlew installDist test)
+pip install pymavlink==2.4.50 pyserial
+python tools/vehicles/check_adapter.py
+
+npm install --no-save --no-package-lock --prefix tools/browser playwright-core   # then an installed Chrome, or CHROME=/path/to/it
+node tools/browser/check_pages.js --shots /tmp/pages
+
+tools/vehicles/get_sitl.sh ~/sitl                        # once: builds the simulator, about 6 minutes
+python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm              # all ten, four at a time
+python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm take_over    # or one
+```
+
+Each flight's `checks.log` says what held and what didn't, with the time in seconds, beside the logs of the server, the adapter and the simulator.
+
+A new flight is a function in `check_flights.py`, added to `CASES`. Check the drone's mode, where it is, and the `step` that `GET /mission` reports, not the words on the page or spoken. Then break the code it is meant to guard, and see it fail.
+
+ArduPilot is GPLv3: it is fetched and built when it is needed, and never copied into this repository. Tests use a made-up place, and no keys, real positions or real flight logs.
+
+## What no check covers
+
+- Real radios: range, interference, Bluetooth, and a remote's own switches.
+- Wind, bad GPS, vibration, and how a real drone is tuned.
+- Two drones in the air at once, and the height kept between them.
+- PX4 in flight: only the adapter's rules for it are checked.
+- Windows: the drone helper's COM ports and `start-drones.bat`.
+- Google's own map: the browser check uses a stand-in, `tools/browser/fake_maps.js`.

@@ -17,12 +17,7 @@ From `server/`:
 ./gradlew run               # run on http://localhost:44101
 ```
 
-There is no unit test suite yet. CI (`.github/workflows/ci.yml`) runs on every pull request and:
-
-1. fails if anything that looks like a Google API key is in a tracked file,
-2. builds the server,
-3. starts it, loads a scenario, and checks the Maps key placeholder is filled in,
-4. checks that every launch page tile's image is served and every tile scenario (with all its variants) loads.
+Every pull request is checked by `.github/workflows/ci.yml` (keys, build, unit tests, study engine, pages in a browser, drone programs), and one that touches drone code also flies simulated drones (`.github/workflows/flights.yml`). [Testing](docs/testing.md) says what each check covers, how to run it yourself, and what no check covers.
 
 Before opening a pull request, run the server, open the scenarios your change touches in both the Modern and Classic looks, and check the browser console for errors.
 

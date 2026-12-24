@@ -364,6 +364,7 @@
     // Hand-overs asked for from this page and not yet reported by the drone: HARIS hears with the drone's next report
     var asked = {};
     function waitingFor(r) {
+        if (r.control === "haris") delete asked[r.id];      // it came: a take-over right after it is the pilot's
         return r.control !== "haris" && asked[r.id] && Date.now() - asked[r.id] < 8000;
     }
 
@@ -519,8 +520,7 @@
                 ["To fly " + (aside.length > 1 ? "them" : "it") + " after all: ", el("button", {type: "button", id: "fm-putback", onclick: function () {
                     post("mission/putback", {}).then(refresh).catch(function (e) { say(e.message); }); }}, aside.length > 1 ? "Put them back" : "Put it back"),
                     " Or delete " + (aside.length > 1 ? "them" : "it") + " in Task Edit. Dragging one onto a drone also puts it back."]);
-        if (!up.length && low.length) return [turn(true, "Fit a fresh pack in " + low[0].name + " and switch the drone on again.",
-            "Its battery failsafe went off, so HARIS will not fly it on this pack. A pack change needs no button here."), asideTurn].filter(Boolean);
+        if (!up.length && low.length) return [freshPack(low[0]), asideTurn].filter(Boolean);
         // Tasks drawn on the map: who has what, by name
         var tasks = (mission.tasks || []).filter(function (t) { return !t.setAside; });
         var free = tasks.filter(function (t) { return !t.drones.length; });
@@ -1065,6 +1065,11 @@
         });
     }
 
+    function freshPack(v) {
+        return turn(true, "Fit a fresh pack in " + v.name + " and switch the drone on again.",
+            "Its battery failsafe went off, so HARIS will not fly it on this pack. A pack change needs no button here.");
+    }
+
     /** The next step while a path is being recorded or repeated, or null when paths aren't what the person is doing. */
     function pathSteps(up) {
         var on = vehicles.filter(function (v) { return v.link !== "lost"; });
@@ -1078,7 +1083,8 @@
         if (none) return [turn(true, pathOf(none).note + ".", "Hold in Loiter, press Record what I fly, below, and check that the metres count up as you fly.")];
         var p = thePath();
         if (!p || taskCount() || p.problem) return null;
-        var v = up[0];
+        var v = up[0], low = on.filter(function (x) { return x.battery && x.battery.low; })[0];
+        if (!v && low) return [freshPack(low)];
         if (!v && p.plotted) return [turn(true, "To fly the plotted path: take off with your remote and hold in Loiter at about " + mission.limits.cruiseAltitude + " m, anywhere inside the fence.",
             "Then hand over and press Fly it. HARIS never takes off or arms a drone.")];
         if (!v) return [turn(true, "To repeat the blue path: take off with your remote and hold in Loiter at its start, marked S.", "Or press Task Edit and draw a task instead.")];
