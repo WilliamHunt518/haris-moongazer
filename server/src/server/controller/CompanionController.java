@@ -67,8 +67,7 @@ public class CompanionController extends AbstractController {
 
     /** A live view from a vehicle, wanted for as long as somebody keeps asking for it. */
     private static final class Camera {
-        double tilt;
-        boolean thermal, small, light;
+        Look look;
         long wanted, kept;
         final ArrayList<Frame> frames = new ArrayList<>();
     }
@@ -187,9 +186,14 @@ public class CompanionController extends AbstractController {
             cameras.values().removeIf(c -> now() - c.wanted >= CAMERA_MS);
             List<Map<String, Object>> views = new ArrayList<>();
             cameras.forEach((agent, c) -> {
-                Map<String, Object> view = new LinkedHashMap<>(Map.of("agent", agent, "tilt", c.tilt, "width", c.small ? CAMERA_WIDTH / 2 : CAMERA_WIDTH, "height", c.small ? CAMERA_HEIGHT / 2 : CAMERA_HEIGHT));
-                if (c.thermal) view.put("mode", "thermal");
-                if (c.light) view.put("light", true);
+                Map<String, Object> view = new LinkedHashMap<>();
+                view.put("agent", agent);
+                view.put("tilt", c.look.tilt);
+                view.put("width", c.look.small ? CAMERA_WIDTH / 2 : CAMERA_WIDTH);
+                view.put("height", c.look.small ? CAMERA_HEIGHT / 2 : CAMERA_HEIGHT);
+                if (!c.look.mode.equals(MODES.get(0))) view.put("mode", c.look.mode);
+                if (!c.look.view.equals(VIEWS.get(0))) view.put("view", c.look.view);
+                if (c.look.light) view.put("light", true);
                 views.add(view);
             });
             m.put("cameras", views);
@@ -278,32 +282,44 @@ public class CompanionController extends AbstractController {
                 s.request.get("time"), visible, s.detections.size()));
     }
 
+    /** The styles of picture a live view can have, and where its camera can sit. The first of each is the usual one. */
+    public static final List<String> MODES = List.of("ordinary", "thermal", "thermal-black", "night"), VIEWS = List.of("nose", "chase", "cockpit", "down");
+
+    /**
+     * What somebody wants to see through a vehicle's camera.
+     *
+     * @param tilt  degrees below level
+     * @param mode  one of MODES; anything else is the ordinary picture
+     * @param view  one of VIEWS; anything else is the camera under the nose
+     * @param small a quarter of the picture, for a view shown beside the main one
+     * @param light a searchlight under the drone, for the night
+     */
+    public record Look(double tilt, String mode, String view, boolean small, boolean light) {
+        public Look {
+            mode = mode != null && MODES.contains(mode) ? mode : MODES.get(0);
+            view = view != null && VIEWS.contains(view) ? view : VIEWS.get(0);
+        }
+
+        public Look(double tilt) {
+            this(tilt, null, null, false, false);
+        }
+
+        public Look smaller() {
+            return new Look(tilt, mode, view, true, false);
+        }
+    }
+
     /**
      * Somebody is looking through this vehicle's camera: called several times a second for as long as they are.
      *
-     * @param tilt degrees below level
-     * @return the number of the newest frame, or 0 when there is no companion or its frames have stopped
+     * @return 1 when a frame can be shown, or 0 when there is no companion or its frames have stopped
      */
-    public synchronized int watch(String agent, double tilt, boolean thermal) {
-        return watch(agent, tilt, thermal, false);
-    }
-
-    /** @param small a quarter of the picture, for a view shown beside the main one */
-    public synchronized int watch(String agent, double tilt, boolean thermal, boolean small) {
-        return watch(agent, tilt, thermal, small, false);
-    }
-
-    /** @param light a searchlight under the drone, for the night */
-    public synchronized int watch(String agent, double tilt, boolean thermal, boolean small, boolean light) {
+    public synchronized int watch(String agent, Look look) {
         if (!isConnected()) return 0;
         Camera c = cameras.computeIfAbsent(agent, a -> new Camera());
-        c.tilt = tilt;
-        c.small = small;
-        c.light = light;
-        if (c.thermal != thermal) {
-            c.thermal = thermal;
-            LOGGER.info(String.format("%s; CMPCAM; Live view changed (agent, kind); %s; %s;", simulator.getState().getTime(), agent, thermal ? "thermal" : "ordinary"));
-        }
+        if (c.look == null || !c.look.mode.equals(look.mode) || !c.look.view.equals(look.view))
+            LOGGER.info(String.format("%s; CMPCAM; Live view changed (agent, style, camera); %s; %s; %s;", simulator.getState().getTime(), agent, look.mode, look.view));
+        c.look = look;
         c.wanted = now();
         return shown(c) != null ? 1 : 0;
     }
@@ -333,6 +349,8 @@ public class CompanionController extends AbstractController {
         StringBuilder from = new StringBuilder();
         for (String k : keys) if (body.get(k) instanceof Number n && Double.isFinite(n.doubleValue())) from.append(from.isEmpty() ? "" : ",").append(n.doubleValue());
         f.from = from.toString().split(",").length == keys.length ? from.toString() : null;
+        // A sixth number when the picture is wider or narrower than usual: degrees from side to side
+        if (f.from != null && body.get("fov") instanceof Number n && n.doubleValue() >= 10 && n.doubleValue() <= 170) f.from += "," + n.doubleValue();
         // And the other vehicles in it, as id,lat,lng,height;... with the ids encoded as in an address
         StringBuilder seen = new StringBuilder();
         if (body.get("seen") instanceof List<?> all) for (Object o : all) {

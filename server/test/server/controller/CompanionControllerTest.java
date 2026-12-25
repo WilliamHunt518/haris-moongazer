@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import server.Simulator;
+import server.controller.CompanionController.Look;
 import server.controller.CompanionController.Refused;
 import server.model.agents.Agent;
 import server.model.target.Target;
@@ -158,12 +159,12 @@ class CompanionControllerTest {
 
     @Test
     void aLiveViewIsAskedForOnlyWhileSomebodyLooks() throws Exception {
-        assertEquals(0, companion.watch("UAV-1", 30, false), "no companion, no camera");
+        assertEquals(0, companion.watch("UAV-1", new Look(30)), "no companion, no camera");
         String token = (String) companion.connect(HELLO).get("token");
         assertTrue(list(companion.update(token).get("cameras")).isEmpty());
         assertEquals(404, status(() -> companion.frame(token, "UAV-1", Map.of("picture", PNG))));
 
-        assertEquals(0, companion.watch("UAV-1", 30, false));
+        assertEquals(0, companion.watch("UAV-1", new Look(30)));
         Map<?, ?> view = (Map<?, ?>) list(companion.update(token).get("cameras")).get(0);
         assertEquals("UAV-1", view.get("agent"));
         assertEquals(30.0, view.get("tilt"));
@@ -171,7 +172,7 @@ class CompanionControllerTest {
         assertEquals(400, status(() -> companion.frame(token, "UAV-1", Map.of("picture", "AAAA"))));
         companion.frame(token, "UAV-1", Map.of("picture", PNG));
         companion.frame(token, "UAV-1", Map.of("picture", PNG));
-        assertEquals(1, companion.watch("UAV-1", 30, false));
+        assertEquals(1, companion.watch("UAV-1", new Look(30)));
         assertEquals("image/png", companion.newestFrame("UAV-1")[0]);
         assertNull(companion.newestFrame("UAV-1")[2]);
         companion.frame(token, "UAV-1", Map.of("picture", PNG, "lat", 50.93, "lng", -1.41, "height", 40.0, "heading", 90.0, "tilt", 25.0));
@@ -182,11 +183,11 @@ class CompanionControllerTest {
         assertEquals("UAV+2%3Bx,50.9,-1.4,30.0;UAV-3,50.8,-1.3,20.0", companion.newestFrame("UAV-1")[3]);
 
         assertFalse(view.containsKey("mode"));
-        companion.watch("UAV-1", 30, true);
+        companion.watch("UAV-1", new Look(30, "thermal", "sideways", false, false));
         assertEquals("thermal", ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("mode"));
 
         assertEquals(960, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("width"));
-        companion.watch("UAV-2", 30, false, true);
+        companion.watch("UAV-2", new Look(30).smaller());
         assertEquals(480, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(1)).get("width"));
 
         // The page stops asking: the frame goes stale, and the companion is told to stop
@@ -200,24 +201,25 @@ class CompanionControllerTest {
     void aPoorLinkHoldsFramesBackAndLetsFewerThrough() throws Exception {
         String token = (String) companion.connect(HELLO).get("token");
         companion.setLink(0.5, 2, 0);
-        companion.watch("UAV-1", 30, false);
+        companion.watch("UAV-1", new Look(30));
         companion.frame(token, "UAV-1", Map.of("picture", PNG, "lat", 1.0, "lng", 2.0, "height", 3.0, "heading", 4.0, "tilt", 5.0));
         assertNull(companion.newestFrame("UAV-1"), "still on its way");
         clock += 100;
         companion.frame(token, "UAV-1", Map.of("picture", PNG, "lat", 9.0, "lng", 2.0, "height", 3.0, "heading", 4.0, "tilt", 5.0));     // too soon after the first: lost
         clock += 400;
-        companion.watch("UAV-1", 30, false);
+        companion.watch("UAV-1", new Look(30));
         assertEquals("1.0,2.0,3.0,4.0,5.0", companion.newestFrame("UAV-1")[2]);
         companion.frame(token, "UAV-1", Map.of("picture", PNG, "lat", 7.0, "lng", 2.0, "height", 3.0, "heading", 4.0, "tilt", 5.0));
         clock += 499;
-        companion.watch("UAV-1", 30, false);
+        companion.watch("UAV-1", new Look(30));
         assertEquals("1.0,2.0,3.0,4.0,5.0", companion.newestFrame("UAV-1")[2]);
         clock += 1;
         assertEquals("7.0,2.0,3.0,4.0,5.0", companion.newestFrame("UAV-1")[2]);
 
         companion.setLink(0, 0, 0);
-        companion.watch("UAV-1", 30, false, false, true);
+        companion.watch("UAV-1", new Look(30, null, "cockpit", false, true));
         assertEquals(true, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("light"));
+        assertEquals("cockpit", ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("view"));
         companion.frame(token, "UAV-1", Map.of("picture", PNG));
         assertNotNull(companion.newestFrame("UAV-1"));
     }

@@ -79,7 +79,20 @@ While somebody [flies a drone by hand](hand-flight.md), an update also lists the
 
 `tilt` is in degrees below level, and the camera looks the way the drone points. `"light": true` asks for a searchlight under that drone. There can be several at once: the wingmen's views are asked for at half the size when the pilot wants them (the C key). Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
 
-A camera can also have `"mode": "thermal"`: the same view as a white-hot infrared picture. Without `mode`, or with any other, it is the ordinary one. The pilot switches it with the I key.
+A camera can also have a `mode`, the style of its picture, and a `view`, where it sits. Without them it is the ordinary picture from under the nose. The pilot steps through them with the I and P keys.
+
+| `mode` | |
+|---|---|
+| `thermal`, `thermal-black` | Infrared, with warm things white or black |
+| `night` | Night vision: amplified light, in green |
+
+| `view` | |
+|---|---|
+| `chase` | From behind and above the vehicle, which is in the picture |
+| `cockpit` | From the pilot's seat, wider than the nose camera. The page draws a head-up display over it |
+| `down` | Straight down, whatever the tilt |
+
+With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the camera really was, and `fov` how many degrees it sees from side to side when that isn't 70.
 
 `detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target nothing stands in front of, from 0 to 1. `through_fog` is optional, and not used yet: how much of the target's light gets through the fog, from 0 to 1.
 
@@ -110,6 +123,6 @@ Without it the companion uses its own mild values.
 | `CMPON`, `CMPOFF` | A companion connected or disconnected (name) |
 | `CMPSCN` | A picture arrived: id, target, agent, detail, height, time it was taken, visible, number of detections |
 | `CMPLNK` | The scenario's poor video link: delay in seconds, most frames a second, share lost |
-| `CMPCAM` | The pilot switched a live view: agent, `thermal` or `ordinary` |
+| `CMPCAM` | The pilot switched a live view: agent, style of picture, camera |
 
 `TKIMG` still names the scenario's image, which is what the operator sees if no `CMPSCN` came for that target.

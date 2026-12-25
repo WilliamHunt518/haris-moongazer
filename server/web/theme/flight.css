@@ -28,6 +28,12 @@
 .mg-fly-wing button { min-width: 30px; min-height: 32px; margin: 0 1px; border: 0; border-radius: var(--mg-radius-sm); background: rgba(255, 255, 255, .14); color: #fff; font: 600 13px var(--mg-font); cursor: pointer; }
 .mg-fly-wing button.is-on { background: #8fe05a; color: #17262f; }
 .mg-fly-wing .mg-fly-shape { flex: 1 0 100%; margin: 0; }
+.mg-fly-headup { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; fill: none; stroke: #7dff9a; stroke-width: 1.5; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .8)); }
+.mg-fly.is-cockpit .mg-fly-headup { display: block; }
+.mg-fly.is-cockpit .mg-fly-hud { display: none; }
+.mg-fly-headup text { fill: #7dff9a; stroke: none; font: 13px var(--mg-font); }
+.mg-fly-headup text.big { font-size: 22px; font-weight: 600; }
+.mg-fly-headup rect { fill: rgba(0, 0, 0, .35); }
 .mg-fly-wingviews { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .mg-fly-wingviews figure { margin: 0; position: relative; width: 240px; border: 2px solid rgba(13, 42, 64, .9); border-radius: 6px; overflow: hidden; background: #0d2a40; }
 .mg-fly-wingviews canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
