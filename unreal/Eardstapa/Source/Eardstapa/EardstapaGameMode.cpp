@@ -1,15 +1,15 @@
-#include "HarisWorldGameMode.h"
+#include "EardstapaGameMode.h"
 
 #include "Companion.h"
 #include "Engine/World.h"
 #include "GameFramework/SpectatorPawn.h"
 
-AHarisWorldGameMode::AHarisWorldGameMode()
+AEardstapaGameMode::AEardstapaGameMode()
 {
 	DefaultPawnClass = ASpectatorPawn::StaticClass();
 }
 
-void AHarisWorldGameMode::BeginPlay()
+void AEardstapaGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	GetWorld()->SpawnActor<ACompanion>();

@@ -65,7 +65,7 @@ void ACompanion::BeginPlay()
 	Super::BeginPlay();
 	Haris = TEXT("http://localhost:44101");
 	FParse::Value(FCommandLine::Get(), TEXT("Haris="), Haris);
-	// The project is in unreal/HarisWorld of the HARIS repository
+	// The project is in unreal/Eardstapa of the HARIS repository
 	Places = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../local-data/world"));
 	FParse::Value(FCommandLine::Get(), TEXT("Places="), Places);
 	MakeLight();
@@ -167,7 +167,7 @@ void ACompanion::Ask(const FString& Verb, const FString& Path, const FString& Bo
 void ACompanion::Connect()
 {
 	bAsking = true;
-	Ask(TEXT("POST"), TEXT("/companion"), TEXT("{\"protocol\": 1, \"name\": \"HARIS World\"}"), [this](int32 Status, const TSharedPtr<FJsonObject>& Body)
+	Ask(TEXT("POST"), TEXT("/companion"), TEXT("{\"protocol\": 1, \"name\": \"Eardstapa\"}"), [this](int32 Status, const TSharedPtr<FJsonObject>& Body)
 	{
 		bAsking = false;
 		if (Status == 200 && Body.IsValid())

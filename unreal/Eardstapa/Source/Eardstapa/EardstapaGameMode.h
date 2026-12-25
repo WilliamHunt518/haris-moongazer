@@ -2,15 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
-#include "HarisWorldGameMode.generated.h"
+#include "EardstapaGameMode.generated.h"
 
 /** Starts the companion, with a viewer who flies freely (WASD, E and Q, mouse). */
 UCLASS()
-class AHarisWorldGameMode : public AGameModeBase
+class AEardstapaGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 
 public:
-	AHarisWorldGameMode();
+	AEardstapaGameMode();
 	virtual void BeginPlay() override;
 };

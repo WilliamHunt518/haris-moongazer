@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * The companion: a program on the operator's own machine or network that draws the mission in 3D (HARIS World, in
+ * The companion: a program on the operator's own machine or network that draws the mission in 3D (Eardstapa, in
  * Unreal) and takes the drones' scan pictures. HARIS works the same without one. Protocol: docs/companion.md.
  *
  * <p>The companion polls {@link #update}: where every vehicle is, and which scan pictures are wanted. A picture is

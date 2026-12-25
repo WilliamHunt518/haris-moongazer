@@ -7,7 +7,7 @@
 Ground heights and tree heights are downloaded once (about 3 MB, kept in local-data/world/cache). It writes:
 
   server/web/terrain/Common.heights.json      for the camera sketch in the browser (docs/hand-flight.md)
-  local-data/world/Common/place.bin, .json    for HARIS World, which builds the place from them (unreal/README.md)
+  local-data/world/Common/place.bin, .json    for Eardstapa, which builds the place from them (unreal/README.md)
   local-data/world/Common/landscape/*.png     for Unreal's own Landscape import: heights and painted layers
 
 Metres are HARIS's own: 111,320 per degree of latitude from the centre of the file, x east, y north. Heights are in
@@ -43,7 +43,7 @@ CREDITS = {
 }
 METRES = 111320.0
 SIZE = 2017             # posts along a side of the landscape, one a metre: a size Unreal's Landscape takes
-MESH = 4                # metres between the posts of the ground that HARIS World builds
+MESH = 4                # metres between the posts of the ground that Eardstapa builds
 SKETCH = 16             # and of the browser's
 TILES = 8               # the ground is cut into this many pieces each way, so that those out of view aren't drawn
 ZOOM = 15
@@ -226,7 +226,7 @@ class Builder:
         nw, ne, sw, se = a[i, j], a[i, j + 1], a[i + 1, j], a[i + 1, j + 1]
         return np.where(fc > fr, nw + (ne - nw) * fc + (se - ne) * fr, nw + (sw - nw) * fr + (se - sw) * fc)
 
-    # ----- For HARIS World -----
+    # ----- For Eardstapa -----
     def ground_meshes(self):
         a = self.ground[::MESH, ::MESH]
         n = a.shape[0]
@@ -357,7 +357,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("terrain", help="a file made by tools/terrain/make_terrain.py")
     p.add_argument("--centre", metavar="LAT,LNG", help="middle of the 2 km square (default: the middle of the file)")
-    p.add_argument("--out", help="folder for HARIS World's files (default local-data/world/<name>)")
+    p.add_argument("--out", help="folder for Eardstapa's files (default local-data/world/<name>)")
     p.add_argument("--no-sketch", action="store_true", help="leave the browser's files alone")
     a = p.parse_args()
     with open(a.terrain, encoding="utf-8") as f:

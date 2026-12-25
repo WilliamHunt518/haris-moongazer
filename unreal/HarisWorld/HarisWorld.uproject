@@ -1,7 +1,0 @@
-{
-	"FileVersion": 3,
-	"EngineAssociation": "5.9",
-	"Description": "HARIS World: draws a HARIS mission in 3D and takes the drones' pictures (docs/companion.md)",
-	"Modules": [ { "Name": "HarisWorld", "Type": "Runtime", "LoadingPhase": "Default" } ],
-	"Plugins": [ { "Name": "ProceduralMeshComponent", "Enabled": true } ]
-}

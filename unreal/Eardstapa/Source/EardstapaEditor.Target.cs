@@ -1,12 +1,12 @@
 using UnrealBuildTool;
 
-public class HarisWorldEditorTarget : TargetRules
+public class EardstapaEditorTarget : TargetRules
 {
-	public HarisWorldEditorTarget(TargetInfo Target) : base(Target)
+	public EardstapaEditorTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-		ExtraModuleNames.Add("HarisWorld");
+		ExtraModuleNames.Add("Eardstapa");
 	}
 }

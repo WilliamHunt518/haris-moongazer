@@ -1,4 +1,6 @@
-# HARIS World
+# Eardstapa
+
+The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
@@ -19,13 +21,13 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 4. **Compile.** Change the path if Unreal is somewhere else:
 
    ```
-   "C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" HarisWorldEditor Win64 Development -Project="%CD%\unreal\HarisWorld\HarisWorld.uproject" -WaitMutex
+   "C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" EardstapaEditor Win64 Development -Project="%CD%\unreal\Eardstapa\Eardstapa.uproject" -WaitMutex
    ```
-5. **Start HARIS** and load `HarisWorld_Test.json` and start it. In your own scenario, set `terrain` to `{"file": "terrain/Common.geojson"}`, or the ground is flat.
-6. **Start HARIS World:**
+5. **Start HARIS** and load `Eardstapa_Test.json` and start it. In your own scenario, set `terrain` to `{"file": "terrain/Common.geojson"}`, or the ground is flat.
+6. **Start Eardstapa:**
 
    ```
-   "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\HarisWorld\HarisWorld.uproject" -game -windowed -ResX=1600 -ResY=900
+   "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\Eardstapa\Eardstapa.uproject" -game -windowed -ResX=1600 -ResY=900
    ```
 
    Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. Fly around with W A S D, E and Q, and the mouse.

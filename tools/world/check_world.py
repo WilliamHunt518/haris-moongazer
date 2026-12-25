@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks make_world.py without downloading anything: a made-up hill with a wood, a road, a lake with an island, and a house.
 
-Reads place.bin back the way HARIS World does (unreal/HarisWorld/Source/HarisWorld/Place.cpp).
+Reads place.bin back the way Eardstapa does (unreal/Eardstapa/Source/Eardstapa/Place.cpp).
 
     pip install numpy pillow mapbox_earcut
     python3 tools/world/check_world.py
