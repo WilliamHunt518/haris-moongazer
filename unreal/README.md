@@ -1,0 +1,69 @@
+# HARIS World
+
+The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
+
+> **Never compiled.** This was written on 25 December 2026 on a machine without Unreal. The C++ passed a syntax check against made-up stand-ins for Unreal's classes, and nothing more. Expect to fix a few things on the first day. `tools/world/check_world.py` does check the place file that it reads.
+
+## The first day
+
+You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk space.
+
+1. **Install Unreal Engine 5.9** from the Epic Games Launcher. You accept Epic's licence there. In the options, keep *Engine Source* and *Templates & Feature Packs*. If the launcher offers only *Core Components*, update the launcher first.
+2. **Install Visual Studio 2026** (or 2022, version 17.14 or newer) with *Desktop development with C++* and *Game development with C++*, including the Unreal Engine installer component.
+3. **Make the place.** This downloads about 3 MB:
+
+   ```
+   pip install -r tools/world/requirements.txt
+   python tools/world/make_world.py server/web/terrain/Common.geojson
+   ```
+4. **Compile.** Change the path if Unreal is somewhere else:
+
+   ```
+   "C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" HarisWorldEditor Win64 Development -Project="%CD%\unreal\HarisWorld\HarisWorld.uproject" -WaitMutex
+   ```
+5. **Start HARIS** and load `HarisWorld_Test.json` and start it. In your own scenario, set `terrain` to `{"file": "terrain/Common.geojson"}`, or the ground is flat.
+6. **Start HARIS World:**
+
+   ```
+   "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\HarisWorld\HarisWorld.uproject" -game -windowed -ResX=1600 -ResY=900
+   ```
+
+   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. Fly around with W A S D, E and Q, and the mouse.
+
+## What to check, in this order
+
+1. The window says "Connected to http://localhost:44101", then the scenario's name and number of targets.
+2. The hills, roads, houses and trees look like the browser's sketch of the same place (`SwarmPilot_Demo.json`, then **Fly**). If the ground can be seen only from below, the triangles face the wrong way: `Mesh.add` in `make_world.py`.
+3. Things have colours. If all is grey, the engine's `BasicShapeMaterial` no longer has a setting called `Color`: `Coloured` in `Place.cpp`.
+4. The drones move where the map says, and point the way they fly.
+5. A scan arrives in View Scans, marked "Simulated camera", with the target in the middle. If it is too dark or too light, change the sun's intensity in `ACompanion::MakeLight`.
+6. **The number that decides whether to go on:** frames a second (`stat fps` in the console, opened with the key left of 1), and how long a scan holds up the picture.
+
+## What is in it
+
+| File | |
+|---|---|
+| `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
+| `Place.cpp` | Builds the place from `place.bin` |
+| `Vehicle.cpp` | A drone, truck or boat from plain shapes |
+
+The place is built when the program starts, so there is no map to edit yet. It is coloured shapes, not grass and brick.
+
+Targets are plain blocks, orange for real ones and grey for false ones. What they should look like is still to be decided.
+
+Not there yet: live video from a drone's camera, weather, time of day, and real materials.
+
+## For real grass and tarmac later
+
+`local-data/world/<name>/landscape/` has the same place for Unreal's own Landscape, which can carry real materials. In Landscape mode choose *Import from File*:
+
+- `height.png`: 2017 × 2017, a point a metre. Scale 100, 100, 100. Location -100800, -100800, 0.
+- `grass.png`, `wood.png`, `road.png`, `track.png`, `water.png`: one painted layer each.
+
+Unreal's axes: X is east, Y is **south**, Z is up, in centimetres from the centre of the place. A heading, clockwise from north, is a yaw of heading minus 90.
+
+## Credits to show with any picture
+
+- Map data © OpenStreetMap contributors (ODbL).
+- Heights: Terrain Tiles on AWS. United Kingdom terrain data © Environment Agency copyright and/or database right 2015, under the Open Government Licence v3.
+- Trees: Meta and World Resources Institute, Canopy Height Maps v2, imagery © 2016 Vantor (CC BY 4.0).

@@ -1,0 +1,58 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Companion.generated.h"
+
+class APlace;
+class AVehicle;
+class FJsonObject;
+class USceneCaptureComponent2D;
+
+/**
+ * Connects to HARIS (docs/companion.md), shows where every vehicle is, and answers each scan with a picture.
+ * Command line: -Haris=http://localhost:44101 and -Places=<folder made by make_world.py, one folder per place>.
+ */
+UCLASS()
+class ACompanion : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ACompanion();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+private:
+	using FAnswer = TFunction<void(int32 Status, const TSharedPtr<FJsonObject>& Body)>;
+
+	void Ask(const FString& Verb, const FString& Path, const FString& Body, FAnswer Answer);
+	void Connect();
+	void ReadWorld(const TSharedPtr<FJsonObject>& World);
+	void ReadUpdate(const TSharedPtr<FJsonObject>& Update);
+	void TakeScan(const TSharedPtr<FJsonObject>& Scan);
+	void MakeLight();
+	void Wait(const FString& Why);
+	void Say(const FString& Text, bool bWrong = false) const;
+
+	UPROPERTY()
+	TObjectPtr<USceneCaptureComponent2D> Camera;
+	UPROPERTY()
+	TObjectPtr<APlace> Place;
+	UPROPERTY()
+	TMap<FString, TObjectPtr<AVehicle>> Vehicles;
+	UPROPERTY()
+	TArray<TObjectPtr<AActor>> Markers;
+
+	FString Haris;
+	FString Places;
+	FString Token;
+	FString PlaceName;
+	int32 Mission = -1;
+	int32 TargetCount = -1;
+	bool bAsking = false;   // one request for news at a time
+	double AskAgain = 0;    // seconds of real time
+	TSet<FString> Done;     // scans already answered in this mission
+};

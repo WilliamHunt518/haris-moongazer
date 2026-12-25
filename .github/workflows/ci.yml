@@ -62,6 +62,12 @@ jobs:
         working-directory: .
         run: python tools/world/check_companion.py
 
+      - name: Making a 3D place
+        working-directory: .
+        run: |
+          pip install numpy==2.4.0 mapbox_earcut==2.1.0
+          python tools/world/check_world.py
+
       - name: Smoke test (server starts, scenario loads, key placeholder is substituted)
         env:
           HARIS_MAPS_KEY: ci-placeholder-key

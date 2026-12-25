@@ -155,12 +155,17 @@ App.Flight.Pilot.prototype = {
         }
         source.text("Simple sketch, not a real camera");
         var file = this.state.get("terrainFile"), canvas = this.$el.find(".mg-fly-cam")[0];
-        (file ? $.getJSON(file) : $.when({features: []})).then(function (geo) { return geo; }, function () { return $.when({features: []}); })
-            .then(function (geo) {
+        var get = function (url, otherwise) { return (url ? $.getJSON(url) : $.when(otherwise)).then(function (d) { return d; }, function () { return $.when(otherwise); }); };
+        get(file, {features: []}).then(function (geo) {
+            // The terrain file names the file with its heights and trees, if it has one (tools/world/make_world.py)
+            var name = geo.haris && geo.haris.heights;
+            get(name && file.replace(/[^\/]*$/, name), null).then(function (heights) {
                 if (self.stopped) return;
-                try { self.camera = new App.SketchCamera(canvas, self.centre(), geo.features); }
-                catch (e) { source.text(e.message); }
+                try { self.camera = new App.SketchCamera(canvas, self.centre(), geo.features, heights); }
+                catch (e) { source.text(e.message); return; }
+                if (heights) source.attr("title", heights.credits.join("\n")).append($("<small></small>").text(heights.credits.join(" · ")));
             });
+        });
     },
 
     // ----- Sticks -----

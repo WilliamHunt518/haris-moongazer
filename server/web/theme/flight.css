@@ -11,6 +11,7 @@
 .mg-fly-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: rgba(13, 42, 64, .9); }
 .mg-fly-top b { font-size: 17px; }
 .mg-fly-source { flex: 1; color: #c5d6e2; }
+.mg-fly-source small { display: block; color: #9db3c2; font-size: 11px; }
 .mg-fly-back { min-height: 44px; padding: 0 18px; border: 0; border-radius: var(--mg-radius-sm); background: var(--mg-orange); color: #17262f; font: 600 15px var(--mg-font); cursor: pointer; }
 .mg-fly-back:hover { background: var(--mg-orange-300); }
 .mg-fly-back kbd { font: 12px var(--mg-mono); opacity: .75; }

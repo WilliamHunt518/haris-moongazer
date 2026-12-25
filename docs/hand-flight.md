@@ -32,7 +32,9 @@ Drones that are waiting for a task are asked first, then those nearest. Each kee
 
 ## The camera
 
-If the drone has a live feed in [Camera and video feeds](video-feeds.md), the pilot sees that. This is how a [3D companion](companion.md) will show its cameras. Otherwise the browser draws a simple sketch from the scenario's `terrain` file: roads, tracks, water, buildings and the other drones, on flat ground. Building heights are guesses from their floor area. Without a terrain file there is only grass.
+If the drone has a live feed in [Camera and video feeds](video-feeds.md), the pilot sees that. This is how a [3D companion](companion.md) will show its cameras. Otherwise the browser draws a simple sketch from the scenario's `terrain` file: roads, tracks, water, buildings and the other drones. Building heights are guesses from their floor area. Without a terrain file there is only grass.
+
+The ground is flat and bare unless the terrain file has [real heights and trees](terrain.md#hills-and-trees). `Common.geojson` has them. Drones then fly at their height above the ground below them, and nothing stops them from flying through a tree.
 
 ## Scenario
 

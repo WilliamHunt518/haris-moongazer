@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""Prep-time world maker: turns a scenario's terrain file into a real place, with hills, trees and buildings.
+
+    pip install -r tools/world/requirements.txt
+    python3 tools/world/make_world.py server/web/terrain/Common.geojson
+
+Ground heights and tree heights are downloaded once (about 3 MB, kept in local-data/world/cache). It writes:
+
+  server/web/terrain/Common.heights.json      for the camera sketch in the browser (docs/hand-flight.md)
+  local-data/world/Common/place.bin, .json    for HARIS World, which builds the place from them (unreal/README.md)
+  local-data/world/Common/landscape/*.png     for Unreal's own Landscape import: heights and painted layers
+
+Metres are HARIS's own: 111,320 per degree of latitude from the centre of the file, x east, y north. Heights are in
+metres above the ground at the centre.
+
+Sources, whose credits are written into the files:
+  ground   Environment Agency LIDAR through the Terrain Tiles on AWS (England; elsewhere whatever they have there)
+  trees    Canopy Height Maps version 2 by Meta and the World Resources Institute (CC BY 4.0), made from satellite pictures
+  the rest OpenStreetMap, from the terrain file
+
+Building heights are guessed from their floor area. CHECK THE RESULT before relying on it.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import struct
+import sys
+import urllib.request
+
+import mapbox_earcut
+import numpy as np
+from PIL import Image, ImageDraw
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+CACHE = os.path.join(ROOT, "local-data", "world", "cache")
+GROUND = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png"
+TREES = "https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3/chm/%s.tif"
+CREDITS = {
+    "ground": "Heights: Terrain Tiles on AWS. United Kingdom terrain data © Environment Agency copyright and/or database right 2015 (OGL v3)",
+    "trees": "Trees: Meta and World Resources Institute, Canopy Height Maps v2, imagery © 2016 Vantor (CC BY 4.0)",
+}
+METRES = 111320.0
+SIZE = 2017             # posts along a side of the landscape, one a metre: a size Unreal's Landscape takes
+MESH = 4                # metres between the posts of the ground that HARIS World builds
+SKETCH = 16             # and of the browser's
+TILES = 8               # the ground is cut into this many pieces each way, so that those out of view aren't drawn
+ZOOM = 15
+ROAD, TRACK = 6.0, 2.5  # metres wide
+COLOURS = {"ground": (0.09, 0.17, 0.05), "road": (0.05, 0.05, 0.055), "track": (0.33, 0.25, 0.14), "water": (0.03, 0.08, 0.12),
+           "wall": (0.42, 0.33, 0.26), "roof": (0.19, 0.14, 0.12)}
+
+
+class Place:
+    """Between metres from the centre, latitude and longitude, and web map tiles."""
+
+    def __init__(self, lat, lng):
+        self.lat, self.lng = lat, lng
+        self.k = METRES * math.cos(math.radians(lat))
+
+    def metres(self, lng, lat):
+        return (np.asarray(lng) - self.lng) * self.k, (np.asarray(lat) - self.lat) * METRES
+
+    def tile(self, x, y, zoom):
+        """Tile coordinates, with fractions, x east and y south."""
+        lng, lat = self.lng + np.asarray(x) / self.k, np.radians(self.lat + np.asarray(y) / METRES)
+        n = 2 ** zoom
+        return (lng + 180) / 360 * n, (1 - np.arcsinh(np.tan(lat)) / math.pi) / 2 * n
+
+
+def fetch(url, name):
+    path = os.path.join(CACHE, name)
+    if not os.path.exists(path):
+        os.makedirs(CACHE, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=60) as r:
+            data = r.read()
+        with open(path, "wb") as f:
+            f.write(data)
+    return path
+
+
+def bilinear(a, col, row):
+    """Values between the cells of a, whose first cell has its middle at 0, 0. Beyond the edge, the edge."""
+    row, col = np.clip(row, 0, a.shape[0] - 1), np.clip(col, 0, a.shape[1] - 1)
+    r, c = np.minimum(row.astype(int), a.shape[0] - 2), np.minimum(col.astype(int), a.shape[1] - 2)
+    fr, fc = row - r, col - c
+    return ((a[r, c] * (1 - fc) + a[r, c + 1] * fc) * (1 - fr) + (a[r + 1, c] * (1 - fc) + a[r + 1, c + 1] * fc) * fr)
+
+
+def ground_heights(place, x, y):
+    """Metres above the sea at each point."""
+    tx, ty = place.tile(x, y, ZOOM)
+    x0, x1, y0, y1 = int(tx.min()), int(tx.max()), int(ty.min()), int(ty.max())
+    whole = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256))
+    for i in range(x0, x1 + 1):
+        for j in range(y0, y1 + 1):
+            p = np.asarray(Image.open(fetch(GROUND % (ZOOM, i, j), "ground-%d-%d-%d.png" % (ZOOM, i, j))).convert("RGB")).astype(float)
+            whole[(j - y0) * 256:(j - y0 + 1) * 256, (i - x0) * 256:(i - x0 + 1) * 256] = p[..., 0] * 256 + p[..., 1] + p[..., 2] / 256 - 32768
+    return bilinear(whole, (tx - x0) * 256 - 0.5, (ty - y0) * 256 - 0.5)
+
+
+def canopy_heights(place, x, y):
+    """Height of the trees at each point, 0 where there are none."""
+    path = os.path.join(CACHE, "trees-%.5f-%.5f-%d.npy" % (place.lat, place.lng, x.shape[0]))
+    if os.path.exists(path):
+        return np.load(path)
+    import rasterio
+    from rasterio.windows import Window
+    os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+    out = np.zeros(x.shape)
+    tx, ty = place.tile(x, y, 10)
+    for i in range(int(tx.min()), int(tx.max()) + 1):
+        for j in range(int(ty.min()), int(ty.max()) + 1):
+            key = "".join(str(((i >> b) & 1) | (((j >> b) & 1) << 1)) for b in range(9, -1, -1))
+            here = (tx.astype(int) == i) & (ty.astype(int) == j)
+            with rasterio.open("/vsicurl/" + TREES % key) as d:
+                col, row = (tx - i) * d.width, (ty - j) * d.height
+                c0, c1, r0, r1 = int(col[here].min()), int(col[here].max()) + 1, int(row[here].min()), int(row[here].max()) + 1
+                part = d.read(1, window=Window(c0, r0, c1 - c0, r1 - r0)).astype(float)
+            out[here] = bilinear(part, col[here] - c0 - 0.5, row[here] - r0 - 0.5)
+    np.save(path, out)
+    return out
+
+
+def find_trees(canopy, allowed):
+    """Tree tops in the canopy (a cell a metre), the tallest first, each keeping the others out of its crown.
+    Returns rows of column, row, height, crown radius."""
+    a = np.pad(canopy, 1, mode="edge")
+    smooth = sum(a[i:a.shape[0] - 2 + i, j:a.shape[1] - 2 + j] for i in range(3) for j in range(3)) / 9
+    order = np.argsort(-smooth, axis=None, kind="stable")
+    order = order[smooth.ravel()[order] >= 3]
+    free, width, out = allowed.copy(), canopy.shape[1], []
+    for at in order:
+        r, c = divmod(int(at), width)
+        if not free[r, c]:
+            continue
+        h = float(smooth[r, c])
+        crown = min(6.0, max(1.5, 0.2 * h + 0.5))
+        k = int(math.ceil(crown * 1.5))
+        free[max(0, r - k):r + k + 1, max(0, c - k):c + k + 1] = False
+        out.append((c, r, h, crown))
+    return np.array(out).reshape(-1, 4)
+
+
+def building_height(ring):
+    """As the camera sketch in the browser has it (App.SketchCamera.buildingHeight)."""
+    x, y = ring[:, 0], ring[:, 1]
+    area = abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
+    return 3 if area < 40 else 7 if area < 250 else 10 if area < 1500 else 13
+
+
+class Mesh:
+    """Triangles of one colour. Put in metres east, north, up; written as Unreal has them: centimetres, east, SOUTH, up."""
+
+    def __init__(self, name, colour):
+        self.name, self.colour, self.points, self.normals, self.corners = name, colour, [], [], []
+        self.count = 0
+
+    def add(self, points, triangles, facing):
+        """facing: a normal for all, or one for each point. Unreal shows a triangle from the side where its corners go
+        clockwise, which is where cross(b - a, c - a), in Unreal's axes, points away from you. Turned round where needed."""
+        p = np.asarray(points, float) * (100, -100, 100)
+        n = np.broadcast_to(np.asarray(facing, float) * (1, -1, 1), p.shape)
+        t = np.asarray(triangles, int).reshape(-1, 3).copy()
+        cross = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+        wrong = np.einsum("ij,ij->i", cross, n[t[:, 0]]) > 0
+        t[wrong] = t[wrong][:, [0, 2, 1]]
+        self.points.append(p)
+        self.normals.append(n)
+        self.corners.append(t + self.count)
+        self.count += len(p)
+
+    def bytes(self):
+        p, n, t = np.concatenate(self.points), np.concatenate(self.normals), np.concatenate(self.corners)
+        name = self.name.encode()
+        return (struct.pack("<I", len(name)) + name + struct.pack("<3f2I", *self.colour, len(p), t.size)
+                + p.astype("<f4").tobytes() + n.astype("<f4").tobytes() + t.astype("<i4").tobytes())
+
+
+class Builder:
+    def __init__(self, geo, centre):
+        self.place = Place(*centre)
+        self.half = (SIZE - 1) / 2
+        self.features = []
+        for f in geo["features"]:
+            g, kind = f["geometry"], f["properties"]["class"]
+            shapes = [[g["coordinates"]]] if g["type"] == "LineString" else [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"] if g["type"] == "MultiPolygon" else []
+            for shape in shapes:
+                rings = [np.stack(self.place.metres(*np.asarray(r, float).T[:2]), 1) for r in shape]
+                if np.any(np.all(np.abs(rings[0]) < self.half, 1)):
+                    self.features.append((kind, f["properties"], rings))
+        side = np.arange(SIZE) - self.half
+        x, y = np.meshgrid(side, -side)                 # the first row is the north edge
+        sea = ground_heights(self.place, x, y)
+        self.base = float(sea[SIZE // 2, SIZE // 2])
+        self.ground = sea - self.base
+        self.canopy = canopy_heights(self.place, x, y)
+        self.masks = {k: self.paint(k) for k in ("road", "track", "water", "building")}
+        clear = (self.masks["road"] | self.masks["track"] | self.masks["water"] | self.masks["building"]) == 0
+        t = find_trees(self.canopy, clear)
+        self.trees = np.stack([t[:, 0] - self.half, self.half - t[:, 1], t[:, 2], t[:, 3]], 1)
+
+    def paint(self, wanted):
+        image = Image.new("L", (SIZE, SIZE))
+        d = ImageDraw.Draw(image)
+        def at(ring): return [(float(x + self.half), float(self.half - y)) for x, y in ring]
+        for kind, props, rings in self.features:
+            if kind == "waterway" and wanted == "water":
+                d.line(at(rings[0]), 255, round(props.get("width") or 3))
+            elif kind == wanted and kind in ("road", "track"):
+                d.line(at(rings[0]), 255, round(ROAD if kind == "road" else TRACK))
+            elif kind == wanted:
+                d.polygon(at(rings[0]), 255)
+                for hole in rings[1:]:
+                    d.polygon(at(hole), 0)
+        return np.asarray(image)
+
+    def height(self, x, y, step=1):
+        """Of the ground as drawn with a post every `step` metres and each square cut from north-west to south-east."""
+        a = self.ground[::step, ::step]
+        c = np.clip((np.asarray(x, float) + self.half) / step, 0, a.shape[1] - 1)
+        r = np.clip((self.half - np.asarray(y, float)) / step, 0, a.shape[0] - 1)
+        i, j = np.minimum(r.astype(int), a.shape[0] - 2), np.minimum(c.astype(int), a.shape[1] - 2)
+        fr, fc = r - i, c - j
+        nw, ne, sw, se = a[i, j], a[i, j + 1], a[i + 1, j], a[i + 1, j + 1]
+        return np.where(fc > fr, nw + (ne - nw) * fc + (se - ne) * fr, nw + (sw - nw) * fr + (se - sw) * fc)
+
+    # ----- For HARIS World -----
+    def ground_meshes(self):
+        a = self.ground[::MESH, ::MESH]
+        n = a.shape[0]
+        south, east = np.gradient(a, MESH)
+        normal = np.stack([-east, south, np.ones_like(a)], -1)
+        normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+        side = np.arange(n) * MESH - self.half
+        x, y = np.meshgrid(side, -side)
+        points = np.stack([x, y, a], -1)
+        edges = np.linspace(0, n - 1, TILES + 1).astype(int)
+        for r0, r1 in zip(edges, edges[1:]):
+            for c0, c1 in zip(edges, edges[1:]):
+                p, q = points[r0:r1 + 1, c0:c1 + 1], normal[r0:r1 + 1, c0:c1 + 1]
+                at = np.arange(p.shape[0] * p.shape[1]).reshape(p.shape[:2])
+                nw, ne, sw, se = (v.ravel() for v in (at[:-1, :-1], at[:-1, 1:], at[1:, :-1], at[1:, 1:]))
+                m = Mesh("ground", COLOURS["ground"])
+                m.add(p.reshape(-1, 3), np.concatenate([np.stack([nw, ne, se], 1), np.stack([nw, se, sw], 1)]), q.reshape(-1, 3))
+                yield m
+
+    def strip(self, mesh, line, width, lift):
+        """A road or stream lying on the ground: cut into short pieces, each a little longer than it is, for the bends."""
+        for a, b in zip(line, line[1:]):
+            long = float(np.hypot(*(b - a)))
+            if long < 0.01 or not (np.all(np.abs(a) < self.half) or np.all(np.abs(b) < self.half)):
+                continue
+            along = (b - a) / long
+            across = np.array([-along[1], along[0]]) * width / 2
+            s = np.linspace(-width / 4, long + width / 4, max(2, int(math.ceil(long / (MESH / 2))) + 1))
+            middle = a + s[:, None] * along
+            columns = np.stack([middle + across * k for k in (-1, 0, 1)], 1).reshape(-1, 2)
+            z = self.height(columns[:, 0], columns[:, 1], MESH) + lift
+            i = (np.arange(len(s) - 1)[:, None] * 3 + np.array([0, 1])).ravel()
+            mesh.add(np.column_stack([columns, z]), np.concatenate([np.stack([i, i + 1, i + 4], 1), np.stack([i, i + 4, i + 3], 1)]), (0, 0, 1))
+
+    @staticmethod
+    def flat(rings):
+        rings = [r[:-1] if np.allclose(r[0], r[-1]) else r for r in rings]
+        rings = [r for r in rings if len(r) > 2]
+        if not rings:
+            return None, None
+        all_points = np.concatenate(rings)
+        return all_points, mapbox_earcut.triangulate_float64(all_points, np.cumsum([len(r) for r in rings]).astype(np.uint32)).astype(int)
+
+    def meshes(self):
+        yield from self.ground_meshes()
+        m = {k: Mesh(k, COLOURS[k]) for k in ("water", "track", "road", "wall", "roof")}
+        for kind, props, rings in self.features:
+            if kind in ("road", "track"):
+                self.strip(m[kind], rings[0], ROAD if kind == "road" else TRACK, 0.16 if kind == "road" else 0.12)
+            elif kind == "waterway":
+                self.strip(m["water"], rings[0], props.get("width") or 3, 0.08)
+            elif kind == "water":
+                p, t = self.flat(rings)
+                if p is not None and len(t):
+                    level = float(np.percentile(self.height(p[:, 0], p[:, 1]), 25)) + 0.1
+                    m["water"].add(np.column_stack([p, np.full(len(p), level)]), t, (0, 0, 1))
+            elif kind == "building":
+                p, t = self.flat(rings)
+                if p is None or not len(t):
+                    continue
+                z = self.height(p[:, 0], p[:, 1], MESH)
+                foot, top = float(z.min()) - 0.5, float(z.mean()) + building_height(p if len(rings) == 1 else self.flat(rings[:1])[0])
+                m["roof"].add(np.column_stack([p, np.full(len(p), top)]), t, (0, 0, 1))
+                for hole, ring in enumerate(rings):
+                    ring = ring[:-1] if np.allclose(ring[0], ring[-1]) else ring
+                    x, y = ring[:, 0], ring[:, 1]
+                    anticlockwise = np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)) > 0
+                    for a, b in zip(ring, np.roll(ring, -1, 0)):
+                        d = b - a
+                        out = np.array([d[1], -d[0], 0]) / (np.hypot(*d) or 1)
+                        if anticlockwise == bool(hole):
+                            out = -out
+                        m["wall"].add([(*a, foot), (*b, foot), (*b, top), (*a, top)], [[0, 1, 2], [0, 2, 3]], out)
+        yield from (v for v in m.values() if v.count)
+
+    def save_place(self, folder, name, credits):
+        os.makedirs(os.path.join(folder, "landscape"), exist_ok=True)
+        meshes = list(self.meshes())
+        grid = self.ground[::MESH, ::MESH].astype("<f4")
+        trees = np.column_stack([self.trees[:, 0] * 100, self.trees[:, 1] * -100, self.height(self.trees[:, 0], self.trees[:, 1], MESH) * 100, self.trees[:, 2] * 100, self.trees[:, 3] * 100])
+        with open(os.path.join(folder, "place.bin"), "wb") as f:
+            f.write(b"HARISWD1")
+            f.write(struct.pack("<2dI2f", self.place.lat, self.place.lng, grid.shape[0], MESH * 100, -self.half * 100))
+            f.write((grid * 100).astype("<f4").tobytes())
+            f.write(struct.pack("<I", len(trees)) + trees.astype("<f4").tobytes())
+            f.write(struct.pack("<I", len(meshes)))
+            for m in meshes:
+                f.write(m.bytes())
+        # Unreal reads 32768 as height 0, and 128 steps as a metre when the landscape's Z scale is 100
+        steps = np.clip(np.round(self.ground * 128 + 32768), 0, 65535).astype(np.uint16)
+        Image.fromarray(steps).save(os.path.join(folder, "landscape", "height.png"))
+        layers = {k: self.masks[k] for k in ("road", "track", "water")}
+        used = np.max(np.stack(list(layers.values())), 0)
+        layers["wood"] = np.where((self.canopy >= 3) & (used == 0), 255, 0).astype(np.uint8)
+        layers["grass"] = 255 - np.maximum(used, layers["wood"])
+        for k, v in layers.items():
+            Image.fromarray(v.astype(np.uint8)).save(os.path.join(folder, "landscape", k + ".png"))
+        about = {"name": name, "centre": {"lat": self.place.lat, "lng": self.place.lng}, "centreAboveSea": round(self.base, 2), "credits": credits,
+                 "landscape": {"size": [SIZE, SIZE], "scale": [100, 100, 100], "location": [-self.half * 100, -self.half * 100, 0]},
+                 "triangles": int(sum(len(c) for m in meshes for c in m.corners)), "trees": len(trees)}
+        with open(os.path.join(folder, "place.json"), "w") as f:
+            json.dump(about, f, indent=1, ensure_ascii=False)
+        return about
+
+    # ----- For the browser -----
+    def save_sketch(self, path, credits):
+        a = self.ground[::SKETCH, ::SKETCH]
+        trees = np.round(self.trees[:, :3]).astype(int)
+        with open(path, "w") as f:
+            json.dump({"centre": {"lat": self.place.lat, "lng": self.place.lng}, "note": "Made by tools/world/make_world.py. Heights in decimetres above the ground at the centre, "
+                       "row by row from the north-west; trees as x, y, height in metres, x, y, height...", "credits": credits, "step": SKETCH, "size": a.shape[0],
+                       "heights": np.round(a * 10).astype(int).ravel().tolist(), "trees": trees.ravel().tolist()}, f, separators=(",", ":"), ensure_ascii=False)
+
+
+def link(path, heights):
+    """Names the heights file in the terrain file, where the browser looks for it, leaving the rest as it is."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    text = re.sub(r'"heights":\s*"[^"]*",\s*', "", text)
+    text, n = re.subn(r'("haris":\s*\{)', r'\1"heights": %s, ' % json.dumps(heights), text, count=1)
+    if not n:
+        sys.exit("No \"haris\" block in " + path)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("terrain", help="a file made by tools/terrain/make_terrain.py")
+    p.add_argument("--centre", metavar="LAT,LNG", help="middle of the 2 km square (default: the middle of the file)")
+    p.add_argument("--out", help="folder for HARIS World's files (default local-data/world/<name>)")
+    p.add_argument("--no-sketch", action="store_true", help="leave the browser's files alone")
+    a = p.parse_args()
+    with open(a.terrain, encoding="utf-8") as f:
+        geo = json.load(f)
+    w, s, e, n = geo["bbox"]
+    centre = tuple(float(v) for v in a.centre.split(",")) if a.centre else (round((s + n) / 2, 6), round((w + e) / 2, 6))
+    name = os.path.splitext(os.path.basename(a.terrain))[0]
+    credits = [geo.get("haris", {}).get("attribution", "Map data © OpenStreetMap contributors (ODbL)"), CREDITS["ground"], CREDITS["trees"]]
+    b = Builder(geo, centre)
+    out = a.out or os.path.join(ROOT, "local-data", "world", name)
+    about = b.save_place(out, name, credits)
+    print("%s: ground from %.1f to %.1f m above the sea, %d trees, %d triangles" % (name, b.ground.min() + b.base, b.ground.max() + b.base, about["trees"], about["triangles"]))
+    print("Wrote", out)
+    if not a.no_sketch:
+        path = a.terrain.replace(".geojson", ".heights.json")
+        b.save_sketch(path, credits)
+        link(a.terrain, os.path.basename(path))
+        print("Wrote", path, "%.0f KB" % (os.path.getsize(path) / 1024))
+
+
+if __name__ == "__main__":
+    main()

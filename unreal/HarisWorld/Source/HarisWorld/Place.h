@@ -1,0 +1,50 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Place.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UProceduralMeshComponent;
+
+/**
+ * The ground, roads, water, buildings and trees, built from the place.bin that tools/world/make_world.py makes.
+ *
+ * Unreal's axes here: X east, Y south, Z up, in centimetres from the centre of the place. A heading, clockwise from
+ * north, is a yaw of heading - 90.
+ */
+UCLASS()
+class APlace : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	APlace();
+
+	/** Builds the place, or returns false with the reason. */
+	bool Load(const FString& File, FString& Why);
+
+	/** Without a place.bin: a flat green square around this point. */
+	void MakeFlat(double Lat, double Lng);
+
+	/** Where something is that flies Height metres above the ground at Lat, Lng. */
+	FVector Locate(double Lat, double Lng, double Height) const;
+
+	/** Height of the ground in centimetres, on the triangles it is drawn with. */
+	double GroundAt(double X, double Y) const;
+
+private:
+	UMaterialInterface* Coloured(const FLinearColor& Colour);
+	UInstancedStaticMeshComponent* Instances(const TCHAR* Shape, const FLinearColor& Colour, bool bBlocksView);
+
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> Mesh;
+
+	double CentreLat = 0;
+	double CentreLng = 0;
+	int32 Posts = 0;       // along a side of the ground
+	float Step = 0;        // centimetres between them
+	float Edge = 0;        // X and Y of the first one, in the north-west corner
+	TArray<float> Heights; // row by row, to the south
+};
