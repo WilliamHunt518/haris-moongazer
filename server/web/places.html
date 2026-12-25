@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>HARIS · Build a place</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml"/>
+    <link rel="stylesheet" href="theme/tokens.css"/>
+    <link rel="stylesheet" href="theme/places.css"/>
+    <script>window.HARIS_MAPS_KEY = "%HARIS_MAPS_KEY%";</script>
+    <script src="theme/mapsapi.js" data-params="v=3.64"></script>
+    <script src="theme/basemap.js"></script>
+</head>
+<body>
+<!-- Build a place: choose a point, and HARIS builds the 2 km square around it for Eardstapa, the 3D companion, with a
+     scenario to fly there. See app/places.js, docs/places.md and tools/world/make_place.py. -->
+<header class="pl-bar">
+    <span class="pl-title"><strong>HARIS</strong> Build a place</span>
+    <a href="./">← Back</a>
+</header>
+<main class="pl-main">
+    <div id="pl-map" class="pl-map" aria-label="Map: click where the middle of the place should be"></div>
+    <aside class="pl-side">
+        <p id="pl-unavailable" class="pl-warn" role="alert" hidden></p>
+
+        <section>
+            <h2><span class="pl-n">1</span> Choose where</h2>
+            <p>Click the map, or drag the square. The place is the 2 km square around the point.</p>
+            <form id="pl-find" class="pl-row">
+                <input id="pl-query" type="search" placeholder="A town or landmark, or 54.599, -3.139" aria-label="Find a place, or type a latitude and longitude" autocomplete="off">
+                <button type="submit" class="pl-btn">Find</button>
+            </form>
+            <p id="pl-where" class="pl-where" role="status">No point chosen yet.</p>
+        </section>
+
+        <section>
+            <h2><span class="pl-n">2</span> Name it</h2>
+            <input id="pl-name" type="text" maxlength="40" placeholder="Keswick" aria-label="Name of the place" autocomplete="off" spellcheck="false">
+            <p class="pl-hint">Letters, digits, - and _. The same name again replaces that place.</p>
+        </section>
+
+        <section>
+            <h2><span class="pl-n">3</span> Build</h2>
+            <button id="pl-build" type="button" class="pl-btn pl-primary" disabled>Build this place</button>
+            <span class="pl-hint">About half a minute. Needs the internet.</span>
+            <div id="pl-progress" class="pl-progress" hidden>
+                <div class="pl-track"><div id="pl-fill"></div></div>
+                <p id="pl-step" role="status"></p>
+            </div>
+            <p id="pl-error" class="pl-warn" role="alert" hidden></p>
+        </section>
+
+        <section id="pl-result" hidden>
+            <h2 id="pl-result-name"></h2>
+            <a id="pl-picture-link" target="_blank" rel="noopener"><img id="pl-picture" alt="The place from above, north at the top"></a>
+            <p id="pl-facts"></p>
+            <button id="pl-fly" type="button" class="pl-btn pl-primary">Fly here</button>
+            <p class="pl-hint">Opens a scenario with five drones there. If Eardstapa is running it builds the place as the scenario loads, with nothing to restart.</p>
+        </section>
+
+        <section id="pl-built" hidden>
+            <h2>Places built on this computer</h2>
+            <ul id="pl-list" class="pl-list"></ul>
+        </section>
+
+        <p class="pl-credits">Roads, buildings and water © OpenStreetMap contributors (ODbL). Heights: Terrain Tiles on AWS. Trees: Meta and World Resources Institute, Canopy Height Maps v2 (CC BY 4.0). Search by Nominatim. Buildings' heights and roofs are guesses: check a place before relying on it.</p>
+    </aside>
+</main>
+<script src="app/places.js"></script>
+</body>
+</html>
