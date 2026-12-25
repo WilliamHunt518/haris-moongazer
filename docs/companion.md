@@ -79,7 +79,7 @@ While somebody [flies a drone by hand](hand-flight.md), an update also lists the
 
 `tilt` is in degrees below level, and the camera looks the way the drone points. Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
 
-A camera can also have `"mode": "thermal"`: the same view as a white-hot infrared picture. Without `mode`, or with any other, it is the ordinary one. Eardstapa understands it; HARIS doesn't send it yet.
+A camera can also have `"mode": "thermal"`: the same view as a white-hot infrared picture. Without `mode`, or with any other, it is the ordinary one. The pilot switches it with the I key.
 
 `detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target nothing stands in front of, from 0 to 1. `through_fog` is optional, and not used yet: how much of the target's light gets through the fog, from 0 to 1.
 
@@ -101,5 +101,6 @@ A camera can also have `"mode": "thermal"`: the same view as a white-hot infrare
 |---|---|
 | `CMPON`, `CMPOFF` | A companion connected or disconnected (name) |
 | `CMPSCN` | A picture arrived: id, target, agent, detail, height, time it was taken, visible, number of detections |
+| `CMPCAM` | The pilot switched a live view: agent, `thermal` or `ordinary` |
 
 `TKIMG` still names the scenario's image, which is what the operator sees if no `CMPSCN` came for that target.

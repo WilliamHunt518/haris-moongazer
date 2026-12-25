@@ -67,6 +67,7 @@ public class CompanionController extends AbstractController {
     /** A live view from a vehicle, wanted for as long as somebody keeps asking for it. */
     private static final class Camera {
         double tilt;
+        boolean thermal;
         long wanted, taken;
         int frames;
         byte[] picture;
@@ -173,7 +174,11 @@ public class CompanionController extends AbstractController {
                 if (s.picture == null && now() - s.asked < PICTURE_WAIT_MS) wanted.add(s.request);
             cameras.values().removeIf(c -> now() - c.wanted >= CAMERA_MS);
             List<Map<String, Object>> views = new ArrayList<>();
-            cameras.forEach((agent, c) -> views.add(Map.of("agent", agent, "tilt", c.tilt, "width", CAMERA_WIDTH, "height", CAMERA_HEIGHT)));
+            cameras.forEach((agent, c) -> {
+                Map<String, Object> view = new LinkedHashMap<>(Map.of("agent", agent, "tilt", c.tilt, "width", CAMERA_WIDTH, "height", CAMERA_HEIGHT));
+                if (c.thermal) view.put("mode", "thermal");
+                views.add(view);
+            });
             m.put("cameras", views);
         }
         m.put("time", state.getTime());
@@ -266,10 +271,14 @@ public class CompanionController extends AbstractController {
      * @param tilt degrees below level
      * @return the number of the newest frame, or 0 when there is no companion or its frames have stopped
      */
-    public synchronized int watch(String agent, double tilt) {
+    public synchronized int watch(String agent, double tilt, boolean thermal) {
         if (!isConnected()) return 0;
         Camera c = cameras.computeIfAbsent(agent, a -> new Camera());
         c.tilt = tilt;
+        if (c.thermal != thermal) {
+            c.thermal = thermal;
+            LOGGER.info(String.format("%s; CMPCAM; Live view changed (agent, kind); %s; %s;", simulator.getState().getTime(), agent, thermal ? "thermal" : "ordinary"));
+        }
         c.wanted = now();
         return c.picture != null && now() - c.taken < CAMERA_MS ? c.frames : 0;
     }

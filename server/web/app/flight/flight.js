@@ -101,7 +101,7 @@ App.Flight.Pilot.prototype = {
             "<div class='mg-fly-swarm'><h3>The rest of the swarm</h3><canvas class='mg-fly-map' title='Click another drone to fly that one instead'></canvas><p></p>" +
             "<div class='mg-fly-wing'><span>Wingmen</span><span class='mg-fly-count'></span><button type='button' class='mg-fly-shape'></button></div></div>" +
             "<div class='mg-fly-pads'></div>" +
-            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · 0 to 3 wingmen · V their places</div>");
+            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · I thermal · 0 to 3 wingmen · V their places</div>");
         this.$el.find(".mg-fly-top b").text("You are flying " + this.id);
         this.$el.find(".mg-fly-back").on("click", function () { F.giveBack(); });
         this.wing = {count: 0, shape: "v"};
@@ -173,6 +173,7 @@ App.Flight.Pilot.prototype = {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         var F = App.Flight, k = F.KEYS[e.code], down = e.type === "keydown";
         if (e.code === "Escape") { if (down && !e.repeat) App.Flight.giveBack(); }
+        else if (e.code === "KeyI") { if (down && !e.repeat) this.thermal = !this.thermal; }      // only a 3D companion has a thermal camera
         else if (e.code === "KeyT" || e.code === "KeyG") this.tilting = down ? (e.code === "KeyG" ? 1 : -1) : 0;
         else if (/^Digit[0-9]$/.test(e.code)) {
             if (down && !e.repeat && +e.code[5] <= F.limits(this.state).maxWingmen) this.setWing(+e.code[5], this.wing.shape);
@@ -223,7 +224,7 @@ App.Flight.Pilot.prototype = {
         var self = this;
         if (this.waiting && Date.now() - this.waiting < 1000) return;       // one at a time, so that none arrives late
         this.waiting = Date.now();
-        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt}, this.sticks())).then(function (r) {
+        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, thermal: !!this.thermal}, this.sticks())).then(function (r) {
             self.waiting = 0;
             self.companion(r.camera);
             r.at = performance.now();

@@ -158,12 +158,12 @@ class CompanionControllerTest {
 
     @Test
     void aLiveViewIsAskedForOnlyWhileSomebodyLooks() throws Exception {
-        assertEquals(0, companion.watch("UAV-1", 30), "no companion, no camera");
+        assertEquals(0, companion.watch("UAV-1", 30, false), "no companion, no camera");
         String token = (String) companion.connect(HELLO).get("token");
         assertTrue(list(companion.update(token).get("cameras")).isEmpty());
         assertEquals(404, status(() -> companion.frame(token, "UAV-1", Map.of("picture", PNG))));
 
-        assertEquals(0, companion.watch("UAV-1", 30));
+        assertEquals(0, companion.watch("UAV-1", 30, false));
         Map<?, ?> view = (Map<?, ?>) list(companion.update(token).get("cameras")).get(0);
         assertEquals("UAV-1", view.get("agent"));
         assertEquals(30.0, view.get("tilt"));
@@ -171,7 +171,7 @@ class CompanionControllerTest {
         assertEquals(400, status(() -> companion.frame(token, "UAV-1", Map.of("picture", "AAAA"))));
         companion.frame(token, "UAV-1", Map.of("picture", PNG));
         companion.frame(token, "UAV-1", Map.of("picture", PNG));
-        assertEquals(2, companion.watch("UAV-1", 30));
+        assertEquals(2, companion.watch("UAV-1", 30, false));
         assertEquals("image/png", companion.newestFrame("UAV-1")[0]);
         assertNull(companion.newestFrame("UAV-1")[2]);
         companion.frame(token, "UAV-1", Map.of("picture", PNG, "lat", 50.93, "lng", -1.41, "height", 40.0, "heading", 90.0, "tilt", 25.0));
@@ -180,6 +180,10 @@ class CompanionControllerTest {
         companion.frame(token, "UAV-1", Map.of("picture", PNG, "seen", List.of(Map.of("id", "UAV 2;x", "lat", 50.9, "lng", -1.4, "height", 30.0), Map.of("id", "no place"),
                 Map.of("id", "UAV-3", "lat", 50.8, "lng", -1.3, "height", 20.0))));
         assertEquals("UAV+2%3Bx,50.9,-1.4,30.0;UAV-3,50.8,-1.3,20.0", companion.newestFrame("UAV-1")[3]);
+
+        assertFalse(view.containsKey("mode"));
+        companion.watch("UAV-1", 30, true);
+        assertEquals("thermal", ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("mode"));
 
         // The page stops asking: the frame goes stale, and the companion is told to stop
         clock += CompanionController.CAMERA_MS;
