@@ -44,18 +44,13 @@ UMaterialInterface* APlace::Coloured(const FLinearColor& Colour)
 
 UMaterialInterface* APlace::Look(const FString& Name, const FLinearColor& Colour)
 {
-	const bool bBuilding = Name == TEXT("wall") || Name == TEXT("roof");
-	const FString File = bBuilding ? TEXT("Building") : Name.Left(1).ToUpper() + Name.Mid(1);
+	const FString File = Name.Left(1).ToUpper() + Name.Mid(1);
 	UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Look/%s.%s"), *File, *File), nullptr, LOAD_NoWarn);
 	if (!Made)
 	{
 		return Coloured(Colour);
 	}
 	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Made, this);
-	if (bBuilding)
-	{
-		Material->SetVectorParameterValue(TEXT("Color"), Colour);
-	}
 	CanBeWet.Add(Material);
 	return Material;
 }
@@ -89,7 +84,7 @@ bool APlace::Load(const FString& File, FString& Why)
 	FMemoryReader In(Bytes);
 	TArray<uint8> Magic;
 	ReadRaw(In, Magic, 8);
-	if (In.IsError() || FMemory::Memcmp(Magic.GetData(), "HARISWD1", 8) != 0)
+	if (In.IsError() || FMemory::Memcmp(Magic.GetData(), "HARISWD2", 8) != 0)
 	{
 		Why = File + TEXT(" isn't a place, or is from another version of make_world.py");
 		return false;
@@ -131,9 +126,11 @@ bool APlace::Load(const FString& File, FString& Why)
 		ReadRaw(In, Name, NameLength);
 		In << Colour.R << Colour.G << Colour.B << PointCount << CornerCount;
 		TArray<FVector3f> Points, Facing;
+		TArray<FVector4f> Paint; // for the materials of the buildings
 		TArray<int32> Corners;
 		ReadRaw(In, Points, PointCount);
 		ReadRaw(In, Facing, PointCount);
+		ReadRaw(In, Paint, PointCount);
 		ReadRaw(In, Corners, CornerCount);
 		if (In.IsError())
 		{
@@ -148,20 +145,29 @@ bool APlace::Load(const FString& File, FString& Why)
 			Normals.Add(FVector(Facing[I]));
 		}
 		const FString What(NameLength, reinterpret_cast<const ANSICHAR*>(Name.GetData()));
-		TArray<FLinearColor> Woodiness;
+		// Only buildings can hide a target from the camera, apart from trees
+		const bool bBuilding = What == TEXT("wall") || What == TEXT("roof");
+		TArray<FLinearColor> Tints;
+		TArray<FVector2D> Along;
+		if (bBuilding)
+		{
+			for (const FVector4f& P : Paint)
+			{
+				Along.Add(FVector2D(P.X, P.Y));
+				Tints.Add(FLinearColor(P.Z, P.W, 0));
+			}
+		}
 		if (What == TEXT("ground"))
 		{
-			Woodiness.Reserve(Points.Num());
+			Tints.Reserve(Points.Num());
 			for (const FVector3f& Point : Points)
 			{
 				const int32 J = FMath::Clamp(FMath::RoundToInt32((Point.X - Edge) / Step), 0, static_cast<int32>(Side) - 1);
 				const int32 I = FMath::Clamp(FMath::RoundToInt32((Point.Y - Edge) / Step), 0, static_cast<int32>(Side) - 1);
-				Woodiness.Add(FLinearColor(Wood[I * Side + J], 0, 0));
+				Tints.Add(FLinearColor(Wood[I * Side + J], 0, 0));
 			}
 		}
-		// Only buildings can hide a target from the camera, apart from trees
-		const bool bBlocksView = What == TEXT("wall") || What == TEXT("roof");
-		Mesh->CreateMeshSection_LinearColor(static_cast<int32>(S), Vertices, Corners, Normals, TArray<FVector2D>(), Woodiness, TArray<FProcMeshTangent>(), bBlocksView, false);
+		Mesh->CreateMeshSection_LinearColor(static_cast<int32>(S), Vertices, Corners, Normals, Along, Tints, TArray<FProcMeshTangent>(), bBuilding, false);
 		Mesh->SetMaterial(static_cast<int32>(S), Look(What, Colour));
 	}
 	if (In.IsError() || Side < 2)

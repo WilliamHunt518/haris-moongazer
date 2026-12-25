@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "Vehicle.generated.h"
 
+class UStaticMeshComponent;
+
 /** A drone, truck or boat, made of the engine's plain shapes, that glides to where HARIS last had it. */
 UCLASS()
 class AVehicle : public AActor
@@ -18,7 +20,13 @@ public:
 	void MoveTo(const FVector& Where, double Yaw);
 
 private:
-	void Part(const TCHAR* Shape, const FVector& At, const FVector& Metres, const FLinearColor& Colour);
+	/** In metres from the middle of the drone, or for the others from the ground under it; X is forwards and Y to the right. */
+	UStaticMeshComponent* Part(const TCHAR* Shape, const FVector& At, const FVector& Metres, const FLinearColor& Colour, const FRotator& Turn = FRotator::ZeroRotator);
+	UStaticMeshComponent* Rod(const FVector& From, const FVector& To, double Thick, const FLinearColor& Colour);
+	void Glow(UStaticMeshComponent* On, const TCHAR* Material, const FLinearColor& Colour);
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Blades; // of a drone: the rotors, two of which turn the other way
 
 	FVector Goal = FVector::ZeroVector;
 	double GoalYaw = 0;

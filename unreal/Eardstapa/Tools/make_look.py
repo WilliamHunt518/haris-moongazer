@@ -4,9 +4,12 @@ the repository: run this only after changing it, with a renderer (it compiles sh
   UnrealEditor-Cmd.exe <full path>/Eardstapa.uproject -run=pythonscript -script=<full path>/Tools/make_look.py
       -EnablePlugins=PythonScriptPlugin,GeometryScripting -unattended -AllowCommandletRendering
 
+With the environment variable LOOK=Wall,Roof it makes only those. The trees need Leaves and Bark in the list too.
+
 The trees are no particular species: nobody has recorded that. Their places, heights and crowns are the data's (Place.cpp).
 """
 import math
+import os
 import random
 
 import unreal
@@ -60,9 +63,38 @@ BARK = """
 float ridge = fine_h(float2(P.x * 9 + P.y * 9, P.z * 1.3));
 return float4(float3(0.085, 0.066, 0.048) * (0.55 + 0.7 * ridge), 0.95);
 """
-BUILDING = """
+# U is what make_world.py's building() says of each point, V.r the building's own number, V.g a tenth of its floors
+WALL = """
+float floors = round(V.g * 10), big = step(2.5, floors), n = V.r;
+float3 c = n < 0.45 ? float3(0.21, 0.085, 0.052) : n < 0.65 ? float3(0.17, 0.10, 0.065) : n < 0.82 ? float3(0.33, 0.25, 0.155) : float3(0.50, 0.48, 0.43);
+c = lerp(c, frac(n * 7.7) < 0.5 ? float3(0.30, 0.29, 0.27) : float3(0.22, 0.12, 0.08), big);
+c *= 0.85 + 0.3 * frac(n * 31.7);
 float stain = rough_h(float2(P.x + P.y, P.z + P.x * 0.6 - P.y * 0.6) / 3.5), grain = fine_h(float2(P.x + P.y, P.z * 2 + P.x - P.y) / 0.25);
-return float4(C * (0.8 + 0.28 * stain) * (0.88 + 0.24 * grain), 0.88);
+float row = P.z / 0.075, seen = saturate(1.2 - 2.5 * fwidth(row));
+c *= (0.82 + 0.26 * stain) * (0.88 + 0.24 * grain) * (1 + 0.35 * seen * (smoothstep(0.75, 0.9, frac(row)) - 0.18) * step(n, 0.82));
+float2 f = frac(U), w = max(fwidth(U), 0.001), half_ = lerp(float2(0.23, 0.23), float2(0.40, 0.25), big), off = abs(f - float2(0.5, 0.56));
+float wall = step(0.001, U.x) * step(0, U.y) * step(U.y, floors);
+float2 frame = saturate((half_ + float2(0.03, 0.025) - off) / w + 0.5), pane = saturate((half_ - off) / w + 0.5);
+float bar = saturate((0.012 - min(off.x, abs(off.x - half_.x * 0.667 * big))) / w.x + 0.5) * saturate(1.5 - w.x * 12);
+float room = hash_h(floor(U) + n * 97);
+float3 glass = lerp(float3(0.018, 0.024, 0.032), float3(0.16, 0.15, 0.13), 0.7 * step(0.72, room));
+c = lerp(c, float3(0.55, 0.55, 0.53), wall * frame.x * frame.y);
+float g = wall * pane.x * pane.y * (1 - bar);
+c = lerp(c, glass, g);
+c = lerp(c, c * 0.72, big * step(0.5, U.y) * saturate((0.035 - min(f.y, 1 - f.y)) / w.y + 0.5));
+return float4(c, lerp(0.9, 0.22, g));
+"""
+ROOF = """
+float n = frac(V.r * 13.7), pitched = step(0.5, V.g);
+float3 tile = n < 0.4 ? float3(0.085, 0.09, 0.105) : n < 0.75 ? float3(0.185, 0.082, 0.05) : float3(0.115, 0.08, 0.062);
+float2 q = U / float2(0.24, 0.3); q.x += 0.5 * fmod(floor(q.y), 2);
+float seen = saturate(1.3 - 1.6 * max(fwidth(q.x), fwidth(q.y)));
+tile *= lerp(1, (0.75 + 0.5 * hash_h(floor(q) + n * 50)) * lerp(0.55, 1, smoothstep(0, 0.2, frac(q.y))), seen);
+tile = lerp(tile, tile * 1.5 + 0.02, saturate((0.14 - U.y) / max(fwidth(U.y), 0.001) + 0.5));
+float moss = rough_h(P.xy / 2.3 + n * 40);
+tile = lerp(tile, float3(0.07, 0.085, 0.03), 0.35 * smoothstep(0.6, 0.8, moss));
+float3 felt = lerp(float3(0.16, 0.16, 0.155), float3(0.30, 0.295, 0.28), n) * (0.75 + 0.45 * rough_h(P.xy / 5)) * (0.9 + 0.2 * fine_h(P.xy / 0.3));
+return float4(lerp(felt, tile, pitched), 0.86);
 """
 RIPPLES = """
 float2 q = P.xy / 1.7; float e = 0.12, t = T * 0.35, w = saturate(1.3 - 2 * max(fwidth(q.x), fwidth(q.y)));
@@ -75,7 +107,7 @@ WET = """
 float pool = PUDDLES * smoothstep(0.52, 0.6, rough_h(P.xy / 3.5 + 5)) * smoothstep(0.1, 0.5, W);
 return float4(A.rgb * lerp(1, lerp(0.55, 0.4, pool), W), lerp(A.a, lerp(0.55, 0.08, pool), W));
 """
-PUDDLES = {"Ground": 0.0, "Road": 1.0, "Track": 1.0, "Building": 0.0}
+PUDDLES = {"Ground": 0.0, "Road": 1.0, "Track": 1.0, "Wall": 0.0, "Roof": 0.0}
 # Clouds on a dome: S is the sky behind them, D the sun's disc, L how light the clouds are, K how much of the sky they cover
 CLOUDS = """
 float3 d = normalize(P - E);
@@ -144,8 +176,8 @@ def material(name, text, extra=(), usage=(), **settings):
         sources["V"] = node(m, unreal.MaterialExpressionVertexColor)
     if "R" in extra:
         sources["R"] = node(m, unreal.MaterialExpressionPerInstanceRandom)
-    if "C" in extra:
-        sources["C"] = node(m, unreal.MaterialExpressionVectorParameter, parameter_name="Color", default_value=unreal.LinearColor(0.4, 0.33, 0.27, 1))
+    if "U" in extra:
+        sources["U"] = node(m, unreal.MaterialExpressionTextureCoordinate)
     c = code(m, text, unreal.CustomMaterialOutputType.CMOT_FLOAT4, sources)
     wetness = node(m, unreal.MaterialExpressionScalarParameter, parameter_name="Wet", default_value=0.0) if name in PUDDLES else None
     if wetness:
@@ -199,6 +231,18 @@ def weather(name, text, sources, **settings):
     for k, (kind, values) in sources.items():
         inputs[k] = node(m, kind, **values)
     lib.connect_material_property(code(m, text, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    finish(m, name)
+
+
+def lamp(name="Lamp", opacity=None):
+    """A small light on a vehicle, as bright by night as by day. Or, if you can see through it, the blur of a rotor."""
+    fresh(name)
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    lib.connect_material_property(node(m, unreal.MaterialExpressionVectorParameter, parameter_name="Color", default_value=unreal.LinearColor(4, 4, 4, 1)), "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    if opacity:
+        m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        lib.connect_material_property(node(m, unreal.MaterialExpressionConstant, r=opacity), "", unreal.MaterialProperty.MP_OPACITY)
     finish(m, name)
 
 
@@ -338,18 +382,26 @@ def save_tree(number, materials):
 
 
 U = unreal.MaterialUsage
-material("Ground", GROUND, "V")
-material("Road", ROAD)
-material("Track", TRACK)
-material("Water", WATER)
-material("Building", BUILDING, "C")
 both = (U.MATUSAGE_INSTANCED_STATIC_MESHES, U.MATUSAGE_NANITE)
-leaf = material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
-wood = material("Bark", BARK, "", both)
-weather("Clouds", CLOUDS, {"S": (unreal.MaterialExpressionSkyAtmosphereViewLuminance, {}), "D": (unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, {})},
-        shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True, is_sky=True)
-weather("Rain", RAIN, {"C": (unreal.MaterialExpressionSceneTexture, {"scene_texture_id": unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0})},
-        material_domain=unreal.MaterialDomain.MD_POST_PROCESS, blendable_location=unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
-for k in range(KINDS):
-    save_tree(k, (leaf, wood))
-unreal.log("LOOK done")
+ALL = {
+    "Ground": lambda: material("Ground", GROUND, "V"),
+    "Road": lambda: material("Road", ROAD),
+    "Track": lambda: material("Track", TRACK),
+    "Water": lambda: material("Water", WATER),
+    "Wall": lambda: material("Wall", WALL, "VU"),
+    "Roof": lambda: material("Roof", ROOF, "VU"),
+    "Lamp": lamp,
+    "Rotor": lambda: lamp("Rotor", 0.3),
+    "Leaves": lambda: material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE),
+    "Bark": lambda: material("Bark", BARK, "", both),
+    "Clouds": lambda: weather("Clouds", CLOUDS, {"S": (unreal.MaterialExpressionSkyAtmosphereViewLuminance, {}), "D": (unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, {})},
+                              shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True, is_sky=True),
+    "Rain": lambda: weather("Rain", RAIN, {"C": (unreal.MaterialExpressionSceneTexture, {"scene_texture_id": unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0})},
+                            material_domain=unreal.MaterialDomain.MD_POST_PROCESS, blendable_location=unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING),
+}
+wanted = os.environ.get("LOOK", ",".join(list(ALL) + ["Trees"])).split(",")
+made = {name: ALL[name]() for name in wanted if name != "Trees"}
+if "Trees" in wanted:
+    for k in range(KINDS):
+        save_tree(k, (made["Leaves"], made["Bark"]))
+unreal.log("LOOK done: " + ", ".join(wanted))

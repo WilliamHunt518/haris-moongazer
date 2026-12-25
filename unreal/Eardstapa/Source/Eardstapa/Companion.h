@@ -21,7 +21,7 @@ class UStaticMeshComponent;
  * Connects to HARIS (docs/companion.md), shows where every vehicle is, answers each scan with a picture, and sends the
  * view from a drone that is flown by hand.
  * Command line: -Haris=http://localhost:44101, -Places=<folder made by make_world.py, one folder per place> and
- * -Follow=UAV-1 to look at that vehicle from behind.
+ * -Follow=UAV-1 to look at that vehicle from behind, -Distance=15 metres away.
  */
 UCLASS()
 class ACompanion : public AActor
@@ -83,6 +83,7 @@ private:
 	FString Haris;
 	FString Places;
 	FString Follow;
+	float Distance = 15;    // metres to the vehicle that is followed
 	FString Token;
 	FString PlaceName;
 	int32 Mission = -1;

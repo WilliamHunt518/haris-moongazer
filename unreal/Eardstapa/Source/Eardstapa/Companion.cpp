@@ -73,6 +73,7 @@ void ACompanion::BeginPlay()
 	Places = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../local-data/world"));
 	FParse::Value(FCommandLine::Get(), TEXT("Places="), Places);
 	FParse::Value(FCommandLine::Get(), TEXT("Follow="), Follow);
+	FParse::Value(FCommandLine::Get(), TEXT("Distance="), Distance);
 	MakeLight();
 }
 
@@ -342,8 +343,8 @@ void ACompanion::Chase()
 	}
 	// Pulled along as on a rope, so it is behind the way the vehicle goes, whichever way the vehicle points
 	const FVector At = (*Vehicle)->GetActorLocation();
-	const FVector Behind = (Viewer->GetActorLocation() - At).GetSafeNormal2D() * 1200;
-	const FVector Eye = At + Behind + FVector(0, 0, 900);
+	const FVector Behind = (Viewer->GetActorLocation() - At).GetSafeNormal2D() * 80 * Distance;
+	const FVector Eye = At + Behind + FVector(0, 0, 60 * Distance);
 	Viewer->SetActorLocation(Eye);
 	Player->SetControlRotation((At - Eye).Rotation());
 }

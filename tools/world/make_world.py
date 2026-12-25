@@ -21,6 +21,7 @@ Sources, whose credits are written into the files:
 Building heights are guessed from their floor area. CHECK THE RESULT before relying on it.
 """
 import argparse
+import collections
 import json
 import math
 import os
@@ -48,6 +49,7 @@ SKETCH = 16             # and of the browser's
 TILES = 8               # the ground is cut into this many pieces each way, so that those out of view aren't drawn
 ZOOM = 15
 ROAD, TRACK = 6.0, 2.5  # metres wide
+PITCHED = 400           # square metres: larger buildings have flat roofs
 COLOURS = {"ground": (0.09, 0.17, 0.05), "road": (0.05, 0.05, 0.055), "track": (0.33, 0.25, 0.14), "water": (0.03, 0.08, 0.12),
            "wall": (0.42, 0.33, 0.26), "roof": (0.19, 0.14, 0.12)}
 
@@ -150,16 +152,57 @@ def building_height(ring):
     return 3 if area < 40 else 7 if area < 250 else 10 if area < 1500 else 13
 
 
+def roof_shape(ring, shared):
+    """The pitched roof of a small building: (along, across, middle, half, rise), or None for a flat one. Nobody has recorded the
+    roofs: up to PITCHED square metres, if the outline nearly fills a rectangle, there is a ridge down the middle. It runs
+    lengthways, but in a terrace from one neighbour to the other. shared: whether each side of the outline is a neighbour's too."""
+    x, y = ring[:, 0], ring[:, 1]
+    area = abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
+    sides = np.roll(ring, -1, 0) - ring
+    long = np.hypot(*sides.T)
+    best = None
+    for d, n in zip(sides, long):
+        if n < 0.5:
+            continue
+        u = d / n
+        v = np.array([-u[1], u[0]])
+        a, b = np.ptp(ring @ u), np.ptp(ring @ v)
+        if best is None or a * b < best[0]:
+            best = (a * b, u, v) if a >= b else (a * b, v, u)
+    if best is None or not 12 <= area <= PITCHED or area < 0.7 * best[0]:
+        return None
+    along, across = best[1], best[2]
+    if np.any(shared & (long > 2)):
+        wall = sides[np.argmax(long * shared)]
+        if abs(wall @ along) > abs(wall @ across):
+            along, across = across, along
+    t = ring @ across
+    half = np.ptp(t) / 2
+    return along, across, float(t.min() + half), float(half), min(half * 0.75, 4.0)
+
+
+def one_side(ring, t):
+    """The part of an outline where t >= 0, t being given for each point."""
+    out = []
+    for a, b, ta, tb in zip(ring, np.roll(ring, -1, 0), t, np.roll(t, -1)):
+        if ta >= 0:
+            out.append(a)
+        if (ta > 0 > tb) or (ta < 0 < tb):
+            out.append(a + (b - a) * ta / (ta - tb))
+    return np.asarray(out)
+
+
 class Mesh:
     """Triangles of one colour. Put in metres east, north, up; written as Unreal has them: centimetres, east, SOUTH, up."""
 
     def __init__(self, name, colour):
-        self.name, self.colour, self.points, self.normals, self.corners = name, colour, [], [], []
+        self.name, self.colour, self.points, self.normals, self.paint, self.corners = name, colour, [], [], [], []
         self.count = 0
 
-    def add(self, points, triangles, facing):
+    def add(self, points, triangles, facing, paint=(0, 0, 0, 0)):
         """facing: a normal for all, or one for each point. Unreal shows a triangle from the side where its corners go
-        clockwise, which is where cross(b - a, c - a), in Unreal's axes, points away from you. Turned round where needed."""
+        clockwise, which is where cross(b - a, c - a), in Unreal's axes, points away from you. Turned round where needed.
+        paint: four numbers for the material, for all or for each point (building())."""
         p = np.asarray(points, float) * (100, -100, 100)
         n = np.broadcast_to(np.asarray(facing, float) * (1, -1, 1), p.shape)
         t = np.asarray(triangles, int).reshape(-1, 3).copy()
@@ -168,14 +211,15 @@ class Mesh:
         t[wrong] = t[wrong][:, [0, 2, 1]]
         self.points.append(p)
         self.normals.append(n)
+        self.paint.append(np.broadcast_to(np.asarray(paint, float), (len(p), 4)))
         self.corners.append(t + self.count)
         self.count += len(p)
 
     def bytes(self):
-        p, n, t = np.concatenate(self.points), np.concatenate(self.normals), np.concatenate(self.corners)
+        p, n, k, t = (np.concatenate(v) for v in (self.points, self.normals, self.paint, self.corners))
         name = self.name.encode()
         return (struct.pack("<I", len(name)) + name + struct.pack("<3f2I", *self.colour, len(p), t.size)
-                + p.astype("<f4").tobytes() + n.astype("<f4").tobytes() + t.astype("<i4").tobytes())
+                + p.astype("<f4").tobytes() + n.astype("<f4").tobytes() + k.astype("<f4").tobytes() + t.astype("<i4").tobytes())
 
 
 class Builder:
@@ -270,9 +314,83 @@ class Builder:
         all_points = np.concatenate(rings)
         return all_points, mapbox_earcut.triangulate_float64(all_points, np.cumsum([len(r) for r in rings]).astype(np.uint32)).astype(int)
 
+    @staticmethod
+    def sides(ring):
+        """Each side of an outline, to the nearest 10 cm, whichever way it was drawn."""
+        r = [tuple(v) for v in np.round(ring[:-1] if np.allclose(ring[0], ring[-1]) else ring, 1) + 0.0]
+        return [frozenset(v) for v in zip(r, r[1:] + r[:1])]
+
+    def rows(self):
+        """For each side of each building, a corner that is the same for all the buildings of its terrace."""
+        first = {}
+        def find(s):
+            while first[s] != s:
+                first[s] = s = first[first[s]]
+            return s
+        for kind, _, rings in self.features:
+            if kind == "building":
+                own = self.sides(rings[0])
+                for s in own:
+                    first.setdefault(s, s)
+                    first[find(s)] = find(own[0])
+        return {s: min(find(s)) for s in first}
+
+    def building(self, m, rings, sides, rows):
+        """Walls from the lowest ground up to the roof. For the materials (Tools/make_look.py), each point has: on a wall, windows
+        along it and floors up from the ground, a number of the building's own, and a tenth of its floors; on a roof, metres
+        along the ridge and down the slope, that number, and 1 if it is pitched."""
+        p, t = self.flat(rings)
+        if p is None or not len(t):
+            return
+        outline = rings[0][:-1] if np.allclose(rings[0][0], rings[0][-1]) else rings[0]
+        z = self.height(p[:, 0], p[:, 1], MESH)
+        ground, foot, eaves = float(z.mean()), float(z.min()) - 0.5, float(z.mean()) + building_height(outline)
+        def number_of(at): return math.sin(at[0] * 12.9898 + at[1] * 78.233) * 43758.5453 % 1
+        number = number_of(outline[0])
+        if number > 0.2:                            # most houses of a terrace are alike
+            number = number_of(rows[self.sides(outline)[0]])
+        shape = roof_shape(outline, np.array([sides[s] > 1 for s in self.sides(outline)])) if len(rings) == 1 else None
+        if shape:
+            along, across, middle, half, rise = shape
+            eaves -= rise / 2                       # so that it is as high as before on average
+            def up(q): return eaves + rise * (1 - np.abs(q @ across - middle) / half)
+            for way in (-1, 1):
+                q, t = self.flat([one_side(outline, (outline @ across - middle) * way)])
+                if q is not None and len(t):
+                    down = np.abs(q @ across - middle)
+                    n = np.array([*(across * way * rise), half])
+                    m["roof"].add(np.column_stack([q, up(q)]), t, n / np.linalg.norm(n), np.column_stack([q @ along - (outline @ along).min(), down * math.hypot(1, rise / half), np.full(len(q), number), np.ones(len(q))]))
+        else:
+            m["roof"].add(np.column_stack([p, np.full(len(p), eaves)]), t, (0, 0, 1), np.column_stack([p - p.min(0), np.full(len(p), number), np.zeros(len(p))]))
+        floors = max(1, round((eaves - ground) / 3))
+        each = (eaves - ground) / floors
+        for hole, ring in enumerate(rings):
+            ring = ring[:-1] if np.allclose(ring[0], ring[-1]) else ring
+            x, y = ring[:, 0], ring[:, 1]
+            anticlockwise = np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)) > 0
+            for a, b in zip(ring, np.roll(ring, -1, 0)):
+                d = b - a
+                long = np.hypot(*d) or 1
+                out = np.array([d[1], -d[0], 0]) / long
+                if anticlockwise == bool(hole):
+                    out = -out
+                windows = 0 if long < 1.8 else max(1, int(long / 2.7))
+                def paint(along, z): return np.column_stack([along, (np.asarray(z) - ground) / each, np.full(4, number), np.full(4, floors / 10)])
+                m["wall"].add([(*a, foot), (*b, foot), (*b, eaves), (*a, eaves)], [[0, 1, 2], [0, 2, 3]], out, paint([0, windows, windows, 0], [foot, foot, eaves, eaves]))
+                if not shape:
+                    continue
+                ta, tb = a @ across - middle, b @ across - middle
+                ends = [a, a + d * ta / (ta - tb), b] if ta * tb < 0 else [a, b]
+                for c, e in zip(ends, ends[1:]):    # between the eaves and the roof
+                    if max(up(c), up(e)) > eaves + 0.01:
+                        top = [eaves, eaves, float(up(e)), float(up(c))]
+                        m["wall"].add([(*c, top[0]), (*e, top[1]), (*e, top[2]), (*c, top[3])], [[0, 1, 2], [0, 2, 3]], out, paint([0] * 4, top))
+
     def meshes(self):
         yield from self.ground_meshes()
         m = {k: Mesh(k, COLOURS[k]) for k in ("water", "track", "road", "wall", "roof")}
+        sides = collections.Counter(s for kind, _, rings in self.features if kind == "building" for s in self.sides(rings[0]))
+        rows = self.rows()
         for kind, props, rings in self.features:
             if kind in ("road", "track"):
                 self.strip(m[kind], rings[0], ROAD if kind == "road" else TRACK, 0.16 if kind == "road" else 0.12)
@@ -283,23 +401,8 @@ class Builder:
                 if p is not None and len(t):
                     level = float(np.percentile(self.height(p[:, 0], p[:, 1]), 25)) + 0.1
                     m["water"].add(np.column_stack([p, np.full(len(p), level)]), t, (0, 0, 1))
-            elif kind == "building":
-                p, t = self.flat(rings)
-                if p is None or not len(t):
-                    continue
-                z = self.height(p[:, 0], p[:, 1], MESH)
-                foot, top = float(z.min()) - 0.5, float(z.mean()) + building_height(p if len(rings) == 1 else self.flat(rings[:1])[0])
-                m["roof"].add(np.column_stack([p, np.full(len(p), top)]), t, (0, 0, 1))
-                for hole, ring in enumerate(rings):
-                    ring = ring[:-1] if np.allclose(ring[0], ring[-1]) else ring
-                    x, y = ring[:, 0], ring[:, 1]
-                    anticlockwise = np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)) > 0
-                    for a, b in zip(ring, np.roll(ring, -1, 0)):
-                        d = b - a
-                        out = np.array([d[1], -d[0], 0]) / (np.hypot(*d) or 1)
-                        if anticlockwise == bool(hole):
-                            out = -out
-                        m["wall"].add([(*a, foot), (*b, foot), (*b, top), (*a, top)], [[0, 1, 2], [0, 2, 3]], out)
+            elif kind == "building" and np.all(np.abs(rings[0]) < self.half):   # or part of it would hang over the edge
+                self.building(m, rings, sides, rows)
         yield from (v for v in m.values() if v.count)
 
     def save_place(self, folder, name, credits):
@@ -308,7 +411,7 @@ class Builder:
         grid = self.ground[::MESH, ::MESH].astype("<f4")
         trees = np.column_stack([self.trees[:, 0] * 100, self.trees[:, 1] * -100, self.height(self.trees[:, 0], self.trees[:, 1], MESH) * 100, self.trees[:, 2] * 100, self.trees[:, 3] * 100])
         with open(os.path.join(folder, "place.bin"), "wb") as f:
-            f.write(b"HARISWD1")
+            f.write(b"HARISWD2")
             f.write(struct.pack("<2dI2f", self.place.lat, self.place.lng, grid.shape[0], MESH * 100, -self.half * 100))
             f.write((grid * 100).astype("<f4").tobytes())
             f.write(struct.pack("<I", len(trees)) + trees.astype("<f4").tobytes())
