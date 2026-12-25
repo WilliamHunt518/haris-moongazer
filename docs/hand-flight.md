@@ -56,7 +56,7 @@ The ground is flat and bare unless the terrain file has [real heights and trees]
 
 ### Boats and ground vehicles
 
-A simulated boat or ground vehicle that the scenario does not mark `programmed` can be taken in the same way, and is then driven: W and S go forwards and back the way it points, Q and E steer, and it stays on the surface. It is as fast as the scenario's [terrain](terrain.md) allows where it is (a road, a track, open ground, water), never faster than `maxSpeed`, and it stops at a shore. Its wingmen are drones, which fly 30 m up beside it. The reply to `/flight/stick` has `"aircraft": "boat"` or `"vehicle"`. Example: `SwarmPilot_Boat.json`.
+A simulated boat or ground vehicle that the scenario does not mark `programmed` can be taken in the same way, and is then driven: W and S go forwards and back the way it points, Q and E steer, and it stays on the surface. It is as fast as the scenario's [terrain](terrain.md) allows where it is (a road, a track, open ground, water), never faster than `maxSpeed`, and it stops at a shore. Its wingmen are drones, which fly 30 m up beside it; from the driver's seat and from behind, the camera can look up to 50 degrees up to see them. The reply to `/flight/stick` has `"aircraft": "boat"` or `"vehicle"`. Example: `SwarmPilot_Boat.json`.
 
 How the vehicle moves is kept in one place (`HandFlightController.step`, `drive` and `move`), apart from the cameras and the swarm, so that a fuller model of flight or driving can replace it later.
 

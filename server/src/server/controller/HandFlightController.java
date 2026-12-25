@@ -214,7 +214,7 @@ public class HandFlightController extends AbstractController {
         m.put("shape", f.shape);
         m.put("swarm", swarm(f));
         // A 3D companion, if there is one, is asked for this drone's view for as long as the page keeps flying it
-        CompanionController.Look look = new CompanionController.Look(number(body.get("tilt"), 25, 0, 89), String.valueOf(body.get("mode")), String.valueOf(body.get("view")),
+        CompanionController.Look look = new CompanionController.Look(number(body.get("tilt"), 25, surface(f.agent) ? -50 : 0, 89), String.valueOf(body.get("mode")), String.valueOf(body.get("view")),
                 false, Boolean.TRUE.equals(body.get("light"))).turned(number(body.get("pan"), 0, -180, 180), number(body.get("zoom"), 1, 1, 8));
         int frame = simulator.getCompanionController().watchAsPilot(a.getId(), look);
         if (frame > 0) m.put("camera", frame);
@@ -252,11 +252,12 @@ public class HandFlightController extends AbstractController {
         f.ve = towards(f.ve, along * Math.sin(h), dt);
         f.vu = 0;
         if (terrain == null) return;
-        // Two metres ahead: a boat stops at the shore, a truck at the water's edge
+        // Where its front is: a boat stops at the shore, a truck at the water's edge
+        double front = a.getMovement() == Movement.WATER ? 4 : 3;
         double speed = Math.hypot(f.vn, f.ve);
         if (speed < 0.01) return;
-        Coordinate ahead = new Coordinate(c.getLatitude() + f.vn / speed * 2 / 111320,
-                c.getLongitude() + f.ve / speed * 2 / (111320 * Math.cos(Math.toRadians(c.getLatitude()))));
+        Coordinate ahead = new Coordinate(c.getLatitude() + f.vn / speed * front / 111320,
+                c.getLongitude() + f.ve / speed * front / (111320 * Math.cos(Math.toRadians(c.getLatitude()))));
         if (terrain.speedAt(ahead, a.getMovement()) <= 0 && terrain.speedAt(c, a.getMovement()) > 0) f.vn = f.ve = 0;
     }
 

@@ -133,8 +133,8 @@
       "movement": "water"
     },
     {
-      "lat": 54.364259,
-      "lng": -2.91775,
+      "lat": 54.364151,
+      "lng": -2.917782,
       "movement": "ground"
     }
   ],
@@ -249,5 +249,6 @@
     "minHeight": 10,
     "maxHeight": 120
   },
+  "simSpeed": 1.0,
   "flyingHeight": 40
 }

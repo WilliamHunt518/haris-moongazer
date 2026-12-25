@@ -248,7 +248,9 @@ App.Flight.Pilot.prototype = {
     turnCamera: function (right, down) {
         var view = _.findWhere(App.Flight.VIEWS, {id: this.view || "nose"}), pan = this.live && this.live.on ? (this.pan || 0) + right : 0;
         this.pan = view.pan < 180 ? Math.max(-view.pan, Math.min(view.pan, pan)) : ((pan + 180) % 360 + 360) % 360 - 180;
-        this.tilt = Math.max(view.tilt[0], Math.min(view.tilt[1], this.tilt + down));
+        // The drones beside a boat or a ground vehicle are high above it: its driver can look up to them
+        var up = this.driven && (view.id === "cockpit" || view.id === "chase") ? -50 : view.tilt[0];
+        this.tilt = Math.max(up, Math.min(view.tilt[1], this.tilt + down));
     },
     /** Before the next regular one, so that the picture follows the mouse, but not more than some 25 times a second. */
     sendSoon: function () {
@@ -334,8 +336,8 @@ App.Flight.Pilot.prototype = {
         var above = 500 * Math.tan(tilt * Math.PI / 180) / Math.tan(across * Math.PI / 360);
         svg.querySelector(".tape").setAttribute("transform", "translate(" + (500 - (((heading % 360) + 360) % 360) * 4).toFixed(1) + ",0)");
         svg.querySelector(".horizon").setAttribute("transform", "rotate(" + (-roll).toFixed(2) + " 500 281) translate(0," + (281 - above).toFixed(1) + ")");
-        // A helicopter's own panel has the speed and the height, when the companion is the one drawing it
-        svg.querySelector(".boxes").style.display = r.aircraft === "helicopter" ? "none" : "";
+        // The panel of a helicopter, a boat or a ground vehicle has the speed (and the height), when the companion is the one drawing it
+        svg.querySelector(".boxes").style.display = r.aircraft && r.aircraft !== "drone" ? "none" : "";
         svg.querySelector("[data-h=speed]").textContent = r.speed.toFixed(1);
         svg.querySelector("[data-h=height]").textContent = Math.round(r.height);
     },
