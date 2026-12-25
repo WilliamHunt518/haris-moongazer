@@ -14,7 +14,7 @@ class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 
 /**
- * The picture from a drone that is flown by hand, some 20 times a second.
+ * The picture from a drone that is flown by hand, some 20 times a second, or a small one from a wingman, 5 times.
  *
  * Nothing here waits for the graphics card: a picture is drawn with one frame, copied with the next, fetched when the
  * copy is there and made into a JPEG on another thread. A picture that HARIS isn't ready for is skipped.
@@ -38,9 +38,11 @@ public:
 	    Dry takes the place of the rain in it: drops are as warm as the air. */
 	void Heat(UMaterialInterface* Picture, UMaterialInterface* Dry);
 	bool IsThermal() const;
+	bool IsSmall() const;
 
-	/** Every frame, after the vehicle has moved. Send gets the body of the request, and must be followed by Sent. */
-	void Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, TFunctionRef<void(const FString& Body)> Send);
+	/** Every frame, after the vehicle has moved. bFrameTaken is whether another camera draws its picture with this frame, as one
+	    is enough. Send gets the body of the request, and must be followed by Sent. */
+	void Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, bool& bFrameTaken, TFunctionRef<void(const FString& Body)> Send);
 	void Sent(bool bTaken);
 
 private:

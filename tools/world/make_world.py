@@ -32,7 +32,7 @@ import urllib.request
 
 import mapbox_earcut
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 CACHE = os.path.join(ROOT, "local-data", "world", "cache")
@@ -232,11 +232,19 @@ class Builder:
             shapes = [[g["coordinates"]]] if g["type"] == "LineString" else [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"] if g["type"] == "MultiPolygon" else []
             for shape in shapes:
                 rings = [np.stack(self.place.metres(*np.asarray(r, float).T[:2]), 1) for r in shape]
+                if kind == "water":                     # a lake or the sea may be far larger than the place
+                    rings = [self.cut(r) for r in rings]
+                    if not len(rings[0]):
+                        continue
+                    rings = [r for r in rings if len(r)]
+                    self.features.append((kind, f["properties"], rings))
+                    continue
                 if np.any(np.all(np.abs(rings[0]) < self.half, 1)):
                     self.features.append((kind, f["properties"], rings))
         side = np.arange(SIZE) - self.half
         x, y = np.meshgrid(side, -side)                 # the first row is the north edge
         sea = ground_heights(self.place, x, y)
+        self.levels = self.fill(sea)
         self.base = float(sea[SIZE // 2, SIZE // 2])
         self.ground = sea - self.base
         self.canopy = canopy_heights(self.place, x, y)
@@ -244,6 +252,33 @@ class Builder:
         clear = (self.masks["road"] | self.masks["track"] | self.masks["water"] | self.masks["building"]) == 0
         t = find_trees(self.canopy, clear)
         self.trees = np.stack([t[:, 0] - self.half, self.half - t[:, 1], t[:, 2], t[:, 3]], 1)
+
+    def cut(self, ring):
+        """The part of an outline that is within the place, closed, or nothing."""
+        ring = ring[:-1] if np.allclose(ring[0], ring[-1]) else ring
+        for axis, way in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            if len(ring):
+                ring = one_side(ring, self.half - way * ring[:, axis])
+        return np.vstack([ring, ring[:1]]) if len(ring) > 2 else np.zeros((0, 2))
+
+    def fill(self, sea):
+        """Makes the ground under each lake level, up to 3 m beyond its edge so that the banks don't cut into it: what was measured
+        there has waves in it, or the shore's height. Returns the level of each, by its place in the features."""
+        levels = {}
+        for i, (kind, _, rings) in enumerate(self.features):
+            if kind != "water":
+                continue
+            image = Image.new("L", (SIZE, SIZE))
+            d = ImageDraw.Draw(image)
+            for k, ring in enumerate(rings):
+                d.polygon([(float(x + self.half), float(self.half - y)) for x, y in ring], 0 if k else 255)
+            inside = np.asarray(image) > 0
+            if inside.any():
+                levels[i] = float(np.median(sea[inside]))
+                sea[inside] = levels[i]
+                near = np.asarray(image.filter(ImageFilter.MaxFilter(7))) > 0
+                sea[near] = np.minimum(sea[near], levels[i])
+        return levels
 
     def paint(self, wanted):
         image = Image.new("L", (SIZE, SIZE))
@@ -391,16 +426,15 @@ class Builder:
         m = {k: Mesh(k, COLOURS[k]) for k in ("water", "track", "road", "wall", "roof")}
         sides = collections.Counter(s for kind, _, rings in self.features if kind == "building" for s in self.sides(rings[0]))
         rows = self.rows()
-        for kind, props, rings in self.features:
+        for i, (kind, props, rings) in enumerate(self.features):
             if kind in ("road", "track"):
                 self.strip(m[kind], rings[0], ROAD if kind == "road" else TRACK, 0.16 if kind == "road" else 0.12)
             elif kind == "waterway":
                 self.strip(m["water"], rings[0], props.get("width") or 3, 0.08)
             elif kind == "water":
                 p, t = self.flat(rings)
-                if p is not None and len(t):
-                    level = float(np.percentile(self.height(p[:, 0], p[:, 1]), 25)) + 0.1
-                    m["water"].add(np.column_stack([p, np.full(len(p), level)]), t, (0, 0, 1))
+                if p is not None and len(t) and i in self.levels:
+                    m["water"].add(np.column_stack([p, np.full(len(p), self.levels[i] - self.base + 0.1)]), t, (0, 0, 1))
             elif kind == "building" and np.all(np.abs(rings[0]) < self.half):   # or part of it would hang over the edge
                 self.building(m, rings, sides, rows)
         yield from (v for v in m.values() if v.count)

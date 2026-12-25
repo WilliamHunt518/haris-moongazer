@@ -17,7 +17,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogHarisCamera, Log, All);
 namespace
 {
 	constexpr float FieldOfView = 70;       // degrees, across: as the scans
-	constexpr double Every = 1 / 20.0;      // seconds
+	constexpr double FullEvery = 1 / 20.0;      // seconds
+	constexpr double SmallEvery = 1 / 5.0;  // for the small pictures from the wingmen
+	constexpr int32 Small = 640;            // pixels across
 	constexpr int32 Quality = 75;
 }
 
@@ -47,7 +49,7 @@ void ALiveCamera::EndPlay(const EEndPlayReason::Type Reason)
 	const double Seconds = FPlatformTime::Seconds() - Began;
 	if (Taken > 0 && Seconds > 0)
 	{
-		UE_LOG(LogHarisCamera, Display, TEXT("Camera off: %d pictures in %.1f s, %.1f a second"), Taken, Seconds, Taken / Seconds);
+		UE_LOG(LogHarisCamera, Display, TEXT("Camera off: %d x %d, %d pictures in %.1f s, %.1f a second"), Film->SizeX, Film->SizeY, Taken, Seconds, Taken / Seconds);
 	}
 	ENQUEUE_RENDER_COMMAND(HarisCameraOff)([Old = Desk](FRHICommandListImmediate&)
 	{
@@ -104,12 +106,17 @@ void ALiveCamera::Heat(UMaterialInterface* Picture, UMaterialInterface* Dry)
 	}
 }
 
+bool ALiveCamera::IsSmall() const
+{
+	return Film && Film->SizeX <= Small;
+}
+
 bool ALiveCamera::IsThermal() const
 {
 	return !Lens->PostProcessSettings.WeightedBlendables.Array.IsEmpty();
 }
 
-void ALiveCamera::Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, TFunctionRef<void(const FString& Body)> Send)
+void ALiveCamera::Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, bool& bFrameTaken, TFunctionRef<void(const FString& Body)> Send)
 {
 	if (!Film || !Vehicle)
 	{
@@ -122,8 +129,10 @@ void ALiveCamera::Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>
 		Copy();
 	}
 	Fetch();
-	if (Now >= Next)
+	if (Now >= Next && !bFrameTaken)
 	{
+		bFrameTaken = true;
+		const double Every = IsSmall() ? SmallEvery : FullEvery;
 		// In step with the clock, but without hurrying to catch up after a delay
 		Next = FMath::Max(Next + Every, Now);
 		Lens->SetWorldLocationAndRotation(Vehicle->GetActorLocation(), FRotator(-Tilt, Vehicle->GetActorRotation().Yaw, 0));

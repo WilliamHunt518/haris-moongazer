@@ -97,6 +97,10 @@ Try `Eardstapa_FogAtDusk.json`. Pictures of noon, foggy dusk and night from one 
 
 `-Thermal` (also of `start-eardstapa.bat`) makes the window, the live cameras and the scans white-hot infrared pictures: warm things are bright. While flying a drone by hand, the I key switches its live camera to thermal and back; the rest stays in colour.
 
+With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 a second each). Each picture is drawn with a frame of its own and the drone that is flown goes first, so its picture keeps its 20 a second. A typical frame was 77 a second with no camera on, 66 with one and 61 with three, measured without a window on the screen (`-RenderOffscreen`).
+
+![The flying page with the cameras of two wingmen](../docs/images/eardstapa/flying-page-wingmen.jpg)
+
 ![The flying page with the thermal camera](../docs/images/eardstapa/flying-page-thermal.jpg)
 
 ![A thermal picture by day](../docs/images/eardstapa/thermal-day.jpg)
