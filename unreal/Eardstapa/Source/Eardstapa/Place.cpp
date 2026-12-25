@@ -31,6 +31,7 @@ APlace::APlace()
 	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Mesh"));
 	Mesh->bUseAsyncCooking = true;
 	Mesh->SetCustomDepthStencilValue(Ground);
+	Mesh->SetCastShadow(false);
 	RootComponent = Mesh;
 }
 
@@ -78,6 +79,7 @@ UProceduralMeshComponent* APlace::Part(const FString& What)
 		Component = NewObject<UProceduralMeshComponent>(this);
 		Component->bUseAsyncCooking = true;
 		Component->SetCustomDepthStencilValue(Kind + 1);
+		Component->SetCastShadow(Kind + 1 >= Wall); // the rest lies flat on the ground, and is large: a lot of work for nothing
 		Component->SetupAttachment(RootComponent);
 		Component->RegisterComponent();
 	}

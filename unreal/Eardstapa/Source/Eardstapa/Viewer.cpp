@@ -50,8 +50,8 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 	if (Player->IsInputKeyDown(EKeys::RightMouseButton))
 	{
 		Player->GetInputMouseDelta(Right, Up);
-		Right *= 3; // degrees
-		Up *= 3;
+		Right *= 1.2; // degrees
+		Up *= 1.2;
 	}
 	const int32 Closer = Player->WasInputKeyJustPressed(EKeys::MouseScrollUp) - Player->WasInputKeyJustPressed(EKeys::MouseScrollDown);
 	FVector Eye = GetActorLocation();

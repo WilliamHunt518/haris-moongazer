@@ -62,7 +62,9 @@ void AFilm::Tick(float DeltaSeconds)
 		Began = FPlatformTime::Seconds();
 		UE_LOG(LogHarisFilm, Display, TEXT("Filming to %s from %.3f"), *Folder, (FDateTime::UtcNow() - FDateTime(1970, 1, 1)).GetTotalSeconds());
 	}
-	const int32 Number = FMath::RoundToInt32((FPlatformTime::Seconds() - Began) * PerSecond);
+	// The next number, unless the clock is well away from it: the window's own thirtieths of a second are not quite regular
+	const double Due = (FPlatformTime::Seconds() - Began) * PerSecond;
+	const int32 Number = FMath::Abs(Due - (Last + 1)) < 0.9 ? Last + 1 : FMath::RoundToInt32(Due);
 	if (Number > Last)
 	{
 		Last = Number;

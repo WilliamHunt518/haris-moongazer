@@ -8,7 +8,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 69 frames a second, with the slowest 1% at 57 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 61 a second, the average 53 and the slowest 1% 37. Before the houses had roofs and windows and the drones turning rotors, these were 71 and 60, and 66, 58 and 40, and fog, rain and cloud together (`Eardstapa_FogAtDusk.json`) made no difference to them. Sunset, when both sun and moon are lit, hasn't been measured. Other places haven't been measured.
+> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 77 frames a second, with the slowest 1% at 62 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 68 a second, the average 63 and the slowest 1% 42. The ground, roads and water cast no shadows, which made 8 frames a second of difference and stopped a warning of the engine about them: so a hill doesn't shade the valley behind it. An earlier version was measured in bad weather: fog, rain and cloud together (`Eardstapa_FogAtDusk.json`) made no difference to it. Sunset, when both sun and moon are lit, hasn't been measured. Other places haven't been measured.
 
 ## The first day
 
@@ -34,7 +34,7 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
    "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\Eardstapa\Eardstapa.uproject" -game -windowed -ResX=1600 -ResY=900
    ```
 
-   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. Fly around with W A S D, E and Q, and the mouse, or add `-Follow=UAV-1` to look at that vehicle from behind, and `-Distance=3` to do so from 3 metres instead of 15.
+   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. In the window, hold the right mouse button to look around, turn the wheel to zoom, and move with W A S D, E and Q (Shift for faster). Click a vehicle or press Tab to follow it, F to stop, and H for these keys. `-Follow=UAV-1` follows that one from the start, and `-Distance=3` does so from 3 metres instead of 15. `-Film=<folder>` writes the window as numbered pictures, 30 for each second.
 
 ## What to check, in this order
 
@@ -52,6 +52,8 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 | `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
 | `LiveCamera.cpp` | The view from a drone that is flown by hand, 20 pictures a second |
 | `Place.cpp` | Builds the place from `place.bin` |
+| `Viewer.cpp` | The mouse and keys of the window, and the help line |
+| `Film.cpp` | Writes the window as numbered pictures |
 | `Vehicle.cpp` | A quadcopter, truck or boat, put together from plain shapes |
 | `Content/Look` | Four trees, and the materials of grass and woodland floor, road, track, water, walls, roofs, leaves and bark, and the clouds and rain |
 | `Tools/make_look.py` | Makes `Content/Look`, from nothing but what ships with the engine |
@@ -101,7 +103,7 @@ Try `Eardstapa_FogAtDusk.json`. Pictures of noon, foggy dusk and night from one 
 
 **The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs hot by day, and water cooler than the ground by day and warmer by night. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
 
-With one thermal live camera on, a typical frame was 50 a second, the average 44 and the slowest 1% 31. It costs nothing while no thermal camera is on.
+With one thermal live camera on, a typical frame was 57 a second, the average 50 and the slowest 1% 35. It costs nothing while no thermal camera is on.
 
 ## For Unreal's own Landscape later
 
