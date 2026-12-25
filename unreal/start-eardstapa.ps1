@@ -67,16 +67,17 @@ if ($companion -and $companion.connected -and -not $running) {
     Stop-Here "Another companion ('$($companion.name)') is connected to the HARIS at $Haris, and it takes one at a time. Close that one first."
 }
 
-# ----- The place -----
-$place = Join-Path $Repo 'local-data\world\Common\place.bin'
-$terrain = Join-Path $Repo 'server\web\terrain\Common.geojson'
+# ----- The places -----
+foreach ($name in 'Common', 'Windermere') {
+$place = Join-Path $Repo 'local-data\world' | Join-Path -ChildPath "$name\place.bin"
+$terrain = Join-Path $Repo "server\web\terrain\$name.geojson"
 $maker = Join-Path $Repo 'tools\world\make_world.py'
 $old = (Test-Path $place) -and ((Get-Item $place).LastWriteTime -lt (Get-Item $maker).LastWriteTime -or (Get-Item $place).LastWriteTime -lt (Get-Item $terrain).LastWriteTime)
-if ((Test-Path $place) -and -not $old) { Write-Step 'The place (Southampton Common) is there.' }
+if ((Test-Path $place) -and -not $old) { Write-Step "The place ($name) is there." }
 else {
     $python = @((Join-Path $Repo 'local-data\venv\Scripts\python.exe'), (Get-Command python -ErrorAction SilentlyContinue).Source) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     if (-not $python) { Stop-Here 'Making the place needs Python 3, which was not found.' }
-    Write-Step 'Making the place (Southampton Common) from its map. This takes a minute, and the first time downloads about 3 MB...'
+    Write-Step "Making the place ($name) from its map. This takes a minute, and the first time downloads about 3 MB..."
     $ErrorActionPreference = 'Continue'
     & $python $maker $terrain --no-sketch       # the browser's own copy is in the repository
     $code = $LASTEXITCODE
@@ -84,6 +85,7 @@ else {
     if ($code -ne 0) {
         Stop-Here "make_world.py failed (its message is above). If a module is missing: `"$python`" -m pip install -r `"$(Join-Path $Repo 'tools\world\requirements.txt')`""
     }
+}
 }
 
 # ----- Eardstapa's program -----
@@ -164,5 +166,6 @@ Write-Host '  SwarmPilot_Demo.json          fly a drone by hand, through its liv
 Write-Host '  SwarmPilot_FogAtDusk.json     the same in fog and rain at dusk'
 Write-Host '  Eardstapa_Test.json           scans on a clear day'
 Write-Host '  Eardstapa_FogAtDusk.json      scans in fog and rain at dusk'
+Write-Host '  SeaAirLand/Windermere.json    boats, trucks and drones at a lake'
 Write-Host 'In the Eardstapa window, press H for its keys: look around, or click a vehicle to follow it.'
 if ($own) { Write-Host 'To stop: close the Eardstapa window, and the HARIS window in the taskbar.' }

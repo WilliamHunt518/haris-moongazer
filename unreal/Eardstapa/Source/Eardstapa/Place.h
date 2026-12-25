@@ -39,9 +39,6 @@ public:
 	/** How wet the ground, roads and buildings look, from 0 to 1. */
 	void SetWet(float Wet);
 
-	/** Lets the hills shade what is behind them, if this sun (the way to it) is low enough for that. */
-	void SetSun(const FVector& To);
-
 	/** The kinds of thing the thermal camera tells apart (HEAT in Tools/make_look.py). Everything without one is sky. */
 	enum EKind { Ground = 1, Road, Track, Water, Wall, Roof, Leaves, Vehicle, Target };
 
@@ -61,10 +58,6 @@ private:
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UProceduralMeshComponent>> Parts; // and the rest, each kind by itself
 
-	/** The hills again, coarser and a little lower, only for their shadow: that of the real ground costs too much. */
-	UPROPERTY()
-	TObjectPtr<UProceduralMeshComponent> Hills;
-
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> CanBeWet;
 
@@ -72,7 +65,6 @@ private:
 	double CentreLng = 0;
 	int32 Posts = 0;       // along a side of the ground
 	float Step = 0;        // centimetres between them
-	float Highest = 0;
 	float Edge = 0;        // X and Y of the first one, in the north-west corner
 	TArray<float> Heights; // row by row, to the south
 };

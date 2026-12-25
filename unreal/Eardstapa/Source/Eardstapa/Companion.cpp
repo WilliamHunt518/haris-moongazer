@@ -219,7 +219,6 @@ void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
 	}
 	if (Place)
 	{
-		Place->SetSun(Up > -8 ? -Rays.Vector() : FVector::UpVector);
 		Place->SetWet(FMath::Sqrt(Wet));
 	}
 	if (Conditions)

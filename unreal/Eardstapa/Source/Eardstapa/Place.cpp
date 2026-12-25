@@ -65,75 +65,6 @@ void APlace::SetWet(float Wet)
 	}
 }
 
-void APlace::SetSun(const FVector& To)
-{
-	constexpr int32 Coarse = 4; // posts of the ground from one to the next
-	const int32 Side = (Posts - 1) / Coarse + 1;
-	if (Posts < 2 * Coarse)
-	{
-		return;
-	}
-	int32 Shaded = 0;
-	const FVector2D Way = FVector2D(To.X, To.Y).GetSafeNormal() * Step * Coarse;
-	const double Rise = To.Z / FMath::Max(0.001, FVector2D(To.X, To.Y).Size()) * Step * Coarse, Far = -Edge;
-	for (int32 I = 0; I < Side; ++I)
-	{
-		for (int32 J = 0; J < Side; ++J)
-		{
-			FVector2D At(Edge + J * Coarse * Step, Edge + I * Coarse * Step);
-			double Ray = GroundAt(At.X, At.Y) + 100;
-			for (At += Way, Ray += Rise; FMath::Abs(At.X) <= Far && FMath::Abs(At.Y) <= Far && Ray < Highest; At += Way, Ray += Rise)
-			{
-				if (GroundAt(At.X, At.Y) > Ray)
-				{
-					++Shaded;
-					break;
-				}
-			}
-		}
-	}
-	const bool bShade = Shaded > Side * Side / 1000;
-	UE_LOG(LogTemp, Display, TEXT("Hills shade %.1f%% of the place%s"), 100.0 * Shaded / (Side * Side), bShade ? TEXT("") : TEXT(": left out"));
-	if (bShade && !Hills)
-	{
-		TArray<FVector> Points, Normals;
-		TArray<int32> Corners;
-		for (int32 I = 0; I < Side; ++I)
-		{
-			for (int32 J = 0; J < Side; ++J)
-			{
-				// Below all the ground around it, or it would shade that
-				float Low = Highest;
-				for (int32 R = FMath::Max(0, (I - 1) * Coarse); R <= FMath::Min(Posts - 1, (I + 1) * Coarse); ++R)
-				{
-					for (int32 C = FMath::Max(0, (J - 1) * Coarse); C <= FMath::Min(Posts - 1, (J + 1) * Coarse); ++C)
-					{
-						Low = FMath::Min(Low, Heights[R * Posts + C]);
-					}
-				}
-				Points.Add(FVector(Edge + J * Coarse * Step, Edge + I * Coarse * Step, Low - 50));
-				Normals.Add(FVector::UpVector);
-				if (I + 1 < Side && J + 1 < Side)
-				{
-					const int32 K = I * Side + J;
-					Corners.Append({ K, K + Side + 1, K + 1, K, K + Side, K + Side + 1 }); // as MakeFlat
-				}
-			}
-		}
-		Hills = NewObject<UProceduralMeshComponent>(this);
-		Hills->SetRenderInMainPass(false);
-		Hills->SetRenderCustomDepth(false);
-		Hills->SetupAttachment(RootComponent);
-		Hills->RegisterComponent();
-		Hills->CreateMeshSection_LinearColor(0, Points, Corners, Normals, TArray<FVector2D>(), TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
-		Hills->SetMaterial(0, Coloured(FLinearColor::Black));
-	}
-	if (Hills)
-	{
-		Hills->SetCastShadow(bShade);
-	}
-}
-
 UProceduralMeshComponent* APlace::Part(const FString& What)
 {
 	const TArray<FString> Names = { TEXT("ground"), TEXT("road"), TEXT("track"), TEXT("water"), TEXT("wall"), TEXT("roof") }; // as EKind
@@ -185,7 +116,6 @@ bool APlace::Load(const FString& File, FString& Why)
 	uint32 Side = 0;
 	In << CentreLat << CentreLng << Side << Step << Edge;
 	ReadRaw(In, Heights, Side * Side);
-	Highest = Heights.IsEmpty() ? 0 : FMath::Max(Heights);
 
 	struct FTree { float X, Y, Ground, Height, Crown; };
 	uint32 TreeCount = 0;
