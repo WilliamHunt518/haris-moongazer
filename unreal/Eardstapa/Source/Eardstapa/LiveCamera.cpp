@@ -66,10 +66,11 @@ void ALiveCamera::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ALiveCamera::Want(EView InView, double TiltDown, int32 Width, int32 Height)
+void ALiveCamera::Want(EView InView, const FSeat::FTurn& InTurn, int32 Width, int32 Height)
 {
 	View = InView;
-	Tilt = FMath::Clamp(TiltDown, -90.0, 90.0);
+	Turn = InTurn;
+	Turn.Tilt = FMath::Clamp(Turn.Tilt, -90.0, 90.0);
 	Width = FMath::Clamp(Width, 64, 1920);
 	Height = FMath::Clamp(Height, 64, 1920);
 	if (Film && Film->SizeX == Width && Film->SizeY == Height)
@@ -156,7 +157,7 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		Copy();
 	}
 	Fetch();
-	Seat.Sit(View, Tilt, *Vehicle, &Place, GetWorld()->GetDeltaSeconds());
+	Seat.Sit(View, Turn, *Vehicle, &Place, GetWorld()->GetDeltaSeconds());
 	if (View == EView::Cockpit && !Cockpit)
 	{
 		Cockpit = GetWorld()->SpawnActor<ACockpit>();
@@ -206,7 +207,7 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		Lens->CaptureSceneDeferred();
 		double Lat, Lng, Height;
 		Place.Whereabouts(Seat.Eye, Lat, Lng, Height);
-		From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f, \"fov\": %.1f, \"roll\": %.2f"),
+		From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f, \"fov\": %.2f, \"roll\": %.2f"),
 			Lat, Lng, Height, FRotator::ClampAxis(Seat.Way.Yaw + 90), -FRotator::NormalizeAxis(Seat.Way.Pitch), Seat.Field, FRotator::NormalizeAxis(Seat.Way.Roll));
 		// And where the others were in it, for their names: those ahead of the camera and within 500 m
 		FString Seen;

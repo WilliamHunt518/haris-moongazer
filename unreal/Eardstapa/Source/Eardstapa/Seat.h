@@ -16,8 +16,16 @@ public:
 	/** Nose, for a name that it doesn't know. */
 	static EView Named(const FString& Name);
 
-	/** Every frame, after the vehicle has moved. Tilt is in degrees below level; 25 is the middle for chase and cockpit. */
-	void Sit(EView View, double Tilt, const AVehicle& Vehicle, const APlace* Place, double Seconds);
+	/** How the eye is turned from where it looks by itself. */
+	struct FTurn
+	{
+		double Tilt = 25; // degrees below level; for the other views than nose, 25 is where they look by themselves
+		double Pan = 0;   // degrees to the right of the way the vehicle points
+		double Zoom = 1;  // times
+	};
+
+	/** Every frame, after the vehicle has moved. It glides to a new turn. */
+	void Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const APlace* Place, double Seconds);
 
 	FVector Eye = FVector::ZeroVector;
 	FRotator Way = FRotator::ZeroRotator;
@@ -27,6 +35,9 @@ public:
 	bool bOwnShown = false;                 // whether the vehicle itself is to be seen
 
 private:
+	FTurn Now;                              // on its way to the one asked for
+	EView Was = EView::Nose;
+	bool bSat = false;
 	FVector Behind = FVector::ZeroVector;   // where the camera that follows takes the vehicle to be
 	double Yaw = 0;
 	double Rope = 0;                        // how far behind it is, in centimetres

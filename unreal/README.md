@@ -9,7 +9,51 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 77 frames a second, with the slowest 1% at 62 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 68 a second, the average 63 and the slowest 1% 42. The ground, roads and water cast no shadows, which made 8 frames a second of difference and stopped a warning of the engine about them: so a hill by itself doesn't shade the valley behind it. That can't be seen here: a coarse copy of the ground, there only for its shadow, cost about 1 frame a second and changed at most 0.5% of the picture, even at Windermere with the sun 4 degrees up, as the trees and houses on the hills cast nearly the same shadow. A bare hill would be another matter. An earlier version was measured in bad weather: fog, rain and cloud together (`Eardstapa_FogAtDusk.json`) made no difference to it. Windermere ran at 96 frames a second, with the slowest 1% at 76. Sunset, when both sun and moon are lit, hasn't been measured.
+It draws the ground, trees, roads, water and buildings of any place on the map, at any hour, in fog, rain and cloud. You can watch from its own window, or fly a drone by hand in the browser through its live camera: from the nose, from behind, from a cockpit or straight down, in colour, thermal or night vision. It replays recorded flights, and makes labelled pictures for training detectors.
+
+It needs Unreal 5.9 on the computer: there is no version yet that runs without it.
+
+## Options
+
+After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 below). `start-eardstapa.bat` has some of them with a space: `-Haris <address>`, `-Follow UAV-1`, `-Thermal`, `-Width`, `-Height`, and `-NoBrowser`.
+
+| Option | |
+|---|---|
+| `-Haris=http://<address>:44101` | The HARIS to connect to, if it isn't `http://localhost:44101` |
+| `-Places=<folder>` | Where the places are, if not in `local-data/world` |
+| `-Follow=UAV-1` | Follow this vehicle from the start |
+| `-Distance=3` | How many metres behind it, instead of 15 |
+| `-View=cockpit` | See it from there: `around`, `chase`, `cockpit`, `nose` or `down` |
+| `-Thermal` | The window and every picture as from a thermal camera |
+| `-Noise= -Blur= -Distortion= -Vignette= -Exposure=` | The faults of the cameras, from 0 to 1, when the scenario doesn't say ([below](#like-a-real-camera)) |
+| `-PathsInCameras` | The lines of a recorded flight show in the cameras' pictures too, not only in the window |
+| `-Film=<folder>` | Write the window as numbered pictures, 30 for each second |
+| `-Dataset=500` | Make labelled pictures and stop, without HARIS ([its options](#labelled-pictures-for-detectors)) |
+| `-RenderOffscreen` | Unreal's own: no window, for tests |
+
+## Keys
+
+In the Eardstapa window:
+
+| | |
+|---|---|
+| H | Show or hide the keys |
+| Right mouse button, held | Look around; round the vehicle, when following one |
+| Wheel | Move closer or away; zoom, in the views of P |
+| W A S D, E Q | Move, up and down; with Shift, faster |
+| Click, or Tab | Follow a vehicle, or the next one (Shift+Tab the one before) |
+| P | The next view of the followed vehicle: `around`, `chase`, `cockpit`, `nose`, `down` |
+| F | Stop following |
+
+On the flying page in the browser, those that need Eardstapa ([the others](../docs/hand-flight.md)):
+
+| | |
+|---|---|
+| P | The next camera: nose, from behind, cockpit, straight down |
+| I | The next style: ordinary, thermal white-hot, thermal black-hot, night vision |
+| Drag, wheel, double click | Turn the camera, zoom up to 8 times, look ahead again |
+| L | Searchlight |
+| C | Small pictures from the wingmen's cameras |
 
 ## The first day
 
@@ -36,20 +80,32 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
    "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\Eardstapa\Eardstapa.uproject" -game -windowed -ResX=1600 -ResY=900
    ```
 
-   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. In the window, hold the right mouse button to look around, turn the wheel to zoom, and move with W A S D, E and Q (Shift for faster). Click a vehicle or press Tab to follow it, F to stop, and H for these keys. `-Follow=UAV-1` follows that one from the start, and `-Distance=3` does so from 3 metres instead of 15. `-Film=<folder>` writes the window as numbered pictures, 30 for each second. `-RenderOffscreen` runs it all without a window, for tests.
+   The [options](#options) and [keys](#keys) are above.
 
 ## Another place
 
 Open **Build a place** on the HARIS launch page, click anywhere on the map, name it and press Build: about half a minute later the place is there, with a scenario to fly it. Eardstapa builds it when that scenario loads, with nothing to restart. [Places](../docs/places.md) has the command behind it and what the data is like outside England.
 
-## What to check, in this order
+## If something looks wrong
 
-1. The window says "Connected to http://localhost:44101", then the scenario's name and number of targets.
-2. The hills, roads, houses and trees look like the browser's sketch of the same place (`SwarmPilot_Demo.json`, then **Fly**). If the ground can be seen only from below, the triangles face the wrong way: `Mesh.add` in `make_world.py`.
-3. Things have colours. If all is grey, the engine's `BasicShapeMaterial` no longer has a setting called `Color`: `Coloured` in `Place.cpp`. If the trees are smooth eggs, `Content/Look` is missing.
-4. The drones move where the map says, and point the way they fly.
-5. A scan arrives in View Scans, marked "Simulated camera", with the target in the middle. If it is too dark or too light, change the sun's intensity in `ACompanion::MakeLight`.
-6. **The number that decides whether to go on:** frames a second (`stat fps` in the console, opened with the key left of 1), and how long a scan holds up the picture.
+- The window should say "Connected to http://localhost:44101", then the scenario's name and number of targets. `This scenario has no terrain file` just after a scenario is loaded is harmless, if the place follows.
+- The ground can be seen only from below: the triangles face the wrong way, `Mesh.add` in `make_world.py`.
+- All is grey: the engine's `BasicShapeMaterial` no longer has a setting called `Color`, `Coloured` in `Place.cpp`. The trees are smooth eggs: `Content/Look` is missing.
+- Scans are too dark or too light: the sun's intensity in `ACompanion::SetWeather`.
+- For frames a second, type `stat fps` in the console, opened with the key left of 1.
+
+## How fast it is
+
+On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowest 1% is what a stutter looks like.
+
+| | Frames a second | Slowest 1% |
+|---|---|---|
+| Following a drone over the Common | 77 | 62 |
+| Windermere | 96 | 76 |
+| Ambleside, a place built from the map | 88 | 77 |
+| With the live camera of one drone, any view or style (960 x 540, 20 pictures a second) | 60 to 68 | 42 to 54 |
+
+A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 ms. The flying page shows what the camera saw about 0.25 s before. After a drag with the mouse the picture starts to turn in 0.2 s and is there in 0.32 s. On a poor video link it is 0.7 s behind.
 
 ## What is in it
 
@@ -60,11 +116,17 @@ Open **Build a place** on the HARIS launch page, click anywhere on the map, name
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Viewer.cpp` | The mouse and keys of the window, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
-| `Vehicle.cpp` | A quadcopter, truck or boat, put together from plain shapes |
+| `Vehicle.cpp`, `Attitude.cpp`, `Parts.cpp` | A quadcopter, truck or boat, put together from plain shapes, and how it leans |
+| `Seat.cpp`, `Cockpit.cpp` | Where the eye is in each view, and the cockpit |
+| `Optics.cpp` | The faults of a real camera |
+| `Trails.cpp` | The ways of a recorded flight as lines in the air |
+| `Dataset.cpp` | Labelled pictures for detectors |
 | `Content/Look` | Four trees, and the materials of grass and woodland floor, road, track, water, walls, roofs, leaves and bark, and the clouds and rain |
 | `Tools/make_look.py` | Makes `Content/Look`, from nothing but what ships with the engine |
 
-The place is built when the program starts, so there is no map to edit yet. 
+The place is built when a scenario with it loads, so there is no map to edit in the Unreal editor.
+
+The ground, roads and water cast no shadows, which would cost 8 frames a second: a bare hill doesn't shade the valley behind it, though the trees and houses on it do.
 
 ![The Common from behind a drone](../docs/images/eardstapa/follow-after.jpg)
 
@@ -97,7 +159,7 @@ A scenario's `conditions` ([the companion's page](../docs/companion.md#light-and
 - **`rain`**: streaks before the camera, and darker, shinier ground with puddles on roads and tracks.
 - **`cloud`**: covers the sky, and dims and softens the sun.
 
-Try `Eardstapa_FogAtDusk.json`. Pictures of noon, foggy dusk and night from one place are in `docs/images/eardstapa` (`weather-`).
+Fog, rain and cloud together made no difference to the speed. Try `Eardstapa_FogAtDusk.json`. Pictures of noon, foggy dusk and night from one place are in `docs/images/eardstapa` (`weather-`).
 
 ## Thermal camera
 
@@ -132,9 +194,21 @@ The flying page can look from four places (P) and in four styles (I). The Eardst
 | ![](../docs/images/eardstapa/view-chase.jpg) `chase` glides after the vehicle and keeps clear of walls and trees | ![](../docs/images/eardstapa/view-cockpit-wingmen.jpg) `cockpit`, with two wingmen ahead. No real drone of this size has one |
 | ![](../docs/images/eardstapa/style-thermal-black.jpg) `thermal-black`: warm things are dark | ![](../docs/images/eardstapa/style-night.jpg) `night`: night vision, here with the searchlight on |
 
+Drag on the page's picture to turn the camera, and turn the wheel to zoom. In the cockpit that turns the pilot's head, up to 120 degrees to either side: the canopy stays where it is, the heading tape still shows which way the drone points, and the horizon goes with the head. From behind, the camera swings round the drone. The one that looks straight down can look up to 50 degrees ahead. Each view keeps the way it was turned.
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/view-cockpit-look-right.jpg) Looking across at a wingman | ![](../docs/images/eardstapa/view-zoom.jpg) Zoomed in 8 times on a drone 211 m away |
+
 In `chase` and `cockpit` the page puts green brackets round wingmen. On the laptop (RTX A2000) every place and style gives about 20 pictures and 62 to 68 frames a second, with the window at 1600 x 900.
 
 `Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit.
+
+## Recorded flights
+
+[Recorded flights](../docs/recorded-flights.md) play in the window like a mission, with the whole way of each vehicle as a thin line in the air, a colour for each. The window follows the vehicle chosen on that page, until you choose another one, move or press F.
+
+![A recorded flight with the ways of both drones](../docs/images/eardstapa/replay.jpg)
 
 ## Labelled pictures for detectors
 
@@ -185,6 +259,19 @@ The second place, for `SeaAirLand/Windermere.json`: the lake at Bowness with Bel
 
 ![The lake and Belle Isle](../docs/images/eardstapa/windermere-lake.jpg)
 ![Bowness, with the fells to the east](../docs/images/eardstapa/windermere-bowness.jpg)
+
+![Ambleside, built from a point on the map](../docs/images/eardstapa/ambleside-wide.jpg)
+
+## What is still rough
+
+- **Targets are plain blocks.** What they should look like is not decided.
+- **Buildings are guesses** from their outlines: no real heights, fronts or gardens. In a town centre they look alike.
+- **The world is empty and always in leaf.** No cars, animals, fences, walls, bridges or power lines, and no winter.
+- **A place ends after 1 km** each way from its middle, with nothing beyond.
+- **Thermal pictures are stand-ins**, not physics. Night vision is only a look as well.
+- **How the drones lean is for the eye**: HARIS moves them simply.
+- **The window's own mouse and keys** have had little testing by a person; the flying page is tested with made-up mouse and keys.
+- **No sound.** And sunset, when sun and moon are both lit, hasn't been measured for speed.
 
 ## For Unreal's own Landscape later
 

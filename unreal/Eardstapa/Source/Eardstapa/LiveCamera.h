@@ -33,7 +33,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	/** What HARIS asks for. */
-	void Want(EView InView, double TiltDown, int32 Width, int32 Height);
+	void Want(EView InView, const FSeat::FTurn& InTurn, int32 Width, int32 Height);
 
 	/** How light the picture is, in stops: as the scans. Dark is how dark it is outside, from 0 to 1. */
 	void Expose(float Bias, double InDark);
@@ -92,7 +92,7 @@ private:
 	double Opened = 0;     // and what the camera adds of itself
 	double Dark = 0;
 	double Drew = 0;       // when the last picture was drawn
-	double Tilt = 0;
+	FSeat::FTurn Turn;
 	double Next = 0;       // when to draw the next picture, in seconds of real time
 	bool bDrawn = false;   // drawn with the last frame, to be copied with this one
 	bool bSending = false;

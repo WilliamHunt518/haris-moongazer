@@ -2,7 +2,7 @@
 
 The companion is a separate program that draws the mission in 3D and takes the drones' scan pictures. It runs on the operator's machine, or on another one on the same network, and connects to HARIS. HARIS flies the mission as always: the companion only looks. Without one, HARIS behaves as it always has.
 
-Eardstapa, the companion we are building in Unreal, has its first code in [`unreal/`](../unreal/README.md) and runs, with leafy trees and textured ground, but plain blocks for buildings, targets and vehicles. `tools/world/test_companion.py` stands in for it, with plain drawings.
+Eardstapa, the companion we are building in Unreal, is in [`unreal/`](../unreal/README.md). It draws real places with their hills, trees, buildings and weather; only the targets are still plain blocks. `tools/world/test_companion.py` stands in for it, with plain drawings.
 
 ```
  HARIS server ──▶ where every vehicle is, which scans are wanted ──▶ companion
@@ -91,9 +91,9 @@ A camera can also have a `mode`, the style of its picture, and a `view`, where i
 |---|---|
 | `chase` | From behind and above the vehicle, which is in the picture |
 | `cockpit` | From the pilot's seat, wider than the nose camera. The page draws a head-up display over it |
-| `down` | Straight down, whatever the tilt |
+| `down` | Straight down. A `tilt` below 25 looks ahead of that, up to 50 degrees at 0 |
 
-With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the camera really was, and `fov` how many degrees it sees from side to side when that isn't 70. `roll` is how far the camera leans to the right, in degrees. The page's labels and horizon go by these. In `chase` and `cockpit` the companion takes `tilt` as looking up or down a little, with 25 in the middle.
+With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the camera really was, and `fov` how many degrees it sees from side to side when that isn't 70. `roll` is how far the camera leans to the right, in degrees. The page's labels and horizon go by these. In every view but `nose`, a `tilt` of 25 is where the camera looks by itself. In `chase` a `pan` swings the camera round the vehicle; in `cockpit` it turns the pilot's head, by up to 120 degrees.
 
 `detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target nothing stands in front of, from 0 to 1. `through_fog` is optional, and not used yet: how much of the target's light gets through the fog, from 0 to 1.
 

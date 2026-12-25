@@ -10,8 +10,20 @@ EView FSeat::Named(const FString& Name)
 	return Name == TEXT("chase") ? EView::Chase : Name == TEXT("cockpit") ? EView::Cockpit : Name == TEXT("down") ? EView::Down : EView::Nose;
 }
 
-void FSeat::Sit(EView View, double Tilt, const AVehicle& Vehicle, const APlace* Place, double Seconds)
+void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const APlace* Place, double Seconds)
 {
+	// Turns come some ten times a second. Without gliding from one to the next the picture would go in steps
+	if (!bSat || View != Was)
+	{
+		Now = Turn;
+		bSat = true;
+		Was = View;
+	}
+	const double Fresh = 1 - FMath::Exp(-Seconds / 0.06);
+	Now.Tilt += (Turn.Tilt - Now.Tilt) * Fresh;
+	Now.Pan += FMath::FindDeltaAngleDegrees(Now.Pan, Turn.Pan) * Fresh;
+	Now.Zoom *= FMath::Pow(FMath::Clamp(Turn.Zoom, 1.0, 8.0) / Now.Zoom, Fresh);
+	const double Tilt = Now.Tilt;
 	const FVector At = Vehicle.GetActorLocation();
 	const double Points = Vehicle.GetActorRotation().Yaw;
 	const bool bAir = Vehicle.Kind() == FAttitude::Air;
@@ -27,7 +39,9 @@ void FSeat::Sit(EView View, double Tilt, const AVehicle& Vehicle, const APlace* 
 		// The pilot leans with the cockpit, but less than the vehicle does, and holds the head a little straighter still
 		const FRotator Lean = Vehicle.Lean();
 		Cabin = FRotator(0.4 * Lean.Pitch, Points, 0.6 * Lean.Roll);
-		Way = FRotator(0.8 * Cabin.Pitch - 2 - 0.3 * (Tilt - 25), Points, 0.8 * Cabin.Roll);
+		// The head turns in the cockpit, which stays as it is
+		const double Side = FMath::Clamp(FRotator::NormalizeAxis(Now.Pan), -120.0, 120.0);
+		Way = (FRotator(0.8 * Cabin.Pitch, Points, 0.8 * Cabin.Roll).Quaternion() * FRotator(-2 - (Tilt - 25), Side, 0).Quaternion()).Rotator();
 		Eye = At + FRotator(0, Points, 0).RotateVector(bAir ? FVector(0, 0, 35) : Vehicle.Kind() == FAttitude::Water ? FVector(40, 0, 190) : FVector(200, -40, 200));
 		Field = 90;
 		Near = 450;
@@ -45,7 +59,7 @@ void FSeat::Sit(EView View, double Tilt, const AVehicle& Vehicle, const APlace* 
 		}
 		Behind = FMath::Lerp(At, Behind, FMath::Exp(-Seconds / 0.12));
 		Yaw += FMath::FindDeltaAngleDegrees(Yaw, Points) * (1 - FMath::Exp(-Seconds / 0.35));
-		const FVector Back = -FRotator(-FMath::Clamp(14 + 0.6 * (Tilt - 25), 2.0, 60.0), Yaw, 0).Vector();
+		const FVector Back = -FRotator(-FMath::Clamp(14 + Tilt - 25, 2.0, 75.0), Yaw + Now.Pan, 0).Vector();
 		// Not through a wall or a tree: closer at once, and back again slowly
 		double Clear = Full;
 		FHitResult Hit;
@@ -68,6 +82,8 @@ void FSeat::Sit(EView View, double Tilt, const AVehicle& Vehicle, const APlace* 
 	else
 	{
 		Eye = At;
-		Way = FRotator(View == EView::Down ? -90 : -Tilt, Points, 0);
+		// The one that looks down can look up to 50 degrees ahead of that
+		Way = FRotator(View == EView::Down ? -90 + 2 * FMath::Clamp(25 - Tilt, 0.0, 25.0) : -Tilt, Points + Now.Pan, 0);
 	}
+	Field = FMath::RadiansToDegrees(2 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Field / 2)) / Now.Zoom));
 }

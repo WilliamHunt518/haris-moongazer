@@ -350,7 +350,7 @@ void ACompanion::Tick(float DeltaSeconds)
 		Connect();
 		return;
 	}
-	AskAgain = Now + NewsEvery;
+	AskAgain = Now + (Cameras.IsEmpty() ? NewsEvery : NewsEvery / 2); // somebody is turning a camera
 	bAsking = true;
 	Ask(TEXT("GET"), TEXT("/companion/update"), FString(), [this](int32 Status, const TSharedPtr<FJsonObject>& Body)
 	{
@@ -552,7 +552,11 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 			{
 				Lit.Add(Agent, FMath::Clamp(Wish->GetNumberField(TEXT("tilt")), 35.0, 90.0)); // where the camera looks, but always downwards
 			}
-			Live->Want(FSeat::Named(View), Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
+			FSeat::FTurn Turn; // nor these
+			Turn.Tilt = Wish->GetNumberField(TEXT("tilt"));
+			Wish->TryGetNumberField(TEXT("pan"), Turn.Pan);
+			Wish->TryGetNumberField(TEXT("zoom"), Turn.Zoom);
+			Live->Want(FSeat::Named(View), Turn, Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
 		}
 	}
 	for (const auto& [Id, Vehicle] : Vehicles)

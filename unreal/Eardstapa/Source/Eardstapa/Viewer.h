@@ -41,7 +41,7 @@ private:
 	float Distance = 15;   // metres to the vehicle that is followed
 	double Above = 37;     // degrees: how far down one looks at it
 	int32 View = 0;        // of the one that is followed: which of Views, or 0 for round about it
-	double Tilt = 25;      // for those
+	FSeat::FTurn Turn;     // for those
 	FSeat Seat;
 	UPROPERTY()
 	TObjectPtr<ACockpit> Cockpit;

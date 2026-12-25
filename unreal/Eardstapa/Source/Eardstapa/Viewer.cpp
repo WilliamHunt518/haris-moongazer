@@ -75,6 +75,7 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 	if (Vehicle && Player->WasInputKeyJustPressed(EKeys::P))
 	{
 		View = (View + 1) % UE_ARRAY_COUNT(Views);
+		Turn = FSeat::FTurn();
 	}
 	const bool bAboard = Vehicle && View > 0, bInside = bAboard && FSeat::Named(Views[View]) == EView::Cockpit;
 	Player->HiddenActors.Empty();
@@ -90,8 +91,11 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 	}
 	if (bAboard)
 	{
-		Tilt = FMath::Clamp(Tilt - Up, 0.0, 89.0);
-		Seat.Sit(FSeat::Named(Views[View]), Tilt, **Vehicle, Place, Seconds);
+		// Finer when it is zoomed in, or a small thing would jump out of the picture
+		Turn.Tilt = FMath::Clamp(Turn.Tilt - Up / Turn.Zoom, 0.0, 89.0);
+		Turn.Pan = FRotator::NormalizeAxis(Turn.Pan + Right / Turn.Zoom);
+		Turn.Zoom = FMath::Clamp(Turn.Zoom * FMath::Pow(1.15, Closer), 1.0, 8.0);
+		Seat.Sit(FSeat::Named(Views[View]), Turn, **Vehicle, Place, Seconds);
 		Eye = Seat.Eye;
 		Way = Seat.Way;
 		if (!Seat.bOwnShown)

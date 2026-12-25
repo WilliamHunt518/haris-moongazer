@@ -81,7 +81,9 @@ App.Flight = {
 };
 
 /** Where a 3D companion's camera can sit, and the styles of its picture: as in server/controller/CompanionController.java */
-App.Flight.VIEWS = [{id: "nose", name: "nose camera"}, {id: "chase", name: "from behind"}, {id: "cockpit", name: "cockpit"}, {id: "down", name: "straight down"}];
+// How far each can be turned: tilt from and to, and pan to either side. All but the nose camera look ahead, or down, by themselves at a tilt of 25
+App.Flight.VIEWS = [{id: "nose", name: "nose camera", tilt: [0, 89], pan: 180}, {id: "chase", name: "from behind", tilt: [13, 86], pan: 180},
+    {id: "cockpit", name: "cockpit", tilt: [0, 89], pan: 120}, {id: "down", name: "straight down", tilt: [0, 25], pan: 180}];
 App.Flight.MODES = [{id: "ordinary", name: "ordinary"}, {id: "thermal", name: "thermal, white is hot"}, {id: "thermal-black", name: "thermal, black is hot"}, {id: "night", name: "night vision"}];
 
 App.Flight.Pilot = function (state, id, token, tilt) {
@@ -132,13 +134,13 @@ App.Flight.Pilot.prototype = {
         cam.addEventListener("pointermove", function (e) {
             if (!drag) return;
             var per = 0.15 / self.zoom;
-            self.pan = Math.max(-180, Math.min(180, self.pan + (e.clientX - drag.x) * per));
-            self.tilt = Math.max(0, Math.min(89, self.tilt + (e.clientY - drag.y) * per));
+            self.turnCamera((e.clientX - drag.x) * per, (e.clientY - drag.y) * per);
             drag = {x: e.clientX, y: e.clientY};
+            self.sendSoon();
         });
         ["pointerup", "pointercancel"].forEach(function (n) { cam.addEventListener(n, function () { drag = null; }); });
-        cam.addEventListener("wheel", function (e) { e.preventDefault(); self.zoom = Math.max(1, Math.min(8, self.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); }, {passive: false});
-        cam.addEventListener("dblclick", function () { self.pan = 0; self.zoom = 1; });
+        cam.addEventListener("wheel", function (e) { e.preventDefault(); self.zoom = Math.max(1, Math.min(8, self.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); self.sendSoon(); }, {passive: false});
+        cam.addEventListener("dblclick", function () { self.pan = 0; self.zoom = 1; self.tilt = 25; self.sendSoon(); });
         this.mountCamera();
         this.sender = setInterval(function () { self.send(); }, F.SEND_MS);
         this.send();
@@ -242,6 +244,18 @@ App.Flight.Pilot.prototype = {
         return _.mapObject ? _.mapObject(s, clamp) : _.reduce(s, function (m, v, k) { m[k] = clamp(v); return m; }, {});
         function clamp(v) { return Math.max(-1, Math.min(1, v)); }
     },
+    /** Degrees to the right and down. Nothing but a 3D companion can look to the side. */
+    turnCamera: function (right, down) {
+        var view = _.findWhere(App.Flight.VIEWS, {id: this.view || "nose"}), pan = this.live && this.live.on ? (this.pan || 0) + right : 0;
+        this.pan = view.pan < 180 ? Math.max(-view.pan, Math.min(view.pan, pan)) : ((pan + 180) % 360 + 360) % 360 - 180;
+        this.tilt = Math.max(view.tilt[0], Math.min(view.tilt[1], this.tilt + down));
+    },
+    /** Before the next regular one, so that the picture follows the mouse, but not more than some 25 times a second. */
+    sendSoon: function () {
+        var self = this;
+        if (this.soon) return;
+        this.soon = setTimeout(function () { self.soon = 0; if (!self.stopped) self.send(); }, 40);
+    },
     send: function () {
         var self = this;
         if (this.waiting && Date.now() - this.waiting < 1000) return;       // one at a time, so that none arrives late
@@ -276,7 +290,12 @@ App.Flight.Pilot.prototype = {
     },
     cycle: function (what, all) {
         var ids = _.pluck(all, "id");
-        this[what] = ids[(Math.max(0, ids.indexOf(this[what])) + 1) % ids.length];
+        var looks = this.looks || (this.looks = {}), before = this[what] || ids[0];
+        this[what] = ids[(ids.indexOf(before) + 1) % ids.length];
+        if (what === "view") {      // each keeps the way it was turned
+            looks[before] = _.pick(this, "tilt", "pan", "zoom");
+            _.extend(this, looks[this.view] || {tilt: 25, pan: 0, zoom: 1});
+        }
         this.sayLook();
     },
     /** Says which camera and which style of picture the companion is asked for. */
@@ -302,7 +321,8 @@ App.Flight.Pilot.prototype = {
                 "<rect x='290' y='262' width='96' height='38' rx='4'/><text class='big' data-h='speed' x='378' y='289' text-anchor='end'></text><text x='290' y='254'>m/s</text>" +
                 "<rect x='614' y='262' width='96' height='38' rx='4'/><text class='big' data-h='height' x='702' y='289' text-anchor='end'></text><text x='614' y='254'>m above ground</text>";
         }
-        var heading = v ? v[3] : r.heading, tilt = v ? v[4] : this.tilt, across = v && v[5] || 70, roll = v && v[6] || 0;
+        // The tape has the way the drone points, also while the pilot looks to the side; the horizon goes with the pilot's eyes
+        var heading = this.shown.heading, tilt = v ? v[4] : this.tilt, across = v && v[5] || 70, roll = v && v[6] || 0;
         // How far above the middle of the picture, which is 1000 wide and 562 high here whatever the window
         var above = 500 * Math.tan(tilt * Math.PI / 180) / Math.tan(across * Math.PI / 360);
         svg.querySelector(".tape").setAttribute("transform", "translate(" + (500 - (((heading % 360) + 360) % 360) * 4).toFixed(1) + ",0)");
@@ -370,7 +390,7 @@ App.Flight.Pilot.prototype = {
     frame: function (t) {
         var r = this.server, dt = Math.min(0.1, (t - (this.last || t)) / 1000);
         this.last = t;
-        if (this.tilting) this.tilt = Math.max(0, Math.min(89, this.tilt + this.tilting * 40 * dt));
+        if (this.tilting) this.turnCamera(0, this.tilting * 40 * dt);
         if (!r) return;
         var m = App.SketchCamera.prototype.metres.call({centre: this.centre()}, r.lat, r.lng);
         // Answers come seven times a second: carry on at the last speed, and close the gap to where the drone really is
@@ -446,7 +466,7 @@ App.Flight.Pilot.prototype = {
             return _.extend({px: Math.max(8, Math.min(w - 8, x)), py: Math.max(8, Math.min(h - 8, y)), off: off}, o);
         });
         // What the camera covers
-        var half = App.SketchCamera.FIELD_OF_VIEW / 2 * Math.PI / 180, a = (s.heading - 90) * Math.PI / 180;
+        var v = this.live && this.live.on && this.live.view, half = (v && v[5] || App.SketchCamera.FIELD_OF_VIEW) / 2 * Math.PI / 180, a = ((v ? v[3] : s.heading) - 90) * Math.PI / 180;
         g.fillStyle = "rgba(255,255,255,.14)";
         g.beginPath(); g.moveTo(w / 2, h / 2); g.arc(w / 2, h / 2, 55, a - half, a + half); g.fill();
         this.onMap.forEach(function (o) {
