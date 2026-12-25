@@ -185,6 +185,10 @@ class CompanionControllerTest {
         companion.watch("UAV-1", 30, true);
         assertEquals("thermal", ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("mode"));
 
+        assertEquals(960, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("width"));
+        companion.watch("UAV-2", 30, false, true);
+        assertEquals(480, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(1)).get("width"));
+
         // The page stops asking: the frame goes stale, and the companion is told to stop
         clock += CompanionController.CAMERA_MS;
         assertNull(companion.newestFrame("UAV-1"));

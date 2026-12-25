@@ -67,7 +67,7 @@ public class CompanionController extends AbstractController {
     /** A live view from a vehicle, wanted for as long as somebody keeps asking for it. */
     private static final class Camera {
         double tilt;
-        boolean thermal;
+        boolean thermal, small;
         long wanted, taken;
         int frames;
         byte[] picture;
@@ -175,7 +175,7 @@ public class CompanionController extends AbstractController {
             cameras.values().removeIf(c -> now() - c.wanted >= CAMERA_MS);
             List<Map<String, Object>> views = new ArrayList<>();
             cameras.forEach((agent, c) -> {
-                Map<String, Object> view = new LinkedHashMap<>(Map.of("agent", agent, "tilt", c.tilt, "width", CAMERA_WIDTH, "height", CAMERA_HEIGHT));
+                Map<String, Object> view = new LinkedHashMap<>(Map.of("agent", agent, "tilt", c.tilt, "width", c.small ? CAMERA_WIDTH / 2 : CAMERA_WIDTH, "height", c.small ? CAMERA_HEIGHT / 2 : CAMERA_HEIGHT));
                 if (c.thermal) view.put("mode", "thermal");
                 views.add(view);
             });
@@ -272,9 +272,15 @@ public class CompanionController extends AbstractController {
      * @return the number of the newest frame, or 0 when there is no companion or its frames have stopped
      */
     public synchronized int watch(String agent, double tilt, boolean thermal) {
+        return watch(agent, tilt, thermal, false);
+    }
+
+    /** @param small a quarter of the picture, for a view shown beside the main one */
+    public synchronized int watch(String agent, double tilt, boolean thermal, boolean small) {
         if (!isConnected()) return 0;
         Camera c = cameras.computeIfAbsent(agent, a -> new Camera());
         c.tilt = tilt;
+        c.small = small;
         if (c.thermal != thermal) {
             c.thermal = thermal;
             LOGGER.info(String.format("%s; CMPCAM; Live view changed (agent, kind); %s; %s;", simulator.getState().getTime(), agent, thermal ? "thermal" : "ordinary"));

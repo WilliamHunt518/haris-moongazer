@@ -205,6 +205,14 @@ public class HandFlightController extends AbstractController {
         // A 3D companion, if there is one, is asked for this drone's view for as long as the page keeps flying it
         int frame = simulator.getCompanionController().watch(a.getId(), number(body.get("tilt"), 25, 0, 89), Boolean.TRUE.equals(body.get("thermal")));
         if (frame > 0) m.put("camera", frame);
+        // And for small views from the wingmen, when the pilot wants them
+        if (Boolean.TRUE.equals(body.get("wingViews"))) {
+            List<String> views = new ArrayList<>();
+            for (Wingman w : f.wing)
+                if (simulator.getCompanionController().watch(w.agent.getId(), number(body.get("tilt"), 25, 0, 89), Boolean.TRUE.equals(body.get("thermal")), true) > 0)
+                    views.add(w.agent.getId());
+            m.put("wingCameras", views);
+        }
         return m;
     }
 

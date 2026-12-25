@@ -77,7 +77,7 @@ While somebody [flies a drone by hand](hand-flight.md), an update also lists the
 "cameras": [ { "agent": "UAV-2", "tilt": 25, "width": 960, "height": 540 } ]
 ```
 
-`tilt` is in degrees below level, and the camera looks the way the drone points. Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
+`tilt` is in degrees below level, and the camera looks the way the drone points. There can be several at once: the wingmen's views are asked for at half the size when the pilot wants them (the C key). Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
 
 A camera can also have `"mode": "thermal"`: the same view as a white-hot infrared picture. Without `mode`, or with any other, it is the ordinary one. The pilot switches it with the I key.
 

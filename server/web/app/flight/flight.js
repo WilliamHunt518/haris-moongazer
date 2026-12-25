@@ -94,14 +94,14 @@ App.Flight.Pilot.prototype = {
     start: function () {
         var self = this, F = App.Flight;
         this.$el = $("<div class='mg-fly' role='dialog' aria-label='Flying by hand'></div>").html(
-            "<canvas class='mg-fly-cam'></canvas><div class='mg-fly-feed'></div><div class='mg-fly-names'></div>" +
+            "<canvas class='mg-fly-cam'></canvas><div class='mg-fly-feed'></div><div class='mg-fly-names'></div><div class='mg-fly-wingviews'></div>" +
             "<div class='mg-fly-top'><b></b><span class='mg-fly-source'></span><button type='button' class='mg-fly-back'>Hand back <kbd>Esc</kbd></button></div>" +
             "<div class='mg-fly-cross'></div>" +
             "<dl class='mg-fly-hud'><dt>Height</dt><dd data-v='height'></dd><dt>Speed</dt><dd data-v='speed'></dd><dt>Heading</dt><dd data-v='heading'></dd><dt>Battery</dt><dd data-v='battery'></dd></dl>" +
             "<div class='mg-fly-swarm'><h3>The rest of the swarm</h3><canvas class='mg-fly-map' title='Click another drone to fly that one instead'></canvas><p></p>" +
             "<div class='mg-fly-wing'><span>Wingmen</span><span class='mg-fly-count'></span><button type='button' class='mg-fly-shape'></button></div></div>" +
             "<div class='mg-fly-pads'></div>" +
-            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · I thermal · 0 to 3 wingmen · V their places</div>");
+            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · I thermal · C wingmen's cameras · 0 to 3 wingmen · V their places</div>");
         this.$el.find(".mg-fly-top b").text("You are flying " + this.id);
         this.$el.find(".mg-fly-back").on("click", function () { F.giveBack(); });
         this.wing = {count: 0, shape: "v"};
@@ -174,6 +174,7 @@ App.Flight.Pilot.prototype = {
         var F = App.Flight, k = F.KEYS[e.code], down = e.type === "keydown";
         if (e.code === "Escape") { if (down && !e.repeat) App.Flight.giveBack(); }
         else if (e.code === "KeyI") { if (down && !e.repeat) this.thermal = !this.thermal; }      // only a 3D companion has a thermal camera
+        else if (e.code === "KeyC") { if (down && !e.repeat) this.wingViews = !this.wingViews; }  // likewise
         else if (e.code === "KeyT" || e.code === "KeyG") this.tilting = down ? (e.code === "KeyG" ? 1 : -1) : 0;
         else if (/^Digit[0-9]$/.test(e.code)) {
             if (down && !e.repeat && +e.code[5] <= F.limits(this.state).maxWingmen) this.setWing(+e.code[5], this.wing.shape);
@@ -224,9 +225,10 @@ App.Flight.Pilot.prototype = {
         var self = this;
         if (this.waiting && Date.now() - this.waiting < 1000) return;       // one at a time, so that none arrives late
         this.waiting = Date.now();
-        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, thermal: !!this.thermal}, this.sticks())).then(function (r) {
+        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, thermal: !!this.thermal, wingViews: !!this.wingViews}, this.sticks())).then(function (r) {
             self.waiting = 0;
             self.companion(r.camera);
+            self.wingCameras(self.wingViews && r.wingCameras || []);
             r.at = performance.now();
             self.server = r;
             self.$el.removeClass("is-lost");
@@ -250,6 +252,27 @@ App.Flight.Pilot.prototype = {
             if (live.on) { live.before = source.html(); source.text("Live from the 3D companion"); } else source.html(live.before);
         }
         if (frame && !live.loading) this.next();
+    },
+    /** Small pictures from the wingmen's cameras, a few times a second each. */
+    wingCameras: function (ids) {
+        var self = this, tiles = this.tiles || (this.tiles = {}), box = this.$el.find(".mg-fly-wingviews");
+        _.each(tiles, function (t, id) { if (!_.contains(ids, id)) { t.$el.remove(); delete tiles[id]; } });
+        ids.forEach(function (id) {
+            var t = tiles[id] || (tiles[id] = {$el: $("<figure><canvas></canvas><figcaption></figcaption></figure>").appendTo(box)});
+            t.$el.find("figcaption").text(id);
+            if (t.loading) return;
+            t.loading = true;
+            fetch("companion/cameras/" + encodeURIComponent(id), {cache: "no-store"}).then(function (r) {
+                if (!r.ok) throw new Error(r.status);
+                return r.blob();
+            }).then(function (b) { return createImageBitmap(b); }).then(function (image) {
+                var c = t.$el.find("canvas")[0];
+                if (c.width !== image.width) { c.width = image.width; c.height = image.height; }
+                c.getContext("2d").drawImage(image, 0, 0);
+                if (image.close) image.close();
+                t.loading = false;
+            }).catch(function () { t.loading = false; });
+        });
     },
     /** Frames come faster than answers to the sticks: fetch the next as soon as one is shown. */
     next: function () {

@@ -28,6 +28,10 @@
 .mg-fly-wing button { min-width: 30px; min-height: 32px; margin: 0 1px; border: 0; border-radius: var(--mg-radius-sm); background: rgba(255, 255, 255, .14); color: #fff; font: 600 13px var(--mg-font); cursor: pointer; }
 .mg-fly-wing button.is-on { background: #8fe05a; color: #17262f; }
 .mg-fly-wing .mg-fly-shape { flex: 1 0 100%; margin: 0; }
+.mg-fly-wingviews { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.mg-fly-wingviews figure { margin: 0; position: relative; width: 240px; border: 2px solid rgba(13, 42, 64, .9); border-radius: 6px; overflow: hidden; background: #0d2a40; }
+.mg-fly-wingviews canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.mg-fly-wingviews figcaption { position: absolute; left: 0; bottom: 0; padding: 1px 6px; background: rgba(13, 42, 64, .8); font-size: 12px; }
 .mg-fly-help { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(13, 42, 64, .9); white-space: nowrap; }
 .mg-fly.is-lost::after { content: "No contact with HARIS. The drone hovers."; position: absolute; left: 50%; top: 84px; transform: translateX(-50%); padding: 10px 16px; border-radius: var(--mg-radius-sm); background: var(--mg-red); font-weight: 600; }
 

@@ -15,6 +15,7 @@ Real drones have their own manual control, on the [drone screen](real-vehicles.m
    | Q E | Turn |
    | R F, or Page Up and Down | Climb and descend |
    | T G | Tilt the camera |
+   | C | Small pictures from the wingmen's cameras on and off, likewise |
    | I | Thermal camera on and off, when a [3D companion](companion.md) draws the view |
    | 0 to 3 | Number of wingmen |
    | V | Wingmen's places: behind, beside or ahead |
