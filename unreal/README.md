@@ -8,7 +8,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 70 frames a second, with the slowest 1% at 60 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 66 a second, the average 58 and the slowest 1% 40. Fog, rain and cloud together (`Eardstapa_FogAtDusk.json`) gave the same: 71 following a drone, with the slowest 1% at 60, and an average of 58 with the live camera on. Sunset, when both sun and moon are lit, hasn't been measured. Other places haven't been measured.
+> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 69 frames a second, with the slowest 1% at 57 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 61 a second, the average 53 and the slowest 1% 37. Before the houses had roofs and windows and the drones turning rotors, these were 71 and 60, and 66, 58 and 40, and fog, rain and cloud together (`Eardstapa_FogAtDusk.json`) made no difference to them. Sunset, when both sun and moon are lit, hasn't been measured. Other places haven't been measured.
 
 ## The first day
 
@@ -34,7 +34,7 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
    "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\Eardstapa\Eardstapa.uproject" -game -windowed -ResX=1600 -ResY=900
    ```
 
-   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. Fly around with W A S D, E and Q, and the mouse, or add `-Follow=UAV-1` to look at that vehicle from behind.
+   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. Fly around with W A S D, E and Q, and the mouse, or add `-Follow=UAV-1` to look at that vehicle from behind, and `-Distance=3` to do so from 3 metres instead of 15.
 
 ## What to check, in this order
 
@@ -52,8 +52,8 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 | `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
 | `LiveCamera.cpp` | The view from a drone that is flown by hand, 20 pictures a second |
 | `Place.cpp` | Builds the place from `place.bin` |
-| `Vehicle.cpp` | A drone, truck or boat from plain shapes |
-| `Content/Look` | Four trees, and the materials of grass and woodland floor, road, track, water, buildings, leaves and bark, and the clouds and rain |
+| `Vehicle.cpp` | A quadcopter, truck or boat, put together from plain shapes |
+| `Content/Look` | Four trees, and the materials of grass and woodland floor, road, track, water, walls, roofs, leaves and bark, and the clouds and rain |
 | `Tools/make_look.py` | Makes `Content/Look`, from nothing but what ships with the engine |
 
 The place is built when the program starts, so there is no map to edit yet. 
@@ -66,13 +66,17 @@ What is data and what is only looks:
 - **Looks:** which of the four trees stands where, its shade of green, the mottling of the grass and the ripples. The woodland floor is drawn under the crowns and between those that nearly touch. Nobody recorded the kinds of tree, so they are no particular species.
 - How much of a target a scan reports as `visible` is worked out from what is drawn: 225 lines from the camera to the target, each stopped by any leaf, branch, wall or roof in its way. In three scans checked, 0.578, 0.427 and 1 were reported where 0.575, 0.407 and 0.983 of the target's pixels showed. Fog, rain and darkness are not in it: `through_fog` beside it says how much of the target's light gets through the fog, from 0 to 1.
 
-Pictures from before and after the leafy trees and materials are in `docs/images/eardstapa` (`-before` and `-after`).
+![Houses, and the vehicles](../docs/images/eardstapa/houses-after.jpg)
+
+![A drone, a truck and a boat](../docs/images/eardstapa/vehicles.jpg)
+
+Pictures from before and after are in `docs/images/eardstapa` (`-before` and `-after`).
 
 To change the look, edit `make_look.py` and run it (about a minute and a half); the command is at its top. The editor then adds an `AndroidFileServerEditor` section with a token of its own to `Config/DefaultEngine.ini`: don't commit that. The first start after a change takes longer, as Unreal prepares the materials.
 
 Targets are plain blocks, orange for real ones and grey for false ones. What they should look like is still to be decided.
 
-Not there yet: roofs, bricks and windows on the buildings, which are plain blocks.
+The buildings are guesses from their outlines, as nobody has recorded more. Their height goes by the size of the outline. Those up to 400 square metres have a pitched roof if the outline nearly fills a rectangle, with the ridge lengthways or, in a terrace, from one neighbour to the other; the rest have flat roofs. Brick, render, tiles and windows are made up, the same each time, and most houses of a terrace are alike.
 
 ## Light and weather
 
