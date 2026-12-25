@@ -204,6 +204,7 @@ public class HandFlightController extends AbstractController {
         m.put("east", f.ve);
         m.put("speed", Math.hypot(f.vn, f.ve));
         m.put("battery", a.getBattery());
+        m.put("aircraft", aircraft);
         m.put("time", simulator.getState().getTime());
         m.put("wingmen", f.wing.stream().map(w -> Map.of("id", w.agent.getId(), "off", w.off)).toList());
         m.put("shape", f.shape);

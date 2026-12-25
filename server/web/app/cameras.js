@@ -40,7 +40,7 @@
         t.canvas = el.querySelector("canvas"); t.agent = el.querySelector(".cw-agent"); t.view = el.querySelector(".cw-view"); t.mode = el.querySelector(".cw-mode"); t.wait = el.querySelector(".cw-wait");
         options(t.view, Object.keys(VIEWS).map(function (k) { return [k, VIEWS[k]]; }), was.view || "nose");
         options(t.mode, Object.keys(MODES).map(function (k) { return [k, MODES[k]]; }), was.mode || "ordinary");
-        [t.agent, t.view, t.mode].forEach(function (s) { s.addEventListener("change", function () { t.wanted = t.agent.value; save(); }); });
+        [t.agent, t.view, t.mode].forEach(function (s) { s.addEventListener("change", function () { t.wanted = t.agent.value; once(); save(); }); });
         wall.appendChild(el);
         return t;
     }
@@ -64,6 +64,15 @@
             if (ids.indexOf(t.wanted) >= 0 || !ids.length) return;
             var taken = tiles.filter(function (o) { return o !== t && ids.indexOf(o.wanted) >= 0; }).map(function (o) { return o.wanted; });
             t.wanted = t.agent.value = ids.filter(function (id) { return taken.indexOf(id) < 0; })[0] || ids[0];
+        });
+        once();
+    }
+
+    /** A vehicle has one camera, so two pictures of it would be the same picture: one shown elsewhere can't be chosen again. */
+    function once() {
+        tiles.forEach(function (t) {
+            var others = tiles.filter(function (o) { return o !== t; }).map(function (o) { return o.agent.value; });
+            Array.prototype.forEach.call(t.agent.options, function (o) { o.disabled = o.value !== t.agent.value && others.indexOf(o.value) >= 0; });
         });
     }
 

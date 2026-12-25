@@ -318,8 +318,8 @@ App.Flight.Pilot.prototype = {
                 "<g clip-path='url(#mg-fly-tape)'><g class='tape'>" + ticks + "</g></g><path d='M500 126 l-7 10 h14 z'/>" +
                 "<g class='horizon'><line x1='200' x2='420' y1='0' y2='0'/><line x1='580' x2='800' y1='0' y2='0'/></g>" +
                 "<path d='M470 281 h20 M510 281 h20 M500 271 v-8' /><circle cx='500' cy='281' r='3'/>" +
-                "<rect x='290' y='262' width='96' height='38' rx='4'/><text class='big' data-h='speed' x='378' y='289' text-anchor='end'></text><text x='290' y='254'>m/s</text>" +
-                "<rect x='614' y='262' width='96' height='38' rx='4'/><text class='big' data-h='height' x='702' y='289' text-anchor='end'></text><text x='614' y='254'>m above ground</text>";
+                "<g class='boxes'><rect x='290' y='262' width='96' height='38' rx='4'/><text class='big' data-h='speed' x='378' y='289' text-anchor='end'></text><text x='290' y='254'>m/s</text>" +
+                "<rect x='614' y='262' width='96' height='38' rx='4'/><text class='big' data-h='height' x='702' y='289' text-anchor='end'></text><text x='614' y='254'>m above ground</text></g>";
         }
         // The tape has the way the drone points, also while the pilot looks to the side; the horizon goes with the pilot's eyes
         var heading = this.shown.heading, tilt = v ? v[4] : this.tilt, across = v && v[5] || 70, roll = v && v[6] || 0;
@@ -327,6 +327,8 @@ App.Flight.Pilot.prototype = {
         var above = 500 * Math.tan(tilt * Math.PI / 180) / Math.tan(across * Math.PI / 360);
         svg.querySelector(".tape").setAttribute("transform", "translate(" + (500 - (((heading % 360) + 360) % 360) * 4).toFixed(1) + ",0)");
         svg.querySelector(".horizon").setAttribute("transform", "rotate(" + (-roll).toFixed(2) + " 500 281) translate(0," + (281 - above).toFixed(1) + ")");
+        // A helicopter's own panel has the speed and the height, when the companion is the one drawing it
+        svg.querySelector(".boxes").style.display = r.aircraft === "helicopter" ? "none" : "";
         svg.querySelector("[data-h=speed]").textContent = r.speed.toFixed(1);
         svg.querySelector("[data-h=height]").textContent = Math.round(r.height);
     },

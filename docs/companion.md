@@ -102,7 +102,7 @@ With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the came
 
 ## The camera wall
 
-`cameras.html` shows the companion's view from one to nine vehicles at once, for a second screen. Each picture has its vehicle, camera and style of picture, and the layout is remembered on that computer. It works during a mission and while a [recorded flight](recorded-flights.md) is open. It only looks: nothing on it can move a vehicle. A vehicle that somebody is [flying by hand](hand-flight.md) shows the camera its pilot chose.
+`cameras.html` shows the companion's view from one to nine vehicles at once, for a second screen. Each picture has its vehicle, camera and style of picture, and the layout is remembered on that computer. It works during a mission and while a [recorded flight](recorded-flights.md) is open. It only looks: nothing on it can move a vehicle. A vehicle that somebody is [flying by hand](hand-flight.md) shows the camera its pilot chose. A vehicle has one camera, so each vehicle can be on the wall once. In Eardstapa on a laptop, four pictures arrive five times a second each and nine do too, with the pilot's own camera kept at its full rate.
 
 | Method | Path | Body | Purpose |
 |---|---|---|---|
