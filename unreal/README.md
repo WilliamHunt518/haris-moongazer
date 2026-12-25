@@ -37,6 +37,10 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 
    Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. In the window, hold the right mouse button to look around, turn the wheel to zoom, and move with W A S D, E and Q (Shift for faster). Click a vehicle or press Tab to follow it, F to stop, and H for these keys. `-Follow=UAV-1` follows that one from the start, and `-Distance=3` does so from 3 metres instead of 15. `-Film=<folder>` writes the window as numbered pictures, 30 for each second. `-RenderOffscreen` runs it all without a window, for tests.
 
+## Another place
+
+Open **Build a place** on the HARIS launch page, click anywhere on the map, name it and press Build: about half a minute later the place is there, with a scenario to fly it. Eardstapa builds it when that scenario loads, with nothing to restart. [Places](../docs/places.md) has the command behind it and what the data is like outside England.
+
 ## What to check, in this order
 
 1. The window says "Connected to http://localhost:44101", then the scenario's name and number of targets.

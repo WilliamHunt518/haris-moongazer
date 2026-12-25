@@ -67,6 +67,7 @@ jobs:
         run: |
           pip install numpy==2.4.0 mapbox_earcut==2.1.0
           python tools/world/check_world.py
+          python tools/world/check_place.py
 
       - name: Smoke test (server starts, scenario loads, key placeholder is substituted)
         env:

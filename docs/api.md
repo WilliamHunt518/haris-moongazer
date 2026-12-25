@@ -166,6 +166,10 @@ A mission built on the spot, with no scenario file ([real vehicles](real-vehicle
 
 While such a mission runs, `POST /tasks`, `/tasks/patrol` and `/tasks/region` answer **409** with the reason for a task that is outside the fence, or in or across a no-fly area.
 
+## Places (`/places`)
+
+Building a 2 km square for the 3D companion from a point on the map: see [Places](places.md). `GET /places` lists them and says how the newest build is doing; `POST /places` `{name, lat, lng}` with the header `X-HARIS-Places: 1` starts one. Only for the computer that HARIS runs on, and off in the online demo.
+
 ## Weather (`/weather`)
 
 Weather at the hub of a mission built on the spot ([real vehicles](real-vehicles.md#weather)). Only from the computer that runs HARIS, never in the online demo.

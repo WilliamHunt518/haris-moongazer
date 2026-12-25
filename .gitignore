@@ -185,3 +185,7 @@ server/web/images/SARD/
 
 # Installed to run tools/browser/check_pages.js
 node_modules/
+
+# Places built from a point on the map (tools/world/make_place.py, docs/places.md)
+server/web/terrain/places/
+server/web/scenarios/Place_*.json
