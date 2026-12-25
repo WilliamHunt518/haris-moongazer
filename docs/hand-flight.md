@@ -17,6 +17,7 @@ Real drones have their own manual control, on the [drone screen](real-vehicles.m
    | T G | Tilt the camera |
    | C | Small pictures from the wingmen's cameras on and off, likewise |
    | L | A searchlight under the drone on and off, likewise |
+   | Mouse | Drag on the picture to turn the camera, turn the wheel to zoom up to 8 times, and double-click to look ahead again, likewise |
    | P | The next camera, when a [3D companion](companion.md) draws the view: under the nose, from behind, the cockpit with its head-up display, straight down |
    | I | The next style of picture, likewise: ordinary, thermal with white hot, thermal with black hot, night vision |
    | 0 to 3 | Number of wingmen |

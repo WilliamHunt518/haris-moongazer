@@ -2,6 +2,7 @@
 
 **To start it all, double-click `unreal\start-eardstapa.bat`.** It makes the place and builds Eardstapa and HARIS if needed, starts HARIS on port 44120 in its own window, then Eardstapa, then the browser.
 In the browser, load `SwarmPilot_Demo.json` to fly by hand (`SwarmPilot_FogAtDusk.json` for bad weather), or `Eardstapa_Test.json` or `Eardstapa_FogAtDusk.json` for scans.
+To watch a flight again in 3D, open `recordings.html` in the browser and choose one: see [Recorded flights](../docs/recorded-flights.md).
 For another HARIS, run `start-eardstapa.bat -Haris http://<address>:<port>`: it then starts none, and says so if that one has no companion support.
 
 The name is Old English for "earth-stepper", one who walks the land.
@@ -36,6 +37,10 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
    ```
 
    Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. In the window, hold the right mouse button to look around, turn the wheel to zoom, and move with W A S D, E and Q (Shift for faster). Click a vehicle or press Tab to follow it, F to stop, and H for these keys. `-Follow=UAV-1` follows that one from the start, and `-Distance=3` does so from 3 metres instead of 15. `-Film=<folder>` writes the window as numbered pictures, 30 for each second. `-RenderOffscreen` runs it all without a window, for tests.
+
+## Another place
+
+Open **Build a place** on the HARIS launch page, click anywhere on the map, name it and press Build: about half a minute later the place is there, with a scenario to fly it. Eardstapa builds it when that scenario loads, with nothing to restart. [Places](../docs/places.md) has the command behind it and what the data is like outside England.
 
 ## What to check, in this order
 

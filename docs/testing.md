@@ -6,7 +6,10 @@
 | `tools/strattac-golden/check.sh` | The StratTac study engine gives exactly its recorded outputs | Every pull request | 3 min |
 | Smoke and gateway tests (in `ci.yml`) | Every launch page tile loads, the studies answer, the online demo's gateway | Every pull request | 1 min |
 | `tools/world/check_world.py` | Making a place with hills and trees from a made-up map, and reading it back as Eardstapa does. The Unreal code itself isn't compiled anywhere yet | Every pull request | 5 s |
+| `tools/world/check_place.py` | Building a place from a point on the map: its files, a scenario with the hub and targets on dry ground, and the names and points it refuses. Nothing is downloaded | Every pull request | 5 s |
 | `tools/world/check_companion.py` | Whole scan missions with a stand-in for the 3D companion, with one that sends nothing, and without one: every scan arrives, with the right image | Every pull request | 1 min |
+| `tools/world/check_replay.py` | A simulated mission is kept, listed and played back to the 3D companion where it was flown; the running mission doesn't notice; a pretend real drone in the air keeps the 3D view | Every pull request | 1 min |
+| `tools/vehicles/check_flight_replay.py` | A drone's own log, made up here, becomes a flight to watch | Every pull request | 1 s |
 | `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; a drone is taken out of the swarm, flown with wingmen and handed back; every other page opens without an error; the weather card warns of gusts and never shows green without a forecast; nothing is asked of another site | Every pull request | 1 min |
 | `tools/vehicles/check_no_real_drones.py` | No check can see or open a serial port, so none can read or change a real drone | Every pull request | 5 s |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |

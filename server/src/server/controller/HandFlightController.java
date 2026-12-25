@@ -206,7 +206,7 @@ public class HandFlightController extends AbstractController {
         m.put("swarm", swarm(f));
         // A 3D companion, if there is one, is asked for this drone's view for as long as the page keeps flying it
         CompanionController.Look look = new CompanionController.Look(number(body.get("tilt"), 25, 0, 89), String.valueOf(body.get("mode")), String.valueOf(body.get("view")),
-                false, Boolean.TRUE.equals(body.get("light")));
+                false, Boolean.TRUE.equals(body.get("light"))).turned(number(body.get("pan"), 0, -180, 180), number(body.get("zoom"), 1, 1, 8));
         int frame = simulator.getCompanionController().watch(a.getId(), look);
         if (frame > 0) m.put("camera", frame);
         // And for small views from the wingmen, when the pilot wants them
