@@ -118,6 +118,26 @@ At night drones show a red light on the left, a green one on the right and a whi
 
 ![Flying at night with the searchlight on](../docs/images/eardstapa/night-searchlight.jpg)
 
+## Cameras and styles
+
+The flying page can look from four places (P) and in four styles (I). The Eardstapa window has the same places for the vehicle it follows: P steps from circling round it to `chase`, `cockpit`, `nose` and `down`, and `-View=cockpit` starts there.
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/view-chase.jpg) `chase` glides after the vehicle and keeps clear of walls and trees | ![](../docs/images/eardstapa/view-cockpit-wingmen.jpg) `cockpit`, with two wingmen ahead. No real drone of this size has one |
+| ![](../docs/images/eardstapa/style-thermal-black.jpg) `thermal-black`: warm things are dark | ![](../docs/images/eardstapa/style-night.jpg) `night`: night vision, here with the searchlight on |
+
+In `chase` and `cockpit` the page puts green brackets round wingmen. On the laptop (RTX A2000) every place and style gives about 20 pictures and 62 to 68 frames a second, with the window at 1600 x 900.
+
+`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit.
+
+## Where a flight model would go
+
+HARIS moves the vehicles, and Eardstapa only shows it. What it adds for the eye, leaning into bends and how fast the rotors turn, is all in `FAttitude` (`Attitude.h`): it takes the speed and turn rate each frame and gives back a lean and a rotor speed. Everything else asks it.
+
+- **In HARIS**, the better place, as the swarm, the page and the scans then agree: replace how `HandFlightController.java` and `AgentVirtual.java` turn sticks and tasks into movement. Send `pitch` and `roll` with each vehicle in `/companion/update`, and have `FAttitude` use them instead of its guess.
+- **Here**, only for show: give `FAttitude` a fuller model with the same `Follow`, `Lean` and `Spin`. It must not move the vehicle, or scans would no longer come from where HARIS says.
+
 ## Windermere
 
 The second place, for `SeaAirLand/Windermere.json`: the lake at Bowness with Belle Isle, 40 to 179 m above the sea, with 17,143 trees and 639,668 triangles. Lakes are level: the middle of the heights measured within their outline, cut off at the edge of the place.

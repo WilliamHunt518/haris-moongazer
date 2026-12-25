@@ -351,6 +351,8 @@ public class CompanionController extends AbstractController {
         f.from = from.toString().split(",").length == keys.length ? from.toString() : null;
         // A sixth number when the picture is wider or narrower than usual: degrees from side to side
         if (f.from != null && body.get("fov") instanceof Number n && n.doubleValue() >= 10 && n.doubleValue() <= 170) f.from += "," + n.doubleValue();
+        // And a seventh when the camera leans: degrees, right side down
+        if (f.from != null && body.get("roll") instanceof Number n && Math.abs(n.doubleValue()) <= 180) f.from += (f.from.split(",").length == keys.length ? ",70," : ",") + n.doubleValue();
         // And the other vehicles in it, as id,lat,lng,height;... with the ids encoded as in an address
         StringBuilder seen = new StringBuilder();
         if (body.get("seen") instanceof List<?> all) for (Object o : all) {

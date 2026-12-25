@@ -1,5 +1,6 @@
 #include "Companion.h"
 
+#include "Cockpit.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PostProcessComponent.h"
@@ -509,17 +510,21 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 			}
 			FString Mode; // an older HARIS doesn't send it
 			Wish->TryGetStringField(TEXT("mode"), Mode);
-			const bool bHeat = Heat && Mode == TEXT("thermal") && !bThermal; // when every picture is, this one is without asking
+			const EStyle Style = Mode == TEXT("thermal-black") ? EStyle::ThermalBlack : Mode == TEXT("thermal") || bThermal ? EStyle::Thermal : Mode == TEXT("night") ? EStyle::Night : EStyle::Ordinary;
+			const bool bHeat = Heat && (Style == EStyle::Thermal || Style == EStyle::ThermalBlack) && !bThermal; // when every picture is, this one is without asking
 			Live->Fit(Optics, Sensor ? Sensor->Parent : nullptr);
 			Live->Heat(bHeat ? Heat : nullptr, Dry);
-			Live->Expose(bHeat ? 0 : Camera->PostProcessSettings.AutoExposureBias, Dark);
+			Live->Be(Style);
+			Live->Expose(bHeat ? 0 : Camera->PostProcessSettings.AutoExposureBias + (Style == EStyle::Night ? 1.5 * Dark : 0), Dark);
+			FString View; // nor this
+			Wish->TryGetStringField(TEXT("view"), View);
 			bool bLight = false; // nor this
 			Wish->TryGetBoolField(TEXT("light"), bLight);
 			if (bLight)
 			{
 				Lit.Add(Agent, FMath::Clamp(Wish->GetNumberField(TEXT("tilt")), 35.0, 90.0)); // where the camera looks, but always downwards
 			}
-			Live->Want(Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
+			Live->Want(FSeat::Named(View), Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
 		}
 	}
 	for (const auto& [Id, Vehicle] : Vehicles)
@@ -619,13 +624,14 @@ bool ACompanion::Photograph(const FVector& Eye, const FRotator& Way, AActor* Own
 	Camera->TextureTarget = Film;
 	Camera->SetWorldLocationAndRotation(Eye, Way);
 	Camera->HiddenActors.Empty();
+	ACockpit::HideAll(GetWorld(), Camera->HiddenActors);
 	if (Own)
 	{
 		Camera->HiddenActors.Add(Own);
 	}
 	if (Sensor)
 	{
-		Optics.Put(Sensor, Way, Going, Turning, bThermal ? 0.2 : Dark, FieldOfView, static_cast<double>(Width) / Height, Seed);
+		Optics.Put(Sensor, { Way, Going, Turning, Dark, FieldOfView, static_cast<double>(Width) / Height, 0, Seed, bThermal ? EStyle::Thermal : EStyle::Ordinary });
 	}
 	Camera->bCameraCutThisFrame = true; // nothing of the picture before
 	Camera->CaptureScene();

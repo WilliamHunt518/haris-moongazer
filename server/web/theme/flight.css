@@ -8,6 +8,9 @@
 .mg-fly-feed, .mg-fly-names { pointer-events: none; }
 .mg-fly-feed > * { width: 100%; height: 100%; object-fit: cover; }
 .mg-fly-names span { position: absolute; transform: translate(-50%, -100%); padding: 1px 6px; border-radius: 4px; background: rgba(13, 42, 64, .75); font-size: 12px; white-space: nowrap; }
+.mg-fly-names i { position: absolute; width: 30px; height: 30px; transform: translate(-50%, -50%);
+    --c: linear-gradient(#8fe05a, #8fe05a); background: var(--c) 0 0/8px 2px, var(--c) 0 0/2px 8px, var(--c) 100% 0/8px 2px, var(--c) 100% 0/2px 8px, var(--c) 0 100%/8px 2px, var(--c) 0 100%/2px 8px, var(--c) 100% 100%/8px 2px, var(--c) 100% 100%/2px 8px; background-repeat: no-repeat; }
+.mg-fly-names i + span { margin-top: -10px; }
 .mg-fly-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: rgba(13, 42, 64, .9); }
 .mg-fly-top b { font-size: 17px; }
 .mg-fly-source { flex: 1; color: #c5d6e2; }
@@ -30,7 +33,7 @@
 .mg-fly-wing .mg-fly-shape { flex: 1 0 100%; margin: 0; }
 .mg-fly-headup { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; fill: none; stroke: #7dff9a; stroke-width: 1.5; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .8)); }
 .mg-fly.is-cockpit .mg-fly-headup { display: block; }
-.mg-fly.is-cockpit .mg-fly-hud { display: none; }
+.mg-fly.is-cockpit .mg-fly-hud, .mg-fly.is-cockpit .mg-fly-cross, .mg-fly.is-chase .mg-fly-cross { display: none; }
 .mg-fly-headup text { fill: #7dff9a; stroke: none; font: 13px var(--mg-font); }
 .mg-fly-headup text.big { font-size: 22px; font-weight: 600; }
 .mg-fly-headup rect { fill: rgba(0, 0, 0, .35); }

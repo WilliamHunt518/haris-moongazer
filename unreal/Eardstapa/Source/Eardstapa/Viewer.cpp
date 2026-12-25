@@ -1,5 +1,7 @@
 #include "Viewer.h"
 
+#include "Camera/PlayerCameraManager.h"
+#include "Cockpit.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
@@ -9,6 +11,11 @@
 #include "Vehicle.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHarisView, Log, All);
+
+namespace
+{
+	const TCHAR* const Views[] = { TEXT("around"), TEXT("chase"), TEXT("cockpit"), TEXT("nose"), TEXT("down") };
+}
 
 AViewer::AViewer(const FObjectInitializer& Initializer) : Super(Initializer)
 {
@@ -20,7 +27,12 @@ void AViewer::BeginPlay()
 	Super::BeginPlay();
 	FParse::Value(FCommandLine::Get(), TEXT("Follow="), Follow);
 	FParse::Value(FCommandLine::Get(), TEXT("Distance="), Distance);
-	FString Film;
+	FString Start, Film;
+	FParse::Value(FCommandLine::Get(), TEXT("View="), Start);
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Views); ++I)
+	{
+		View = Start == Views[I] ? I : View;
+	}
 	bHint = !FParse::Value(FCommandLine::Get(), TEXT("Film="), Film);
 	Began = FPlatformTime::Seconds();
 }
@@ -58,7 +70,48 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 	FVector Eye = GetActorLocation();
 	FRotator Way = Player->GetControlRotation().GetNormalized();
 
-	if (const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Follow))
+	const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Follow);
+	if (Vehicle && Player->WasInputKeyJustPressed(EKeys::P))
+	{
+		View = (View + 1) % UE_ARRAY_COUNT(Views);
+	}
+	const bool bAboard = Vehicle && View > 0, bInside = bAboard && FSeat::Named(Views[View]) == EView::Cockpit;
+	Player->HiddenActors.Empty();
+	if (Cockpit && !bInside)
+	{
+		Cockpit->Destroy();
+		Cockpit = nullptr;
+	}
+	if (!bAboard && Player->PlayerCameraManager)
+	{
+		Player->PlayerCameraManager->UnlockFOV();
+		Way.Roll = 0;
+	}
+	if (bAboard)
+	{
+		Tilt = FMath::Clamp(Tilt - Up, 0.0, 89.0);
+		Seat.Sit(FSeat::Named(Views[View]), Tilt, **Vehicle, Place, Seconds);
+		Eye = Seat.Eye;
+		Way = Seat.Way;
+		if (!Seat.bOwnShown)
+		{
+			Player->HiddenActors.Add(Vehicle->Get());
+		}
+		if (bInside && !Cockpit)
+		{
+			Cockpit = GetWorld()->SpawnActor<ACockpit>();
+			Cockpit->Fit((*Vehicle)->Kind(), true);
+		}
+		if (Cockpit)
+		{
+			Cockpit->SetActorLocationAndRotation(Eye, Seat.Cabin);
+		}
+		if (Player->PlayerCameraManager)
+		{
+			Player->PlayerCameraManager->SetFOV(Seat.Field);
+		}
+	}
+	else if (Vehicle)
 	{
 		Distance = FMath::Clamp(Distance * FMath::Pow(0.85, Closer), 1.5, 800.0);
 		Above = FMath::Clamp(Above - Up, -20.0, 88.0);
@@ -135,7 +188,7 @@ FString AViewer::Help() const
 {
 	if (bHelp)
 	{
-		return (Follow.IsEmpty() ? FString(TEXT("W A S D move, E Q up and down, Shift faster")) : TEXT("Following ") + Follow + TEXT(", F stop"))
+		return (Follow.IsEmpty() ? FString(TEXT("W A S D move, E Q up and down, Shift faster")) : TEXT("Following ") + Follow + TEXT(", P the next view (") + Views[View] + TEXT("), F stop"))
 			+ TEXT("   |   right drag to look, wheel to zoom   |   click a vehicle or Tab to follow it   |   H hide this");
 	}
 	return bHint && FPlatformTime::Seconds() - Began < 12 ? FString(TEXT("H for help")) : FString();

@@ -3,14 +3,16 @@
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/SpectatorPawn.h"
+#include "Seat.h"
 #include "Viewer.generated.h"
 
+class ACockpit;
 class APlace;
 class AVehicle;
 
 /**
  * Whoever looks at the window, with the mouse and the keys: flying freely, or following a vehicle.
- * Command line: -Follow=UAV-1 to start with following that one, and -Distance=15 metres away.
+ * Command line: -Follow=UAV-1 to start with following that one, -Distance=15 metres away, and -View=chase, cockpit, nose or down.
  */
 UCLASS()
 class AViewer : public ASpectatorPawn
@@ -33,6 +35,11 @@ private:
 	FString Follow;
 	float Distance = 15;   // metres to the vehicle that is followed
 	double Above = 37;     // degrees: how far down one looks at it
+	int32 View = 0;        // of the one that is followed: which of Views, or 0 for round about it
+	double Tilt = 25;      // for those
+	FSeat Seat;
+	UPROPERTY()
+	TObjectPtr<ACockpit> Cockpit;
 	bool bCursor = false;
 	bool bHelp = false;
 	bool bHint = true;     // at the start, how to get the help

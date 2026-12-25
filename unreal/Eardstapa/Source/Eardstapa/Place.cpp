@@ -90,7 +90,6 @@ UInstancedStaticMeshComponent* APlace::Instances(UStaticMesh* Shape, bool bBlock
 {
 	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this);
 	Component->SetStaticMesh(Shape);
-	Component->SetCustomDepthStencilValue(Leaves);
 	Component->SetCollisionEnabled(bBlocksView ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 	Component->SetupAttachment(RootComponent);
 	Component->RegisterComponent();

@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Optics.h"
+#include "Seat.h"
 #include "LiveCamera.generated.h"
 
+class ACockpit;
 class APlace;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -31,7 +33,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	/** What HARIS asks for. */
-	void Want(double TiltDown, int32 Width, int32 Height);
+	void Want(EView InView, double TiltDown, int32 Width, int32 Height);
 
 	/** How light the picture is, in stops: as the scans. Dark is how dark it is outside, from 0 to 1. */
 	void Expose(float Bias, double InDark);
@@ -42,6 +44,7 @@ public:
 	/** After Fit. The picture that a thermal camera would give, drawn over the other one; nullptr for the ordinary picture.
 	    Dry takes the place of the rain in it: drops are as warm as the air. */
 	void Heat(UMaterialInterface* Picture, UMaterialInterface* Dry);
+	void Be(EStyle InStyle);
 	bool IsThermal() const;
 	bool IsSmall() const;
 
@@ -79,6 +82,11 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> Sensor;
 	FOptics Optics;
+	EStyle Style = EStyle::Ordinary;
+	EView View = EView::Nose;
+	FSeat Seat;
+	UPROPERTY()
+	TObjectPtr<ACockpit> Cockpit; // while it is in one
 	bool bThermal = false;
 	float Bias = 0;        // stops, for the time of day
 	double Opened = 0;     // and what the camera adds of itself

@@ -256,7 +256,7 @@ App.Flight.Pilot.prototype = {
             live.on = !!frame;
             $(live.canvas).toggle(live.on);
             var source = this.$el.find(".mg-fly-source");
-            if (live.on) { live.before = source.html(); this.sayLook(); } else source.html(live.before);
+            if (live.on) { live.before = source.html(); this.sayLook(); } else { source.html(live.before); this.$el.removeClass("is-cockpit is-chase"); }
         }
         if (frame && !live.loading) this.next();
     },
@@ -270,7 +270,7 @@ App.Flight.Pilot.prototype = {
         if (!this.live || !this.live.on) return;
         var F = App.Flight, view = _.findWhere(F.VIEWS, {id: this.view || "nose"}), mode = _.findWhere(F.MODES, {id: this.mode || "ordinary"});
         this.$el.find(".mg-fly-source").text("Live from the 3D companion · " + view.name + (mode.id === "ordinary" ? "" : " · " + mode.name));
-        this.$el.toggleClass("is-cockpit", view.id === "cockpit");
+        this.$el.toggleClass("is-cockpit", view.id === "cockpit").toggleClass("is-chase", view.id === "chase");
     },
     /** The cockpit's head-up display: a heading tape, speed, height and the horizon, over the companion's picture. */
     headUp: function (r, v) {
@@ -288,11 +288,11 @@ App.Flight.Pilot.prototype = {
                 "<rect x='290' y='262' width='96' height='38' rx='4'/><text class='big' data-h='speed' x='378' y='289' text-anchor='end'></text><text x='290' y='254'>m/s</text>" +
                 "<rect x='614' y='262' width='96' height='38' rx='4'/><text class='big' data-h='height' x='702' y='289' text-anchor='end'></text><text x='614' y='254'>m above ground</text>";
         }
-        var heading = v ? v[3] : r.heading, tilt = v ? v[4] : this.tilt, across = v && v[5] || 70;
-        // Degrees to parts of the picture, which is 1000 wide and 562 high here whatever the window
-        var perDegree = 562 / (2 * Math.atan(Math.tan(across * Math.PI / 360) * 0.562) * 180 / Math.PI);
+        var heading = v ? v[3] : r.heading, tilt = v ? v[4] : this.tilt, across = v && v[5] || 70, roll = v && v[6] || 0;
+        // How far above the middle of the picture, which is 1000 wide and 562 high here whatever the window
+        var above = 500 * Math.tan(tilt * Math.PI / 180) / Math.tan(across * Math.PI / 360);
         svg.querySelector(".tape").setAttribute("transform", "translate(" + (500 - (((heading % 360) + 360) % 360) * 4).toFixed(1) + ",0)");
-        svg.querySelector(".horizon").setAttribute("transform", "translate(0," + (281 - tilt * perDegree).toFixed(1) + ")");
+        svg.querySelector(".horizon").setAttribute("transform", "rotate(" + (-roll).toFixed(2) + " 500 281) translate(0," + (281 - above).toFixed(1) + ")");
         svg.querySelector("[data-h=speed]").textContent = r.speed.toFixed(1);
         svg.querySelector("[data-h=height]").textContent = Math.round(r.height);
     },
@@ -370,7 +370,7 @@ App.Flight.Pilot.prototype = {
             var eye = {x: s.x, y: s.y, z: s.z, heading: s.heading, tilt: this.tilt}, live = this.live && this.live.on && this.live.canvas, v = live && this.live.view;
             if (v) {        // the labels go where the picture was drawn from, which is a little behind the drone
                 var at = App.SketchCamera.prototype.metres.call({centre: this.centre()}, v[0], v[1]);
-                eye = {x: at[0], y: at[1], z: v[2], heading: v[3], tilt: v[4]};
+                eye = {x: at[0], y: at[1], z: v[2], heading: v[3], tilt: v[4], fov: v[5], roll: v[6]};
             }
             // Under a live picture the sketch can't be seen, and drawing it would slow the picture down
             if (live) this.camera.look(eye, live.width / live.height); else this.camera.draw(eye, others);
@@ -409,9 +409,14 @@ App.Flight.Pilot.prototype = {
         others.forEach(function (o) {
             var there = o.id && seen[o.id];     // where it is in the picture, if the companion says
             if (there) { var m = App.SketchCamera.prototype.metres.call({centre: self.centre()}, there[0], there[1]); o = _.extend({}, o, {x: m[0], y: m[1], z: there[2]}); }
-            var p = o.id && camera.locate(o.x, o.y, o.z + 1.5);
-            var x = p && 0.5 + (p.x - 0.5) * wide, y = p && 0.5 + (p.y - 0.5) * high;
-            if (p && x >= 0 && x <= 1 && y >= 0 && y <= 1) html += "<span style='left:" + (x * 100).toFixed(2) + "%;top:" + (y * 100).toFixed(2) + "%'>" + _.escape(o.id) + (o.wing ? " · wingman" : "") + "</span>";
+            var on = function (z) {
+                var p = o.id && camera.locate(o.x, o.y, z), x = p && 0.5 + (p.x - 0.5) * wide, y = p && 0.5 + (p.y - 0.5) * high;
+                return p && x >= 0 && x <= 1 && y >= 0 && y <= 1 ? "style='left:" + (x * 100).toFixed(2) + "%;top:" + (y * 100).toFixed(2) + "%'" : null;
+            };
+            // From behind and from the cockpit wingmen are small: brackets show where
+            var mark = o.wing && there && (self.view === "chase" || self.view === "cockpit") && on(o.z), at = on(o.z + 1.5);
+            if (mark) html += "<i " + mark + "></i>";
+            if (at) html += "<span " + at + ">" + _.escape(o.id) + (o.wing ? " · wingman" : "") + "</span>";
         });
         if (html !== this.lastNames) box.html(this.lastNames = html);
     },

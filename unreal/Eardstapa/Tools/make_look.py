@@ -139,6 +139,9 @@ return lerp(C.rgb, L, saturate(wet) * 0.55);
 HEAT = """
 const float2 of[10] = { float2(-6, 2), float2(6, 18), float2(10, 26), float2(7, 22), float2(12, 12.5), float2(12, 19), float2(8, 24), float2(8.5, 14.5), float2(33, 36), float2(32, 36) };
 int k = clamp(int(K.r + 0.5), 0, 9);
+// Trees aren't marked, as there are so many that drawing them twice takes too long: they are what stands before the marked
+// things, or is marked as nothing and nearer than the sky
+if (Z.r < 7e5 && (k == 0 || Z.r < X.r * 0.998 - 5)) k = 7;
 float day = saturate(D), t = lerp(of[k].x, of[k].y, day);
 if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, V.z));
 else if (k != 4) {
@@ -152,15 +155,17 @@ return pow(g, 2.0) * 0.55;    // for the exposure that ACompanion gives thermal 
 
 
 # A real camera's picture: Optics.cpp has the numbers. O is the lens (tangent of half the field, aspect, bend, vignette), M and W how
-# far the camera moves (cm) and turns (radians) while the shutter is open, ahead, right and up, G noise, darkness and seed
+# far the camera moves (cm) and turns (radians) while the shutter is open, ahead, right and up, G noise, darkness and seed,
+# Y the style (EStyle in Optics.h) and how near a thing must be to move along with the camera
 SENSOR = """
 float2 at = GetViewportUV(Parameters), c = at - 0.5, a = float2(O.y, 1);
 float r2 = dot(c * a, c * a) / dot(0.5 * a, 0.5 * a);
 float2 s = 0.5 + c * (1 + O.z * r2) / (1 + O.z);
-float z = clamp(SceneTextureLookup(ViewportUVToSceneTextureUV(s, PPI_SceneDepth), PPI_SceneDepth, false).r, 50, 1e6); // the sky has no end
+int style = int(Y.x + 0.5);
+float z = clamp(SceneTextureLookup(ViewportUVToSceneTextureUV(s, PPI_SceneDepth), PPI_SceneDepth, false).r, 1, 1e6); // the sky has no end
 float2 ray = float2(s.x - 0.5, 0.5 - s.y) * 2 * O.x / float2(1, O.y);
 float3 p = float3(z, z * ray.x, z * ray.y), q = -(M + cross(W, p));
-float2 step = (q.yz - ray * q.x) / z * float2(1, -O.y) / (2 * O.x);
+float2 step = (q.yz - ray * q.x) / z * float2(1, -O.y) / (2 * O.x) * (z > max(Y.y, 50));
 float2 pixel = floor(at * View.ViewSizeAndInvSize.xy);
 float2 seed = pixel + frac(G.z * float2(0.7548, 0.5698)) * 977;
 float jitter = hash_h(seed + 31) - 0.5;
@@ -168,8 +173,13 @@ float3 sum = 0;
 for (int i = 0; i < 8; i++) sum += SceneTextureLookup(ViewportUVToSceneTextureUV(saturate(s + step * ((i + 0.5 + jitter) / 8 - 0.5)), PPI_PostProcessInput0), PPI_PostProcessInput0, true).rgb;
 float3 rgb = sum / 8 * lerp(1, 1 / ((1 + 0.6 * r2) * (1 + 0.6 * r2)), O.w);
 #define BELL_H(o) (hash_h(seed + o) + hash_h(seed * 1.37 + o + 5) + hash_h(seed * 0.71 + o + 11) - 1.5) * 2
-float3 grain = BELL_H(0) * 0.75 + float3(BELL_H(101), BELL_H(211), BELL_H(307)) * 0.6;
-rgb += grain * G.x * lerp(0.03, 0.085, G.y) * (1.2 - 0.7 * dot(rgb, float3(0.3, 0.6, 0.1)));
+float3 grain = BELL_H(0) * 0.75 + (style ? BELL_H(101) : float3(BELL_H(101), BELL_H(211), BELL_H(307))) * 0.6;
+rgb += grain * (style == 3 ? max(G.x, 0.35) : G.x) * lerp(0.03, 0.085, G.y) * (1.2 - 0.7 * dot(rgb, float3(0.3, 0.6, 0.1)));
+if (style == 2) rgb = 1 - rgb;
+if (style == 3) {                   // the green screen of night vision, through a round tube
+  float l = saturate(pow(saturate(dot(rgb, float3(0.3, 0.6, 0.1))), 0.8) * 1.3) * (1 - 0.75 * smoothstep(0.45, 1.05, r2));
+  rgb = l * lerp(float3(0.1, 0.95, 0.2), float3(0.7, 1, 0.75), l * l * l);
+}
 return saturate(rgb) + saturate(C.rgb + Z.r) * 1e-6;     // so that both are there to be looked up
 """
 
@@ -294,7 +304,7 @@ def heat():
     m.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_BEFORE_DOF)
     t, e = unreal.SceneTextureId, unreal
     inputs = {k: node(m, e.MaterialExpressionSceneTexture, scene_texture_id=v) for k, v in
-              {"K": t.PPI_CUSTOM_STENCIL, "N": t.PPI_WORLD_NORMAL, "B": t.PPI_BASE_COLOR, "Z": t.PPI_SCENE_DEPTH}.items()}
+              {"K": t.PPI_CUSTOM_STENCIL, "X": t.PPI_CUSTOM_DEPTH, "N": t.PPI_WORLD_NORMAL, "B": t.PPI_BASE_COLOR, "Z": t.PPI_SCENE_DEPTH}.items()}
     sun = node(m, e.MaterialExpressionVectorParameter, parameter_name="Sun", default_value=e.LinearColor(0, 0, 1, 0))
     ray, away = node(m, e.MaterialExpressionCameraVectorWS), node(m, e.MaterialExpressionMultiply, const_b=-1.0)
     lib.connect_material_expressions(ray, "", away, "A")
@@ -314,7 +324,7 @@ def sensor():
     m.set_editor_property("blendable_priority", 10)
     e = unreal
     inputs = {k: node(m, e.MaterialExpressionSceneTexture, scene_texture_id=v) for k, v in {"C": e.SceneTextureId.PPI_POST_PROCESS_INPUT0, "Z": e.SceneTextureId.PPI_SCENE_DEPTH}.items()}
-    for k, name, value in (("O", "Lens", (0.7, 1.78, 0, 0)), ("M", "Moved", (0, 0, 0, 0)), ("W", "Turned", (0, 0, 0, 0)), ("G", "Grain", (0, 0, 0, 0))):
+    for k, name, value in (("O", "Lens", (0.7, 1.78, 0, 0)), ("M", "Moved", (0, 0, 0, 0)), ("W", "Turned", (0, 0, 0, 0)), ("G", "Grain", (0, 0, 0, 0)), ("Y", "Mode", (0, 0, 0, 0))):
         n = node(m, e.MaterialExpressionVectorParameter, parameter_name=name, default_value=e.LinearColor(*value))
         if k == "O":                                # the plain output of a vector parameter has only three of its numbers
             whole = node(m, e.MaterialExpressionAppendVector)

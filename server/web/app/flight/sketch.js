@@ -9,6 +9,7 @@ _.provide("App.SketchCamera");
  *
  * heights is the file that tools/world/make_world.py makes, with hills and trees. Without it the ground is flat and bare.
  * Metres from the centre: x east, y north, z up from the ground at that spot. Heading in degrees clockwise from north, tilt in degrees below level.
+ * The eye may also have a fov, in degrees across, and a roll, in degrees to the right.
  * things: [{x, y, z, size, colour: [r, g, b], drone, heading}], drawn as diamonds, or as quadcopters if they are drones.
  */
 App.SketchCamera = function (canvas, centre, features, heights) {
@@ -156,7 +157,7 @@ App.SketchCamera.prototype = {
 
     /** Sets what locate() goes by: the eye, and how much wider than high the picture is. */
     look: function (eye, aspect) {
-        eye = {x: eye.x, y: eye.y, z: eye.z + this.ground(eye.x, eye.y), heading: eye.heading, tilt: eye.tilt};
+        eye = {x: eye.x, y: eye.y, z: eye.z + this.ground(eye.x, eye.y), heading: eye.heading, tilt: eye.tilt, fov: eye.fov, roll: eye.roll};
         this.view = App.SketchCamera.matrix(eye, aspect);
         return eye;
     },
@@ -299,7 +300,12 @@ App.SketchCamera.matrix = function (eye, aspect) {
     var ahead = [Math.sin(h) * Math.cos(t), Math.cos(h) * Math.cos(t), -Math.sin(t)];
     var right = [Math.cos(h), -Math.sin(h), 0];
     var up = [Math.sin(h) * Math.sin(t), Math.cos(h) * Math.sin(t), Math.cos(t)];
-    var fx = 1 / Math.tan(App.SketchCamera.FIELD_OF_VIEW * Math.PI / 360), fy = fx * aspect;
+    if (eye.roll) {
+        var c = Math.cos(eye.roll * Math.PI / 180), s = Math.sin(eye.roll * Math.PI / 180), level = right;
+        right = level.map(function (v, i) { return v * c - up[i] * s; });
+        up = up.map(function (v, i) { return v * c + level[i] * s; });
+    }
+    var fx = 1 / Math.tan((eye.fov || App.SketchCamera.FIELD_OF_VIEW) * Math.PI / 360), fy = fx * aspect;
     var a = -(far + near) / (far - near), b = -2 * far * near / (far - near);
     function dot(v) { return v[0] * eye.x + v[1] * eye.y + v[2] * eye.z; }
     return new Float32Array([

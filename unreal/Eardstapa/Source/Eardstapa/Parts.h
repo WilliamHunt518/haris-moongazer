@@ -1,0 +1,20 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UStaticMeshComponent;
+
+/** Vehicles and cockpits are put together from the engine's plain shapes. All in metres from the middle of what they are
+    put under; X is forwards and Y to the right. Kind is one of APlace::EKind, for the thermal camera. */
+namespace Parts
+{
+	extern const TCHAR* const Cube;
+	extern const TCHAR* const Ball;
+	extern const TCHAR* const Drum;
+
+	UStaticMeshComponent* Add(USceneComponent* Under, int32 Kind, const TCHAR* Shape, const FVector& At, const FVector& Metres, const FLinearColor& Colour, const FRotator& Turn = FRotator::ZeroRotator);
+	UStaticMeshComponent* Rod(USceneComponent* Under, int32 Kind, const FVector& From, const FVector& To, double Thick, const FLinearColor& Colour);
+
+	/** Gives it a material from Content/Look instead: Lamp shines, and one can see through Rotor. */
+	void Glow(UStaticMeshComponent* On, const TCHAR* Material, const FLinearColor& Colour);
+}

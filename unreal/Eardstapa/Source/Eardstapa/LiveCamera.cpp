@@ -1,6 +1,7 @@
 #include "LiveCamera.h"
 
 #include "Async/Async.h"
+#include "Cockpit.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ImageUtils.h"
@@ -17,7 +18,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogHarisCamera, Log, All);
 
 namespace
 {
-	constexpr float FieldOfView = 70;       // degrees, across: as the scans
 	constexpr double FullEvery = 1 / 20.0;      // seconds
 	constexpr double SmallEvery = 1 / 5.0;  // for the small pictures from the wingmen
 	constexpr int32 Small = 640;            // pixels across
@@ -32,7 +32,6 @@ ALiveCamera::ALiveCamera()
 	Lens->bCaptureOnMovement = false;
 	Lens->bAlwaysPersistRenderingState = true; // it is a film, so each picture can build on the last
 	Lens->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
-	Lens->FOVAngle = FieldOfView;
 	FPostProcessSettings& Settings = Lens->PostProcessSettings;
 	Settings.bOverride_AutoExposureMethod = true;
 	Settings.AutoExposureMethod = AEM_Manual;
@@ -42,11 +41,16 @@ ALiveCamera::ALiveCamera()
 	Settings.AutoExposureBias = 0; // as the scans
 	Settings.bOverride_MotionBlurAmount = true;
 	Settings.MotionBlurAmount = 0;
+	Settings.BloomIntensity = 3; // for the night
 	Desk = MakeShared<FDesk, ESPMode::ThreadSafe>();
 }
 
 void ALiveCamera::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (Cockpit)
+	{
+		Cockpit->Destroy();
+	}
 	const double Seconds = FPlatformTime::Seconds() - Began;
 	if (Taken > 0 && Seconds > 0)
 	{
@@ -62,8 +66,9 @@ void ALiveCamera::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ALiveCamera::Want(double TiltDown, int32 Width, int32 Height)
+void ALiveCamera::Want(EView InView, double TiltDown, int32 Width, int32 Height)
 {
+	View = InView;
 	Tilt = FMath::Clamp(TiltDown, -90.0, 90.0);
 	Width = FMath::Clamp(Width, 64, 1920);
 	Height = FMath::Clamp(Height, 64, 1920);
@@ -122,6 +127,12 @@ void ALiveCamera::Heat(UMaterialInterface* Picture, UMaterialInterface* Dry)
 	bThermal = Picture != nullptr;
 }
 
+void ALiveCamera::Be(EStyle InStyle)
+{
+	Style = InStyle;
+	Lens->PostProcessSettings.bOverride_BloomIntensity = Style == EStyle::Night;
+}
+
 bool ALiveCamera::IsSmall() const
 {
 	return Film && Film->SizeX <= Small;
@@ -145,14 +156,35 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		Copy();
 	}
 	Fetch();
+	Seat.Sit(View, Tilt, *Vehicle, &Place, GetWorld()->GetDeltaSeconds());
+	if (View == EView::Cockpit && !Cockpit)
+	{
+		Cockpit = GetWorld()->SpawnActor<ACockpit>();
+		Cockpit->Fit(Vehicle->Kind(), false);
+	}
+	else if (View != EView::Cockpit && Cockpit)
+	{
+		Cockpit->Destroy();
+		Cockpit = nullptr;
+	}
+	if (Cockpit)
+	{
+		Cockpit->SetActorLocationAndRotation(Seat.Eye, Seat.Cabin);
+	}
 	if (Now >= Next && !bFrameTaken)
 	{
 		bFrameTaken = true;
 		const double Every = IsSmall() ? SmallEvery : FullEvery;
 		// In step with the clock, but without hurrying to catch up after a delay
 		Next = FMath::Max(Next + Every, Now);
-		Lens->SetWorldLocationAndRotation(Vehicle->GetActorLocation(), FRotator(-Tilt, Vehicle->GetActorRotation().Yaw, 0));
-		Lens->HiddenActors = { const_cast<AVehicle*>(Vehicle) };
+		Lens->SetWorldLocationAndRotation(Seat.Eye, Seat.Way);
+		Lens->FOVAngle = Seat.Field;
+		Lens->HiddenActors.Empty();
+		if (!Seat.bOwnShown)
+		{
+			Lens->HiddenActors.Add(const_cast<AVehicle*>(Vehicle));
+		}
+		ACockpit::HideAll(GetWorld(), Lens->HiddenActors, Cockpit);
 		// The camera sees that its last picture was too light or too dark, and makes up for some of it, but not at once
 		const float Light = Desk->Light;
 		if (bThermal || Light < 0)
@@ -169,13 +201,13 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		Lens->PostProcessSettings.AutoExposureBias = Bias + Opened;
 		if (Sensor)
 		{
-			Optics.Put(Sensor, Lens->GetComponentRotation(), Vehicle->Going(), Vehicle->Swinging(), bThermal ? 0.2 : Dark, FieldOfView, static_cast<double>(Film->SizeX) / Film->SizeY, FMath::Fmod(Now, 100.0) * 60);
+			Optics.Put(Sensor, { Seat.Way, Vehicle->Going(), Vehicle->Swinging(), Dark, Seat.Field, static_cast<double>(Film->SizeX) / Film->SizeY, Seat.Near, static_cast<float>(FMath::Fmod(Now, 100.0) * 60), Style });
 		}
 		Lens->CaptureSceneDeferred();
 		double Lat, Lng, Height;
-		Place.Whereabouts(Vehicle->GetActorLocation(), Lat, Lng, Height);
-		From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f"),
-			Lat, Lng, Height, FRotator::ClampAxis(Vehicle->GetActorRotation().Yaw + 90), Tilt);
+		Place.Whereabouts(Seat.Eye, Lat, Lng, Height);
+		From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f, \"fov\": %.1f, \"roll\": %.2f"),
+			Lat, Lng, Height, FRotator::ClampAxis(Seat.Way.Yaw + 90), -FRotator::NormalizeAxis(Seat.Way.Pitch), Seat.Field, FRotator::NormalizeAxis(Seat.Way.Roll));
 		// And where the others were in it, for their names: those ahead of the camera and within 500 m
 		FString Seen;
 		for (const auto& [Id, Other] : All)

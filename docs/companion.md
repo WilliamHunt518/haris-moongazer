@@ -49,7 +49,7 @@ HTTP and JSON, version 1. Refused in the online demo.
 | GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `conditions` and `camera` (see [Light and weather](#light-and-weather)), `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
 | GET | `/companion/update` | | What moves. Ask 10 or more times a second. |
 | POST | `/companion/scans/<id>` | `{picture, visible, through_fog, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
-| POST | `/companion/cameras/<agent>` | `{picture, lat, lng, height, heading, tilt, seen}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. The rest is optional, and says where the frame was drawn from: metres above the ground, degrees clockwise from north and degrees below level. `seen` lists the other vehicles in it, `{id, lat, lng, height}`, for their names. **404** when nobody is looking through that camera any more. |
+| POST | `/companion/cameras/<agent>` | `{picture, lat, lng, height, heading, tilt, fov, roll, seen}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. The rest is optional, and says where the frame was drawn from: metres above the ground, degrees clockwise from north and degrees below level. `seen` lists the other vehicles in it, `{id, lat, lng, height}`, for their names. **404** when nobody is looking through that camera any more. |
 | DELETE | `/companion` | | Disconnect. |
 | GET | `/companion` | | For anyone: `{protocol, connected, name}`. |
 | GET | `/companion/pictures/<id>`, `/companion/pictures/<id>/about` | | For the browser: the picture, and its drone, height, time and detections. |
@@ -92,7 +92,7 @@ A camera can also have a `mode`, the style of its picture, and a `view`, where i
 | `cockpit` | From the pilot's seat, wider than the nose camera. The page draws a head-up display over it |
 | `down` | Straight down, whatever the tilt |
 
-With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the camera really was, and `fov` how many degrees it sees from side to side when that isn't 70.
+With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the camera really was, and `fov` how many degrees it sees from side to side when that isn't 70. `roll` is how far the camera leans to the right, in degrees. The page's labels and horizon go by these. In `chase` and `cockpit` the companion takes `tilt` as looking up or down a little, with 25 in the middle.
 
 `detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target nothing stands in front of, from 0 to 1. `through_fog` is optional, and not used yet: how much of the target's light gets through the fog, from 0 to 1.
 

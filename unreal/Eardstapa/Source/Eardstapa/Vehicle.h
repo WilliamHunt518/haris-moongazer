@@ -1,12 +1,16 @@
 #pragma once
 
+#include "Attitude.h"
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Vehicle.generated.h"
 
 class UStaticMeshComponent;
 
-/** A drone, truck or boat, made of the engine's plain shapes, that glides to where HARIS last had it. */
+/**
+ * A drone, truck or boat, that glides to where HARIS last had it. The actor itself stays level: what leans is the body under it,
+ * as FAttitude says.
+ */
 UCLASS()
 class AVehicle : public AActor
 {
@@ -27,12 +31,16 @@ public:
 
 	FVector Going() const { return Pace; }       // centimetres a second
 	double Swinging() const { return Swing; }    // degrees a second, clockwise
+	FRotator Lean() const { return Attitude.Lean(); }
+	FAttitude::EKind Kind() const { return What; }
 
 private:
 	/** In metres from the middle of the drone, or for the others from the ground under it; X is forwards and Y to the right. */
 	UStaticMeshComponent* Part(const TCHAR* Shape, const FVector& At, const FVector& Metres, const FLinearColor& Colour, const FRotator& Turn = FRotator::ZeroRotator);
 	UStaticMeshComponent* Rod(const FVector& From, const FVector& To, double Thick, const FLinearColor& Colour);
-	void Glow(UStaticMeshComponent* On, const TCHAR* Material, const FLinearColor& Colour);
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> Body;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Blades; // of a drone: the rotors, two of which turn the other way
@@ -42,6 +50,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<class USpotLightComponent> Searchlight;
 
+	FAttitude Attitude;
+	FAttitude::EKind What = FAttitude::Ground;
 	FVector Pace = FVector::ZeroVector;
 	double Swing = 0;
 	FVector Goal = FVector::ZeroVector;

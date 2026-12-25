@@ -5,6 +5,9 @@
 class FJsonObject;
 class UMaterialInstanceDynamic;
 
+/** The style of a picture: `mode` in docs/companion.md, in the order that Sensor in Tools/make_look.py has them. */
+enum class EStyle : uint8 { Ordinary, Thermal, ThermalBlack, Night };
+
 /**
  * What makes the picture of a drone's camera less perfect than the window: `camera` in the scenario (docs/companion.md).
  * Each from 0, for none, to 1. The same for scans and live views; the drawing is Sensor in Tools/make_look.py.
@@ -28,6 +31,18 @@ struct FOptics
 	/** How long the shutter is open, in seconds. */
 	double Open(double Dark) const { return Blur * FMath::Lerp(1 / 30.0, 1 / 8.0, Dark); }
 
-	/** Going in cm/s, Turning in degrees a second, Dark from 0 by day to 1 at night, Field in degrees across. */
-	void Put(UMaterialInstanceDynamic* On, const FRotator& Way, const FVector& Going, double Turning, double Dark, double Field, double Aspect, float Seed) const;
+	/** One picture, and how the camera moves meanwhile. */
+	struct FShot
+	{
+		FRotator Way;
+		FVector Going = FVector::ZeroVector; // centimetres a second
+		double Turning = 0;                  // degrees a second, clockwise
+		double Dark = 0;                     // outside, from 0 by day to 1 at night
+		double Field = 70;                   // degrees across
+		double Aspect = 16 / 9.0;
+		double Near = 0;                     // what is nearer than this moves along with the camera, in centimetres
+		float Seed = 0;                      // for the noise
+		EStyle Style = EStyle::Ordinary;
+	};
+	void Put(UMaterialInstanceDynamic* On, const FShot& Shot) const;
 };

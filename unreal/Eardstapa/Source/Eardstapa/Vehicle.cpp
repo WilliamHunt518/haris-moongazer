@@ -3,19 +3,19 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "Parts.h"
 #include "Place.h"
+
+using Parts::Ball;
+using Parts::Cube;
+using Parts::Drum;
+using Parts::Glow;
 
 namespace
 {
 	// To be where HARIS last had it this long after the news. Longer than the news takes to come, so it never stops to wait
 	constexpr double Behind = 0.2; // seconds
-	constexpr double Spin = 1900;  // of the rotors, in degrees a second: slower than real ones, which would only flicker
 
-	const TCHAR* Cube = TEXT("/Engine/BasicShapes/Cube.Cube");
-	const TCHAR* Ball = TEXT("/Engine/BasicShapes/Sphere.Sphere");
-	const TCHAR* Drum = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
 	const FLinearColor Dark(0.02f, 0.02f, 0.025f);
 	const FLinearColor Glass(0.03f, 0.045f, 0.06f);
 }
@@ -24,43 +24,29 @@ AVehicle::AVehicle()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
+	Body->SetupAttachment(RootComponent);
 }
 
 UStaticMeshComponent* AVehicle::Part(const TCHAR* Shape, const FVector& At, const FVector& Metres, const FLinearColor& Colour, const FRotator& Turn)
 {
-	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(this);
-	Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
-	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")), this);
-	Material->SetVectorParameterValue(TEXT("Color"), Colour);
-	Component->SetMaterial(0, Material);
-	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Component->SetCustomDepthStencilValue(APlace::Vehicle);
-	Component->SetupAttachment(RootComponent);
-	Component->SetRelativeLocationAndRotation(At * 100, Turn);
-	Component->SetRelativeScale3D(Metres);
-	Component->RegisterComponent();
+	UStaticMeshComponent* Component = Parts::Add(Body, APlace::Vehicle, Shape, At, Metres, Colour, Turn);
+	Component->SetLightingChannels(true, true, false);
 	return Component;
 }
 
 UStaticMeshComponent* AVehicle::Rod(const FVector& From, const FVector& To, double Thick, const FLinearColor& Colour)
 {
-	return Part(Drum, (From + To) / 2, FVector(Thick, Thick, FVector::Dist(From, To)), Colour, FRotationMatrix::MakeFromZ(To - From).Rotator());
-}
-
-void AVehicle::Glow(UStaticMeshComponent* On, const TCHAR* Material, const FLinearColor& Colour)
-{
-	On->SetCastShadow(false);
-	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Look/%s.%s"), Material, Material), nullptr, LOAD_NoWarn))
-	{
-		UMaterialInstanceDynamic* Mine = UMaterialInstanceDynamic::Create(Made, this);
-		Mine->SetVectorParameterValue(TEXT("Color"), Colour);
-		On->SetMaterial(0, Mine);
-	}
+	UStaticMeshComponent* Component = Parts::Rod(Body, APlace::Vehicle, From, To, Thick, Colour);
+	Component->SetLightingChannels(true, true, false);
+	return Component;
 }
 
 void AVehicle::Shape(const FString& Kind)
 {
-	if (Kind == TEXT("air"))
+	What = Kind == TEXT("air") ? FAttitude::Air : Kind == TEXT("water") ? FAttitude::Water : FAttitude::Ground;
+	Attitude.Be(What);
+	if (What == FAttitude::Air)
 	{
 		// About the size of an M300
 		const FLinearColor Orange(0.9f, 0.3f, 0.03f), Grey(0.12f, 0.12f, 0.13f);
@@ -91,13 +77,14 @@ void AVehicle::Shape(const FString& Kind)
 			UStaticMeshComponent* Lamp = Part(Ball, Front, FVector(0.07), FLinearColor::White);
 			Glow(Lamp, TEXT("Lamp"), (Side < 0 ? Red : Green) * 60);
 			UPointLightComponent* Shine = NewObject<UPointLightComponent>(this);
-			Shine->SetupAttachment(RootComponent);
+			Shine->SetupAttachment(Body);
 			Shine->SetRelativeLocation(Front * 100 + FVector(0, 0, -4));
 			Shine->SetIntensityUnits(ELightUnits::Candelas);
 			Shine->SetIntensity(0.6f);
 			Shine->SetAttenuationRadius(300);
 			Shine->SetLightColor(Side < 0 ? Red : Green);
 			Shine->SetCastShadows(false);
+			Shine->SetLightingChannels(false, true, false); // on vehicles only, and not on the pilot's cockpit
 			Shine->RegisterComponent();
 			Lights.Append({ Lamp, Shine });
 		}
@@ -106,7 +93,7 @@ void AVehicle::Shape(const FString& Kind)
 		Lights.Add(Tail);
 		SetNight(false);
 	}
-	else if (Kind == TEXT("water"))
+	else if (What == FAttitude::Water)
 	{
 		const FLinearColor Red(0.8f, 0.1f, 0.05f), White(0.75f, 0.77f, 0.78f);
 		Part(Cube, FVector(-0.65, 0, 0.35), FVector(3.7, 1.9, 0.8), Red);
@@ -195,9 +182,11 @@ void AVehicle::Tick(float DeltaSeconds)
 		const double Fresh = FMath::Min(1.0, DeltaSeconds / 0.1); // without the small jumps of each news
 		Pace = FMath::Lerp(Pace, (GetActorLocation() - Was) / DeltaSeconds, Fresh);
 		Swing = FMath::Lerp(Swing, FMath::FindDeltaAngleDegrees(Yaw, GetActorRotation().Yaw) / DeltaSeconds, Fresh);
+		Attitude.Follow(Pace, GetActorRotation().Yaw, Swing, DeltaSeconds);
+		Body->SetRelativeRotation(Attitude.Lean());
 	}
 	for (int32 I = 0; I < Blades.Num(); ++I)
 	{
-		Blades[I]->AddRelativeRotation(FRotator(0, (I < 2 ? Spin : -Spin) * DeltaSeconds, 0));
+		Blades[I]->AddRelativeRotation(FRotator(0, (I < 2 ? 1 : -1) * Attitude.Spin() * DeltaSeconds, 0));
 	}
 }
