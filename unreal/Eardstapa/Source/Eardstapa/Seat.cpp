@@ -81,7 +81,9 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	}
 	else
 	{
-		Eye = bHelicopter ? At + FRotator(0, Points, 0).RotateVector(Helicopter::Camera * 100) : At;
+		// HARIS has the others at the height of the ground or the water, so theirs stands up on them
+		const FVector Mount = bAir ? FVector::ZeroVector : bHelicopter ? Helicopter::Camera * 100 : FVector(150, 0, Vehicle.Kind() == FAttitude::Water ? 220 : 230);
+		Eye = At + FRotator(0, Points, 0).RotateVector(Mount);
 		// The one that looks down can look up to 50 degrees ahead of that
 		Way = FRotator(View == EView::Down ? -90 + 2 * FMath::Clamp(25 - Tilt, 0.0, 25.0) : -Tilt, Points + Now.Pan, 0);
 	}

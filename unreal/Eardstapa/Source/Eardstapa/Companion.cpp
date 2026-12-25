@@ -584,8 +584,9 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 
 void ACompanion::WorkCameras()
 {
-	// The one that is flown goes first; the small ones take the frames it leaves
-	Cameras.ValueStableSort([](const ALiveCamera& One, const ALiveCamera& Other) { return !One.IsSmall() && Other.IsSmall(); });
+	// The one that is flown goes first. The small ones take the frames it leaves, the one that has waited longest before the
+	// others: with more cameras than frames, all of them get slower alike
+	Cameras.ValueStableSort([](const ALiveCamera& One, const ALiveCamera& Other) { return One.IsSmall() != Other.IsSmall() ? Other.IsSmall() : One.Due() < Other.Due(); });
 	bool bFrameTaken = false;
 	for (const auto& [Agent, Live] : Cameras)
 	{

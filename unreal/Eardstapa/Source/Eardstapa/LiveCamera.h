@@ -48,6 +48,9 @@ public:
 	bool IsThermal() const;
 	bool IsSmall() const;
 
+	/** When its next picture is due, in seconds of real time. */
+	double Due() const { return Next; }
+
 	/** Every frame, after the vehicle has moved. bFrameTaken is whether another camera draws its picture with this frame, as one
 	    is enough. Send gets the body of the request, and must be followed by Sent. */
 	void Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, bool& bFrameTaken, TFunctionRef<void(const FString& Body)> Send);

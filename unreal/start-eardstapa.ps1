@@ -169,6 +169,7 @@ if (-not $NoBrowser) { Start-Process $Haris; Write-Step "Opened $Haris in the br
 Write-Host ''
 Write-Host 'Try these scenarios in the browser:' -ForegroundColor Green
 Write-Host '  SwarmPilot_Demo.json          fly a drone by hand, through its live camera (P for other cameras, I for thermal and night)'
+Write-Host '  SwarmPilot_Helicopter.json    the same from a helicopter, with drones as wingmen'
 Write-Host '  SwarmPilot_FogAtDusk.json     the same in fog and rain at dusk'
 Write-Host '  Eardstapa_Test.json           scans on a clear day'
 Write-Host '  Eardstapa_FogAtDusk.json      scans in fog and rain at dusk'

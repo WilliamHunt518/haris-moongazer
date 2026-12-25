@@ -104,6 +104,10 @@ On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowe
 | Windermere | 96 | 76 |
 | Ambleside, a place built from the map | 88 | 77 |
 | With the live camera of one drone, any view or style (960 x 540, 20 pictures a second) | 60 to 68 | 42 to 54 |
+| Flying the helicopter, from its cockpit or from behind | 63 | 46 to 48 |
+| [Camera wall](#the-camera-wall) with 4 vehicles | 68 | 51 |
+| Camera wall with 9 vehicles | 55 to 57 | 44 to 47 |
+| Camera wall with 9 vehicles, one of them flown by hand | 50 | 45 |
 
 A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 ms. The flying page shows what the camera saw about 0.25 s before. After a drag with the mouse the picture starts to turn in 0.2 s and is there in 0.32 s. On a poor video link it is 0.7 s behind.
 
@@ -112,10 +116,11 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | File | |
 |---|---|
 | `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
-| `LiveCamera.cpp` | The view from a drone that is flown by hand, 20 pictures a second |
+| `LiveCamera.cpp` | The views from the vehicles: 20 pictures a second for one that is flown by hand, 5 for the small ones |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Viewer.cpp` | The mouse and keys of the window, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
+| `Helicopter.cpp` | The crewed helicopter, its cockpit and the dials in it |
 | `Vehicle.cpp`, `Attitude.cpp`, `Parts.cpp` | A quadcopter, truck or boat, put together from plain shapes, and how it leans |
 | `Seat.cpp`, `Cockpit.cpp` | Where the eye is in each view, and the cockpit |
 | `Optics.cpp` | The faults of a real camera |
@@ -204,6 +209,36 @@ In `chase` and `cockpit` the page puts green brackets round wingmen. On the lapt
 
 `Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit.
 
+## The helicopter
+
+With `SwarmPilot_Helicopter.json`, the vehicle that you fly by hand is a crewed light helicopter, 12 m long, and its wingmen are drones. It is a quadcopter again as soon as you hand it back. Any scenario can ask for it (see [Hand flight](../docs/hand-flight.md)).
+
+![The helicopter from behind](../docs/images/eardstapa/helicopter-chase.jpg)
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/helicopter-cockpit.jpg) The pilot sits on the right. Two wingmen are ahead | ![](../docs/images/eardstapa/helicopter-cockpit-night.jpg) At night the dials are dimmed |
+
+The dials work. From the right: speed in m/s (once round is 30), height above the ground in metres (once round is 100), and heading, with a needle that points north. On the left is a map with a green dot for each wingman: ahead is up, the ring is 25 m away, and a wingman further off than about 40 m stays at the edge. Drag down to look at the panel.
+
+Each wingman has a small green light on its back. In thermal pictures the engine, the exhausts and the rotor head are warm. Only the look changes: HARIS moves the helicopter just as it moves a drone. It is not solid either, so it never hides a target from a scan. Nobody is drawn in the seats.
+
+## The camera wall
+
+`cameras.html` on HARIS shows up to nine vehicles at once ([more](../docs/companion.md#the-camera-wall)).
+
+![Four vehicles with different views and styles](../docs/images/eardstapa/camera-wall.jpg)
+
+| Pictures | Size | Each arrives |
+|---|---|---|
+| 1 | 960 x 540 | 20 times a second |
+| 4 or 9 | 480 x 270 | 5 times a second |
+| 9, one of them flown by hand | 480 x 270, and 960 x 540 for the one that is flown | 3.8 times a second; the pilot still gets 20, of which the wall shows about 6 |
+
+Eardstapa draws at most one camera in each frame of its window. So all the cameras together can't have more pictures a second than the window has frames, about 50 on this laptop. The one that is flown goes first, and the others share what is left evenly.
+
+A vehicle has one camera. Two pictures of the same vehicle on the wall show the same view, whatever is chosen for each.
+
 ## Recorded flights
 
 [Recorded flights](../docs/recorded-flights.md) play in the window like a mission, with the whole way of each vehicle as a thin line in the air, a colour for each. The window follows the vehicle chosen on that page, until you choose another one, move or press F.
@@ -269,6 +304,7 @@ The second place, for `SeaAirLand/Windermere.json`: the lake at Bowness with Bel
 - **The world is empty and always in leaf.** No cars, animals, fences, walls, bridges or power lines, and no winter.
 - **A place ends after 1 km** each way from its middle, with nothing beyond.
 - **Thermal pictures are stand-ins**, not physics. Night vision is only a look as well.
+- **The helicopter is made of simple shapes**, and its cockpit has only what the pilot needs.
 - **How the drones lean is for the eye**: HARIS moves them simply.
 - **The window's own mouse and keys** have had little testing by a person; the flying page is tested with made-up mouse and keys.
 - **No sound.** And sunset, when sun and moon are both lit, hasn't been measured for speed.
