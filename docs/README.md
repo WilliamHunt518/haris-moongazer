@@ -16,6 +16,7 @@
 | [3D companion](companion.md) | The program that draws the mission in 3D and takes the scans, its protocol, and flying heights |
 | [Places](places.md) | Building any 2 km square for the 3D companion from a point on the map: the page, the command, the data and its limits |
 | [Flying one drone by hand](hand-flight.md) | Taking a simulated drone out of the swarm, flying it with wingmen, handing it back, and what is logged |
+| [Recorded flights](recorded-flights.md) | Watching a mission or a real flight again, on a page and in 3D; what is kept and where |
 | [SARD detector demo](sard-demo.md) | View Scans with real drone images and a trained person detector; model and images downloaded separately |
 | [Real vehicles](real-vehicles.md) | Real drones in a mission: the vehicle gateway, safety limits, the fake drone and the DJI app |
 | [Several drones over mLRS](mlrs-fleet.md) | A sketch for later: radios, addresses and limits for more than one real drone |

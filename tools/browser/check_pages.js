@@ -299,7 +299,7 @@ async function flight(browser) {
 }
 
 async function others(browser) {
-    const pages = [["index.html", "body"], ["sandbox.html", "#map_canvas"], ["deploy.html", "body"], ["fleet.html", "body"], ["watch.html", "body"], ["monitor.html", "body"], ["range.html", "body"], ["places.html", "body"], ["drone.html?id=UAV-1", "body"], ["studio.html", "body"]];
+    const pages = [["index.html", "body"], ["sandbox.html", "#map_canvas"], ["deploy.html", "body"], ["fleet.html", "body"], ["watch.html", "body"], ["monitor.html", "body"], ["range.html", "body"], ["places.html", "body"], ["drone.html?id=UAV-1", "body"], ["studio.html", "body"], ["recordings.html", "body"]];
     await Promise.all(pages.map(async ([where, part]) => {
         const page = await browser.newPage(), errors = [];
         watch(page, errors, new Set());

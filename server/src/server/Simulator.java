@@ -59,6 +59,8 @@ public class Simulator {
     private final FeedController feedController;
     private final CompanionController companionController;
     private final HandFlightController handFlightController;
+    private final server.controller.FlightRecorder flightRecorder;
+    private final server.controller.ReplayController replayController;
     private final server.vehicles.VehicleGateway vehicleGateway;
     private final server.vehicles.FieldMission fieldMission;
     private final EpisodeController episodeController;
@@ -114,6 +116,8 @@ public class Simulator {
         feedController = new FeedController(this);
         companionController = new CompanionController(this);
         handFlightController = new HandFlightController(this);
+        flightRecorder = new server.controller.FlightRecorder(this);
+        replayController = new server.controller.ReplayController(this);
         vehicleGateway = new server.vehicles.VehicleGateway(this);
         fieldMission = new server.vehicles.FieldMission(this);
         episodeController = new EpisodeController(this);
@@ -283,6 +287,7 @@ public class Simulator {
                 vehicleGateway.tick();
                 vehicleGateway.allocateForLateHandover();
                 handFlightController.tick();
+                flightRecorder.tick();
 
 
                 if (state.getAllocationStyle().equals("dynamic")) {
@@ -606,6 +611,7 @@ public class Simulator {
         LOGGER.info(String.format("%s; SVRST; Server temporarily reset ", getState().getTime()));
         imageController.reset();
         companionController.reset();
+        flightRecorder.finish();
         handFlightController.configure(null);
         scoutingController.reset();
         episodeController.reset();
@@ -702,6 +708,7 @@ public class Simulator {
         LOGGER.info(String.format("%s; SVRST; Server reset ", getState().getTime()));
         imageController.reset();
         companionController.reset();
+        flightRecorder.finish();
         handFlightController.configure(null);
         scoutingController.reset();
         episodeController.reset();
@@ -1388,6 +1395,14 @@ public class Simulator {
 
     public HandFlightController getHandFlightController() {
         return handFlightController;
+    }
+
+    public server.controller.FlightRecorder getFlightRecorder() {
+        return flightRecorder;
+    }
+
+    public server.controller.ReplayController getReplayController() {
+        return replayController;
     }
 
     public CompanionController getCompanionController() {
