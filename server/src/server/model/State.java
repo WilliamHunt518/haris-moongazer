@@ -273,7 +273,9 @@ public class State {
         if(item instanceof Target)
             add(targets, (Target) item);
         else if(item instanceof  Task) {
-            add(tasks, (Task) item);
+            synchronized (tasks) {
+                add(tasks, (Task) item);
+            }
             Simulator.instance.getScoreController().setTotalTasks(getTasks().size());
             // For programmed agents:
             for (Agent a : agents) {
@@ -294,7 +296,9 @@ public class State {
         if(item instanceof Target)
             remove(targets, (Target) item);
         else if(item instanceof  Task) {
-            remove(tasks, (Task) item);
+            synchronized (tasks) {
+                remove(tasks, (Task) item);
+            }
             for (Agent a : agents) {
                 if (a instanceof AgentHubProgrammed abs) {
                     abs.removeTaskFromUser((Task) item);

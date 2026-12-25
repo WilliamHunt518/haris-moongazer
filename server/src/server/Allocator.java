@@ -439,7 +439,12 @@ public class Allocator {
             }
         }
 
-        for(Task task : simulator.getState().getTasks())
+        // A copy: the mission may finish a task, and take it out of the list, while this request is still at work
+        List<Task> tasks;
+        synchronized (simulator.getState().getTasks()) {
+            tasks = new ArrayList<>(simulator.getState().getTasks());
+        }
+        for(Task task : tasks)
             if (!((task instanceof DeepScanTask) && ((DeepScanTask) task).isBeingWorked())) {
                 task.getAgents().clear();
             }
