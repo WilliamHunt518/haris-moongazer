@@ -144,6 +144,7 @@ public class CompanionController extends AbstractController {
         m.put("centre", at(state.getGameCentre()));
         m.put("hub", at(state.getHubLocation()));
         m.put("terrain", state.getTerrainFile());
+        if (state.getConditions() != null) m.put("conditions", state.getConditions());
         List<Map<String, Object>> targets = new ArrayList<>();
         synchronized (state.getTargets()) {
             for (Target target : state.getTargets()) {

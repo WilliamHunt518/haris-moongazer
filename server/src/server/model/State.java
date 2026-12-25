@@ -93,6 +93,7 @@ public class State {
     private double uncertaintyRadius = 0;
     private double communicationRange = 0;
     private Map<String, Object> handFlight;         // Limits when drones can be flown by hand in this scenario, or null
+    private Map<String, Double> conditions;         // Scenario "conditions": hour, fog, rain and cloud for the 3D companion, or null
     private Double flyingHeight;                    // Scenario "flyingHeight": metres above the ground for simulated drones, or null
     private boolean communicationConstrained = false;
     private double successChance;
@@ -175,6 +176,7 @@ public class State {
         communicationConstrained = false;
         communicationRange = 0;
         flyingHeight = null;
+        conditions = null;
         allocationMethod = "maxsum";
         flockingEnabled = false;
         uncertaintyRadius = 0;
@@ -977,6 +979,15 @@ public class State {
 
     public void setFlyingHeight(Double flyingHeight) {
         this.flyingHeight = flyingHeight;
+    }
+
+    /** The light and weather a 3D companion should draw, or null when the scenario doesn't say. */
+    public Map<String, Double> getConditions() {
+        return conditions;
+    }
+
+    public void setConditions(Map<String, Double> conditions) {
+        this.conditions = conditions;
     }
 
     public String getTerrainFile() {

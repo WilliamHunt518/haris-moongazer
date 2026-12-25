@@ -46,7 +46,7 @@ HTTP and JSON, version 1. Refused in the online demo.
 | Method | Path | Body | Purpose |
 |---|---|---|---|
 | POST | `/companion` | `{protocol: 1, name}` | Connect. Needs the header `X-Companion: 1`, which web pages on other sites can't send. Answers `{protocol, token}`; send the token as `X-Companion-Token` from then on. **409** while another companion is connected. |
-| GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
+| GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `conditions` (see [Light and weather](#light-and-weather)), `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
 | GET | `/companion/update` | | What moves. Ask 10 or more times a second. |
 | POST | `/companion/scans/<id>` | `{picture, visible, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
 | POST | `/companion/cameras/<agent>` | `{picture}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. **404** when nobody is looking through that camera any more. |
@@ -82,6 +82,16 @@ While somebody [flies a drone by hand](hand-flight.md), an update also lists the
 `detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target can be seen, from 0 to 1.
 
 `real` and `visible` are the truth. They go to the companion and the log only, and never with a picture to the operator's page.
+
+## Light and weather
+
+`conditions` in the scenario says what the companion should draw. Every part is optional:
+
+```json
+"conditions": { "hour": 17.5, "fog": 0.4, "rain": 0.2, "cloud": 0.8 }
+```
+
+`hour` is the time of day from 0 to 24, and the sun stands where it would at that hour. `fog`, `rain` and `cloud` go from 0 (none) to 1 (as heavy as the companion can draw). The companion reads them with the world. They change what its cameras see and nothing else: drones fly as they would in clear weather. Without the key the companion draws a clear day at noon.
 
 ## Log
 

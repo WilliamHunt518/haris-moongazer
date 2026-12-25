@@ -58,6 +58,7 @@ The scenarios in `server/web/scenarios/` are working examples. `AllUITest.json` 
 | `tickRate` | number | 10 | Engine updates per simulated second, from 2 to 30. Use 5 for the original feel. The operator can change it with the slider. |
 | `simSpeed` | number | 0.5 | Starting speed in simulated seconds per real second, from 0.25 to 8. The study scenarios set 1.0 so they run in real time. The operator can change it with the slider. |
 | `flyingHeight` | number | none | How high simulated drones fly, in metres above the ground, from 1 to 120. Only the [3D companion](companion.md#flying-height) uses it. |
+| `conditions` | object | none | The light and weather that the [3D companion](companion.md#light-and-weather) draws: `hour` (0 to 24) and `fog`, `rain`, `cloud` (0 to 1). The mission itself runs the same. |
 | `page` | string | `sandbox.html` | The page the launcher opens after loading the scenario, e.g. `studio.html?view=strategic` for a [HARIS Studio](studio.md) interface. |
 
 ## Agents, hub and objects

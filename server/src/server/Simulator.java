@@ -1076,6 +1076,15 @@ public class Simulator {
                 state.setFlyingHeight(Math.max(1, Math.min(120, h)));
             }
 
+            // What a 3D companion draws: the hour of the day, and fog, rain and cloud from 0 to 1. The mission itself is not changed
+            if (GsonUtils.getValue(obj, "conditions") instanceof Map<?, ?> c) {
+                Map<String, Double> conditions = new LinkedHashMap<>();
+                if (c.get("hour") instanceof Double h) conditions.put("hour", Math.max(0, Math.min(24, h)));
+                for (String k : new String[]{"fog", "rain", "cloud"})
+                    if (c.get(k) instanceof Double v) conditions.put(k, Math.max(0, Math.min(1, v)));
+                state.setConditions(conditions);
+            }
+
             boolean containsProgrammed = false;
             List<Object> agentsJson = GsonUtils.getValue(obj, "agents");
             if (agentsJson != null) {
