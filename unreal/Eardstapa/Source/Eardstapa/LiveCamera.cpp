@@ -6,6 +6,7 @@
 #include "ImageUtils.h"
 #include "Misc/Base64.h"
 #include "Modules/ModuleManager.h"
+#include "Place.h"
 #include "RHIGPUReadback.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
@@ -83,7 +84,12 @@ void ALiveCamera::Want(double TiltDown, int32 Width, int32 Height)
 	});
 }
 
-void ALiveCamera::Work(AActor* Vehicle, TFunctionRef<void(const FString& Body)> Send)
+void ALiveCamera::Expose(float Bias)
+{
+	Lens->PostProcessSettings.AutoExposureBias = Bias;
+}
+
+void ALiveCamera::Work(AActor* Vehicle, const APlace& Place, TFunctionRef<void(const FString& Body)> Send)
 {
 	if (!Film || !Vehicle)
 	{
@@ -103,6 +109,10 @@ void ALiveCamera::Work(AActor* Vehicle, TFunctionRef<void(const FString& Body)> 
 		Lens->SetWorldLocationAndRotation(Vehicle->GetActorLocation(), FRotator(-Tilt, Vehicle->GetActorRotation().Yaw, 0));
 		Lens->HiddenActors = { Vehicle };
 		Lens->CaptureSceneDeferred();
+		double Lat, Lng, Height;
+		Place.Whereabouts(Vehicle->GetActorLocation(), Lat, Lng, Height);
+		From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f"),
+			Lat, Lng, Height, FRotator::ClampAxis(Vehicle->GetActorRotation().Yaw + 90), Tilt);
 		bDrawn = true;
 	}
 	if (!bSending)
@@ -140,6 +150,7 @@ void ALiveCamera::Copy()
 		{
 			continue;
 		}
+		Tray.From = From;
 		Tray.bBusy = true;
 		ENQUEUE_RENDER_COMMAND(HarisCameraCopy)([Mine = Desk, &Tray, From = Film->GameThread_GetRenderTargetResource()](FRHICommandListImmediate& RHICmdList)
 		{
@@ -187,13 +198,14 @@ void ALiveCamera::Fetch()
 			}
 			Ready->Copy->Unlock();
 		}
+		FString Where = MoveTemp(Ready->From);
 		// Free for the next one while the JPEG is made
 		Ready->bBusy = false;
 		if (Pixels.IsEmpty())
 		{
 			return;
 		}
-		Async(EAsyncExecution::ThreadPool, [Mine, Width, Height, Pixels = MoveTemp(Pixels)]() mutable
+		Async(EAsyncExecution::ThreadPool, [Mine, Width, Height, Where = MoveTemp(Where), Pixels = MoveTemp(Pixels)]() mutable
 		{
 			for (FColor& Pixel : Pixels)
 			{
@@ -202,7 +214,7 @@ void ALiveCamera::Fetch()
 			TArray64<uint8> Jpeg;
 			if (FImageUtils::CompressImage(Jpeg, TEXT("jpg"), FImageView(Pixels.GetData(), Width, Height), Quality))
 			{
-				FString Body = TEXT("{\"picture\": \"") + FBase64::Encode(Jpeg.GetData(), static_cast<uint32>(Jpeg.Num())) + TEXT("\"}");
+				FString Body = TEXT("{") + Where + TEXT(", \"picture\": \"") + FBase64::Encode(Jpeg.GetData(), static_cast<uint32>(Jpeg.Num())) + TEXT("\"}");
 				FScopeLock Hold(&Mine->Lock);
 				Mine->Body = MoveTemp(Body);
 			}

@@ -58,6 +58,7 @@ ACompanion::ACompanion()
 	Camera->SetupAttachment(RootComponent);
 	Camera->bCaptureEveryFrame = false;
 	Camera->bCaptureOnMovement = false;
+	Camera->bAlwaysPersistRenderingState = true; // without it the engine leaves out the exposure and the rain
 	Camera->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
 	Camera->FOVAngle = FieldOfView;
 	OpenEyes(Camera->PostProcessSettings);
@@ -86,39 +87,137 @@ void ACompanion::EndPlay(const EEndPlayReason::Type Reason)
 
 void ACompanion::MakeLight()
 {
-	UDirectionalLightComponent* Sun = NewObject<UDirectionalLightComponent>(this);
+	Sun = NewObject<UDirectionalLightComponent>(this);
 	Sun->SetMobility(EComponentMobility::Movable);
 	Sun->SetupAttachment(RootComponent);
-	Sun->SetWorldRotation(FRotator(-42, -60, 0)); // a south-westerly afternoon
-	Sun->SetIntensity(3);
 	Sun->bAtmosphereSunLight = true;
-	Sun->LightSourceAngle = 2.f; // wider than the real sun's 0.5: softer edges to the shadows
 	Sun->RegisterComponent();
-	USkyAtmosphereComponent* Air = NewObject<USkyAtmosphereComponent>(this);
+	Moon = NewObject<UDirectionalLightComponent>(this);
+	Moon->SetMobility(EComponentMobility::Movable);
+	Moon->SetupAttachment(RootComponent);
+	Moon->SetWorldRotation(FRotator(-50, -60, 0)); // always high in the south
+	Moon->SetLightColor(FLinearColor(0.62f, 0.77f, 1));
+	Moon->LightSourceAngle = 2.f;
+	Moon->bAtmosphereSunLight = true;
+	Moon->AtmosphereSunLightIndex = 1;
+	Moon->SetVisibility(false);
+	Moon->RegisterComponent();
+	Air = NewObject<USkyAtmosphereComponent>(this);
 	Air->SetupAttachment(RootComponent);
-	// The sun here is far dimmer than the real one, to suit the exposure; without this the sky is that of dusk
-	Air->SkyLuminanceFactor = FLinearColor(3.6f, 3.1f, 2.5f);
 	Air->RegisterComponent();
 	USkyLightComponent* Sky = NewObject<USkyLightComponent>(this);
 	Sky->SetMobility(EComponentMobility::Movable);
 	Sky->SetupAttachment(RootComponent);
 	Sky->bRealTimeCapture = true;
 	Sky->RegisterComponent();
-	UExponentialHeightFogComponent* Haze = NewObject<UExponentialHeightFogComponent>(this);
+	Haze = NewObject<UExponentialHeightFogComponent>(this);
 	Haze->SetupAttachment(RootComponent);
-	// Enough to pale the far side of the place, not to hide it
-	Haze->SetFogDensity(0.009f);
-	Haze->SetFogHeightFalloff(0.05f);
-	Haze->SetStartDistance(8000); // none between a low drone and the ground under it
-	Haze->SetFogInscatteringColor(FLinearColor(0.16f, 0.2f, 0.25f));
 	Haze->RegisterComponent();
-	// A steady exposure for the window too, but lighter: the same numbers come out darker there than in the scans
-	UPostProcessComponent* Eyes = NewObject<UPostProcessComponent>(this);
+	Eyes = NewObject<UPostProcessComponent>(this);
 	Eyes->SetupAttachment(RootComponent);
 	Eyes->bUnbound = true;
 	OpenEyes(Eyes->Settings);
-	Eyes->Settings.AutoExposureBias = 1.2f;
 	Eyes->RegisterComponent();
+	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Rain.Rain"), nullptr, LOAD_NoWarn))
+	{
+		Rain = UMaterialInstanceDynamic::Create(Made, this);
+	}
+	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Clouds.Clouds"), nullptr, LOAD_NoWarn))
+	{
+		Clouds = UMaterialInstanceDynamic::Create(Made, this);
+		Dome = NewObject<UStaticMeshComponent>(this);
+		Dome->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+		Dome->SetMaterial(0, Clouds);
+		Dome->SetupAttachment(RootComponent);
+		Dome->SetWorldScale3D(FVector(20000)); // 10 km around
+		Dome->SetCastShadow(false);
+		Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Dome->SetVisibility(false);
+		Dome->RegisterComponent();
+	}
+	SetWeather(nullptr, 0);
+}
+
+void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
+{
+	double Hour = -1, Fog = 0, Wet = 0, Cloud = 0;
+	const TSharedPtr<FJsonObject>* Conditions = nullptr; // an older HARIS, and most scenarios, don't send it
+	if (World && World->TryGetObjectField(TEXT("conditions"), Conditions))
+	{
+		(*Conditions)->TryGetNumberField(TEXT("hour"), Hour);
+		(*Conditions)->TryGetNumberField(TEXT("fog"), Fog);
+		(*Conditions)->TryGetNumberField(TEXT("rain"), Wet);
+		(*Conditions)->TryGetNumberField(TEXT("cloud"), Cloud);
+	}
+	Fog = FMath::Clamp(Fog, 0.0, 1.0);
+	Wet = FMath::Clamp(Wet, 0.0, 1.0);
+	Cloud = FMath::Clamp(Cloud, 0.0, 1.0);
+
+	// Where the sun stands on 21 March or 23 September, by the sun's own clock (12 is when it is highest). Without an hour, a
+	// little after noon
+	FRotator Rays(-42, -60, 0);
+	if (Hour >= 0)
+	{
+		const double Turned = FMath::DegreesToRadians((Hour - 12) * 15), North = FMath::DegreesToRadians(Lat);
+		Rays = FVector(FMath::Sin(Turned), -FMath::Sin(North) * FMath::Cos(Turned), -FMath::Cos(North) * FMath::Cos(Turned)).Rotation();
+	}
+	const double Up = -Rays.Pitch; // degrees above the horizon
+	// The moon comes up as the sun goes down, and gives just enough to fly by
+	const double Night = FMath::Clamp((6 - Up) / 12, 0.0, 1.0);
+	const double Day = FMath::Clamp(FMath::Pow(FMath::Max(0.0, (Up + 6) / 42), 1.2), 0.05, 1.0);
+	Sun->SetVisibility(Up > -8);
+	Sun->SetWorldRotation(Rays);
+	Sun->SetIntensity(3 * (1 - 0.93 * Cloud));
+	Moon->SetVisibility(Night > 0);
+	Moon->SetIntensity(0.2 * Night * (1 - 0.93 * Cloud));
+	Sun->SetLightSourceAngle(2 + 6 * Cloud); // wider than the real sun's 0.5: softer edges to the shadows, and more so through cloud
+	// The sun here is far dimmer than the real one, to suit the exposure; without this the sky is that of dusk. It dims with the
+	// sun, which cloud must not do twice
+	Air->SetSkyLuminanceFactor(FLinearColor(3.6f, 3.1f, 2.5f) * static_cast<float>(1 / (1 - 0.93 * Cloud)));
+	const FLinearColor Grey = FLinearColor(0.5f, 0.54f, 0.6f) * static_cast<float>(Day * (1 - 0.35 * Wet));
+	if (Dome)
+	{
+		Dome->SetVisibility(Cloud > 0);
+		Clouds->SetScalarParameterValue(TEXT("Amount"), Cloud);
+		Clouds->SetVectorParameterValue(TEXT("Light"), Grey);
+	}
+	// Without fog, enough to pale the far side of the place and none between a low drone and the ground under it. With all of it,
+	// things are lost from sight at some 60 m
+	Haze->SetFogDensity(0.009 * FMath::Pow(1 / 0.009, FMath::Pow(Fog, 0.8)));
+	Haze->SetFogHeightFalloff(0.05f);
+	Haze->SetStartDistance(Fog > 0 ? 0 : 8000);
+	const float Thick = FMath::Min(1.0, 2 * FMath::Max(Fog, Cloud));
+	Haze->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor::White * (1 - Thick)); // the sky as it is behind the cloud
+	Haze->SetFogInscatteringColor(FMath::Lerp(FLinearColor(0.16f, 0.2f, 0.25f) * static_cast<float>(Day), Grey * 0.6f, Thick));
+	// Cameras open up in the dark, though not so far that night looks like day. The window is lighter than the scans, as the
+	// same numbers come out darker there
+	const float Bias = FMath::Clamp((12 - Up) / 18, 0.0, 1.0) * 1.8 + 0.3 * Cloud;
+	Camera->PostProcessSettings.AutoExposureBias = Bias;
+	Eyes->Settings.AutoExposureBias = 1.2f + Bias;
+	Eyes->Settings.WeightedBlendables.Array.Empty();
+	if (Rain && Wet > 0)
+	{
+		Rain->SetScalarParameterValue(TEXT("Amount"), Wet);
+		Rain->SetVectorParameterValue(TEXT("Light"), FLinearColor(0.75f, 0.8f, 0.86f) * static_cast<float>(0.2 + 0.8 * FMath::Sqrt(Day)));
+		Eyes->Settings.AddBlendable(Rain, 1); // it reaches the scans and the live cameras too
+	}
+	if (Place)
+	{
+		Place->SetWet(FMath::Sqrt(Wet));
+	}
+	if (Conditions)
+	{
+		UE_LOG(LogHaris, Display, TEXT("Weather: hour %.1f (sun %.0f degrees up), fog %.2f, rain %.2f, cloud %.2f"), Hour, Up, Fog, Wet, Cloud);
+	}
+}
+
+double ACompanion::ThroughFog(const FVector& From, const FVector& To) const
+{
+	// As the engine works it out (HeightFogCommon.ush)
+	const double Length = FMath::Max(0.0, FVector::Dist(From, To) - Haze->StartDistance), Fall = Haze->FogHeightFalloff / 1000;
+	const double Here = Haze->FogDensity / 1000 * FMath::Pow(2.0, -Fall * (From.Z - Haze->GetComponentLocation().Z)), Drop = Fall * (To.Z - From.Z);
+	const double Mean = FMath::Abs(Drop) > 0.01 ? (1 - FMath::Pow(2.0, -Drop)) / Drop : FMath::Loge(2.0);
+	return FMath::Pow(2.0, -Here * Mean * Length);
 }
 
 void ACompanion::Say(const FString& Text, bool bWrong) const
@@ -348,6 +447,8 @@ void ACompanion::ReadWorld(const TSharedPtr<FJsonObject>& World)
 		}
 	}
 
+	SetWeather(World, Lat);
+
 	for (AActor* Marker : Markers)
 	{
 		Marker->Destroy();
@@ -392,6 +493,7 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 			{
 				Live = GetWorld()->SpawnActor<ALiveCamera>();
 			}
+			Live->Expose(Camera->PostProcessSettings.AutoExposureBias);
 			Live->Want(Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
 		}
 	}
@@ -410,11 +512,11 @@ void ACompanion::WorkCameras()
 	for (const auto& [Agent, Live] : Cameras)
 	{
 		const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Agent);
-		if (!Vehicle)
+		if (!Vehicle || !Place)
 		{
 			continue;
 		}
-		Live->Work(*Vehicle, [this, &Agent, &Live](const FString& Body)
+		Live->Work(*Vehicle, *Place, [this, &Agent, &Live](const FString& Body)
 		{
 			// 404 means that it is no longer wanted: the next update will say so too
 			Ask(TEXT("POST"), TEXT("/companion/cameras/") + Agent, Body, [Eye = TWeakObjectPtr<ALiveCamera>(Live)](int32 Status, const TSharedPtr<FJsonObject>&)
@@ -455,6 +557,7 @@ void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 	{
 		Camera->HiddenActors.Add(Own->Get());
 	}
+	Camera->bCameraCutThisFrame = true; // nothing of the scan before
 	Camera->CaptureScene();
 	TArray<FColor> Pixels;
 	if (!Film->GameThread_GetRenderTargetResource()->ReadPixels(Pixels))
@@ -469,16 +572,19 @@ void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 	TArray64<uint8> Jpeg;
 	FImageUtils::CompressImage(Jpeg, TEXT("jpg"), FImageView(Pixels.GetData(), Width, Height), 90);
 
-	// Where the target is in the picture, and how much of it nothing stands in front of
+	// Where the target is in the picture, and how much of it nothing stands in front of: walls, roofs and trees, leaf by leaf
+	constexpr int32 Across = 15;
 	const TSharedPtr<FJsonObject> At = Scan->GetObjectField(TEXT("targetAt"));
 	const FVector Middle = Place->Locate(At->GetNumberField(TEXT("lat")), At->GetNumberField(TEXT("lng")), 0.3);
 	const FTransform View(Down, Eye);
 	const double Wide = FMath::Tan(FMath::DegreesToRadians(FieldOfView / 2.0)), Tall = Wide * Height / Width;
 	double Left = 1, Top = 1, Right = 0, Bottom = 0;
 	int32 Clear = 0;
-	for (int32 I = 0; I < 9; ++I)
+	FCollisionQueryParams Look;
+	Look.bTraceComplex = true;
+	for (int32 I = 0; I < Across * Across; ++I)
 	{
-		const FVector Point = Middle + FVector(I % 3 - 1, I / 3 - 1, 0) * MarkerMetres * 50;
+		const FVector Point = Middle + FVector(2.0 * (I % Across) / (Across - 1) - 1, 2.0 * (I / Across) / (Across - 1) - 1, 0) * MarkerMetres * 50;
 		const FVector P = View.InverseTransformPosition(Point); // X ahead, Y right, Z up, as the camera has it
 		if (P.X <= 1)
 		{
@@ -490,7 +596,7 @@ void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 		Top = FMath::Min(Top, V);
 		Bottom = FMath::Max(Bottom, V);
 		FHitResult Hit;
-		if (U >= 0 && U <= 1 && V >= 0 && V <= 1 && !GetWorld()->LineTraceSingleByChannel(Hit, Eye, Point, ECC_Visibility))
+		if (U >= 0 && U <= 1 && V >= 0 && V <= 1 && !GetWorld()->LineTraceSingleByChannel(Hit, Eye, Point, ECC_Visibility, Look))
 		{
 			++Clear;
 		}
@@ -500,7 +606,7 @@ void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 	Right = FMath::Clamp(Right, 0.0, 1.0);
 	Bottom = FMath::Clamp(Bottom, 0.0, 1.0);
 	const FString Found = Clear == 0 ? FString() : FString::Printf(TEXT("{\"label\": \"marker\", \"score\": 1.0, \"box\": [%.5f, %.5f, %.5f, %.5f]}"), Left, Top, Right - Left, Bottom - Top);
-	const FString Body = FString::Printf(TEXT("{\"visible\": %.3f, \"detections\": [%s], \"picture\": \""), Clear / 9.0, *Found) + FBase64::Encode(Jpeg.GetData(), static_cast<uint32>(Jpeg.Num())) + TEXT("\"}");
+	const FString Body = FString::Printf(TEXT("{\"visible\": %.3f, \"through_fog\": %.3f, \"detections\": [%s], \"picture\": \""), static_cast<double>(Clear) / (Across * Across), ThroughFog(Eye, Middle), *Found) + FBase64::Encode(Jpeg.GetData(), static_cast<uint32>(Jpeg.Num())) + TEXT("\"}");
 	const FString Id = Scan->GetStringField(TEXT("id"));
 	Ask(TEXT("POST"), TEXT("/companion/scans/") + Id, Body, [this, Id](int32 Status, const TSharedPtr<FJsonObject>&)
 	{

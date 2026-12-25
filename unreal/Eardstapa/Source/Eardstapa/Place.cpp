@@ -51,13 +51,21 @@ UMaterialInterface* APlace::Look(const FString& Name, const FLinearColor& Colour
 	{
 		return Coloured(Colour);
 	}
-	if (!bBuilding)
-	{
-		return Made;
-	}
 	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Made, this);
-	Material->SetVectorParameterValue(TEXT("Color"), Colour);
+	if (bBuilding)
+	{
+		Material->SetVectorParameterValue(TEXT("Color"), Colour);
+	}
+	CanBeWet.Add(Material);
 	return Material;
+}
+
+void APlace::SetWet(float Wet)
+{
+	for (UMaterialInstanceDynamic* Material : CanBeWet)
+	{
+		Material->SetScalarParameterValue(TEXT("Wet"), Wet); // the water has no such setting, which does no harm
+	}
 }
 
 UInstancedStaticMeshComponent* APlace::Instances(UStaticMesh* Shape, bool bBlocksView)
@@ -189,17 +197,16 @@ bool APlace::Load(const FString& File, FString& Why)
 		Crowns.Add(FTransform(FRotator::ZeroRotator, FVector(T.X, T.Y, T.Ground + T.Height * 0.6), FVector(T.Crown / 50, T.Crown / 50, T.Height * 0.8 / 100)));
 		Trunks.Add(FTransform(FRotator::ZeroRotator, FVector(T.X, T.Y, T.Ground + T.Height * 0.15), FVector(0.004 * T.Height / 20, 0.004 * T.Height / 20, T.Height * 0.4 / 100)));
 	}
-	// The plain crowns still decide what a tree hides from the camera, whether they are drawn or not
-	UInstancedStaticMeshComponent* Plain = Instances(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")), true);
-	Plain->SetMaterial(0, Coloured(FLinearColor(0.035f, 0.09f, 0.02f)));
-	Plain->SetVisibility(Kinds.IsEmpty());
-	Plain->AddInstances(Crowns, false);
+	// What a tree hides from the camera is what is drawn of it: each leaf can be hit
 	for (int32 Kind = 0; Kind < Kinds.Num(); ++Kind)
 	{
-		Instances(Kinds[Kind], false)->AddInstances(Leafy[Kind], false);
+		Instances(Kinds[Kind], true)->AddInstances(Leafy[Kind], false);
 	}
 	if (Kinds.IsEmpty())
 	{
+		UInstancedStaticMeshComponent* Plain = Instances(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")), true);
+		Plain->SetMaterial(0, Coloured(FLinearColor(0.035f, 0.09f, 0.02f)));
+		Plain->AddInstances(Crowns, false);
 		UInstancedStaticMeshComponent* Stems = Instances(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")), false);
 		Stems->SetMaterial(0, Coloured(FLinearColor(0.08f, 0.05f, 0.03f)));
 		Stems->AddInstances(Trunks, false);
@@ -224,6 +231,13 @@ FVector APlace::Locate(double Lat, double Lng, double Height) const
 	const double X = (Lng - CentreLng) * MetresPerDegree * FMath::Cos(FMath::DegreesToRadians(CentreLat)) * 100;
 	const double Y = (CentreLat - Lat) * MetresPerDegree * 100;
 	return FVector(X, Y, GroundAt(X, Y) + Height * 100);
+}
+
+void APlace::Whereabouts(const FVector& At, double& Lat, double& Lng, double& Height) const
+{
+	Lng = CentreLng + At.X / (MetresPerDegree * FMath::Cos(FMath::DegreesToRadians(CentreLat)) * 100);
+	Lat = CentreLat - At.Y / (MetresPerDegree * 100);
+	Height = (At.Z - GroundAt(At.X, At.Y)) / 100;
 }
 
 double APlace::GroundAt(double X, double Y) const

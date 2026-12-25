@@ -70,6 +70,37 @@ float a = noise_h(q + t) + 0.5 * noise_h(q * 2.7 - t), x = noise_h(q + t + float
 return normalize(float3((a - x) * 0.35 * w, (a - y) * 0.35 * w, 1));
 """
 
+# Rain: darker, smoother, and with puddles where the material has them. W is 0 when dry, and then nothing changes
+WET = """
+float pool = PUDDLES * smoothstep(0.52, 0.6, rough_h(P.xy / 3.5 + 5)) * smoothstep(0.1, 0.5, W);
+return float4(A.rgb * lerp(1, lerp(0.55, 0.4, pool), W), lerp(A.a, lerp(0.55, 0.08, pool), W));
+"""
+PUDDLES = {"Ground": 0.0, "Road": 1.0, "Track": 1.0, "Building": 0.0}
+# Clouds on a dome: S is the sky behind them, D the sun's disc, L how light the clouds are, K how much of the sky they cover
+CLOUDS = """
+float3 d = normalize(P - E);
+float2 q = d.xy / (max(d.z, 0) + 0.15) * 1.6 + T * 0.004;
+float n = 0.7 * rough_h(q) + 0.3 * rough_h(q * 3.7 + 11);
+float cover = saturate(smoothstep(1.02 - 1.1 * K, 1.32 - 1.1 * K, n));
+return lerp(S + D, L * (0.78 + 0.45 * rough_h(q * 1.4 + 40)), cover);
+"""
+# Rain in front of any camera: drops falling through five round curtains about it, hidden behind whatever is nearer. In metres
+RAIN = """
+float3 d = P - E; float depth = length(d); d /= max(depth, 0.001);
+float level = max(length(d.xy), 0.001), around = atan2(d.y, d.x) / 6.28318 + 0.5, pixel = 1.4 * View.ViewSizeAndInvSize.z / level, wet = 0;
+for (int i = 0; i < 5; i++) {
+  float r = 1.3 * pow(1.9, i);
+  if (r / level > depth) break;
+  float n = floor(6.28318 * r / 0.09), u = around * n + 0.37 * i, z = (E.z + r * d.z / level + T * 8.5) / 1.5, id = floor(u);
+  z += hash_h(float2(id, i * 7 + 3)) * 19;
+  float row = floor(z), part = frac(z), on = step(hash_h(float2(id + i * 131, row)), 0.05 + 0.45 * K) * step(0.001, K);
+  float broad = pixel * n / 6.28318, wide = max(0.05, broad);
+  float x = abs(frac(u) - 0.5) / wide;
+  wet += on * saturate(1.2 - x) * smoothstep(0, 0.08, part) * smoothstep(0.42, 0.2, part) * min(1, 1.6 * 0.05 / wide + 0.12);
+}
+return lerp(C.rgb, L, saturate(wet) * 0.55);
+"""
+
 
 def fresh(name):
     path = FOLDER + "/" + name
@@ -116,6 +147,9 @@ def material(name, text, extra=(), usage=(), **settings):
     if "C" in extra:
         sources["C"] = node(m, unreal.MaterialExpressionVectorParameter, parameter_name="Color", default_value=unreal.LinearColor(0.4, 0.33, 0.27, 1))
     c = code(m, text, unreal.CustomMaterialOutputType.CMOT_FLOAT4, sources)
+    wetness = node(m, unreal.MaterialExpressionScalarParameter, parameter_name="Wet", default_value=0.0) if name in PUDDLES else None
+    if wetness:
+        c = code(m, WET.replace("PUDDLES", str(PUDDLES[name])), unreal.CustomMaterialOutputType.CMOT_FLOAT4, {"P": plain, "A": c, "W": wetness})
     rgb = node(m, unreal.MaterialExpressionComponentMask, r=True, g=True, b=True, a=False)
     rough = node(m, unreal.MaterialExpressionComponentMask, r=False, g=False, b=False, a=True)
     for n in (rgb, rough):
@@ -127,14 +161,45 @@ def material(name, text, extra=(), usage=(), **settings):
         lib.connect_material_property(code(m, RIPPLES, unreal.CustomMaterialOutputType.CMOT_FLOAT3, {"P": plain, "T": t}), "", unreal.MaterialProperty.MP_NORMAL)
     elif name == "Leaves":
         lib.connect_material_property(rgb, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    if name != "Water":
+    if wetness:
+        shine = node(m, unreal.MaterialExpressionLinearInterpolate, const_a=0.2, const_b=0.5)
+        lib.connect_material_expressions(wetness, "", shine, "Alpha")
+        lib.connect_material_property(shine, "", unreal.MaterialProperty.MP_SPECULAR)
+    elif name != "Water":
         lib.connect_material_property(node(m, unreal.MaterialExpressionConstant, r=0.2), "", unreal.MaterialProperty.MP_SPECULAR)
+    finish(m, name, usage)
+    return m
+
+
+def finish(m, name, usage=()):
     for u in usage:
         lib.set_material_usage(m, u)
     for problem in lib.recompile_material(m) or []:
         unreal.log_error("%s: %s" % (name, problem))
-    unreal.EditorAssetLibrary.save_asset(path)
-    return m
+    unreal.EditorAssetLibrary.save_asset(FOLDER + "/" + name)
+
+
+def metres(m, kind):
+    n, by, plain = node(m, kind), node(m, unreal.MaterialExpressionDivide, const_b=100.0), node(m, unreal.MaterialExpressionTruncateLWC)
+    lib.connect_material_expressions(n, "", by, "A")
+    lib.connect_material_expressions(by, "", plain, "")
+    return plain
+
+
+def weather(name, text, sources, **settings):
+    """The dome of clouds and the rain: only what they give off, no surface."""
+    fresh(name)
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    for k, v in settings.items():
+        m.set_editor_property(k, v)
+    inputs = {"P": metres(m, unreal.MaterialExpressionWorldPosition), "E": metres(m, unreal.MaterialExpressionCameraPositionWS),
+              "T": node(m, unreal.MaterialExpressionTime),
+              "K": node(m, unreal.MaterialExpressionScalarParameter, parameter_name="Amount", default_value=0.0),
+              "L": node(m, unreal.MaterialExpressionVectorParameter, parameter_name="Light", default_value=unreal.LinearColor(0.5, 0.5, 0.5, 1))}
+    for k, (kind, values) in sources.items():
+        inputs[k] = node(m, kind, **values)
+    lib.connect_material_property(code(m, text, unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    finish(m, name)
 
 
 # ----- Trees -----
@@ -256,12 +321,18 @@ def save_tree(number, materials):
     o = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
     nanite = unreal.MeshNaniteSettings()
     nanite.set_editor_property("enabled", True)
+    # What a line from a camera hits (ACompanion::TakeScan) is the tree as it is drawn, every leaf of it
+    nanite.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+    nanite.set_editor_property("fallback_percent_triangles", 1.0)
     nanite.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
     for k, v in {"enable_recompute_normals": False, "enable_recompute_tangents": False, "enable_nanite": True, "nanite_settings": nanite, "enable_collision": False}.items():
         o.set_editor_property(k, v)
     made = unreal.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(mesh, path, o)
     asset = unreal.EditorAssetLibrary.load_asset(path)
     asset.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=m, material_slot_name=n) for m, n in zip(materials, ("Leaves", "Bark"))])
+    body = asset.get_editor_property("body_setup")
+    body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    body.set_editor_property("double_sided_geometry", True)
     unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
     unreal.log("LOOK tree %d: %d triangles, %s" % (number, len(leaves.corners) + len(bark.corners), asset.get_bounding_box()))
 
@@ -275,6 +346,10 @@ material("Building", BUILDING, "C")
 both = (U.MATUSAGE_INSTANCED_STATIC_MESHES, U.MATUSAGE_NANITE)
 leaf = material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
 wood = material("Bark", BARK, "", both)
+weather("Clouds", CLOUDS, {"S": (unreal.MaterialExpressionSkyAtmosphereViewLuminance, {}), "D": (unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, {})},
+        shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True, is_sky=True)
+weather("Rain", RAIN, {"C": (unreal.MaterialExpressionSceneTexture, {"scene_texture_id": unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0})},
+        material_domain=unreal.MaterialDomain.MD_POST_PROCESS, blendable_location=unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
 for k in range(KINDS):
     save_tree(k, (leaf, wood))
 unreal.log("LOOK done")

@@ -5,6 +5,7 @@
 #include "Place.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UProceduralMeshComponent;
 class UStaticMesh;
@@ -32,6 +33,12 @@ public:
 	/** Where something is that flies Height metres above the ground at Lat, Lng. */
 	FVector Locate(double Lat, double Lng, double Height) const;
 
+	/** The other way round: the latitude, longitude and metres above the ground of a point. */
+	void Whereabouts(const FVector& At, double& Lat, double& Lng, double& Height) const;
+
+	/** How wet the ground, roads and buildings look, from 0 to 1. */
+	void SetWet(float Wet);
+
 	/** Height of the ground in centimetres, on the triangles it is drawn with. */
 	double GroundAt(double X, double Y) const;
 
@@ -43,6 +50,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> Mesh;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> CanBeWet;
 
 	double CentreLat = 0;
 	double CentreLng = 0;

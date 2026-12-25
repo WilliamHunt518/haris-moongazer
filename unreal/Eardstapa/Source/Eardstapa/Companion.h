@@ -9,7 +9,13 @@ class ALiveCamera;
 class APlace;
 class AVehicle;
 class FJsonObject;
+class UDirectionalLightComponent;
+class UExponentialHeightFogComponent;
+class UMaterialInstanceDynamic;
+class UPostProcessComponent;
 class USceneCaptureComponent2D;
+class USkyAtmosphereComponent;
+class UStaticMeshComponent;
 
 /**
  * Connects to HARIS (docs/companion.md), shows where every vehicle is, answers each scan with a picture, and sends the
@@ -40,6 +46,8 @@ private:
 	void DropCameras();
 	void TakeScan(const TSharedPtr<FJsonObject>& Scan);
 	void MakeLight();
+	void SetWeather(const TSharedPtr<FJsonObject>& World, double Lat);
+	double ThroughFog(const FVector& From, const FVector& To) const;
 	void Chase();
 	void Wait(const FString& Why);
 	void Say(const FString& Text, bool bWrong = false) const;
@@ -54,6 +62,23 @@ private:
 	TMap<FString, TObjectPtr<ALiveCamera>> Cameras; // by the drone they are on
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> Markers;
+
+	UPROPERTY()
+	TObjectPtr<UDirectionalLightComponent> Sun;
+	UPROPERTY()
+	TObjectPtr<UDirectionalLightComponent> Moon;
+	UPROPERTY()
+	TObjectPtr<USkyAtmosphereComponent> Air;
+	UPROPERTY()
+	TObjectPtr<UExponentialHeightFogComponent> Haze;
+	UPROPERTY()
+	TObjectPtr<UPostProcessComponent> Eyes;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Dome;
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Clouds;
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Rain;
 
 	FString Haris;
 	FString Places;

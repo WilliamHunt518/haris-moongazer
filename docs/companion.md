@@ -48,8 +48,8 @@ HTTP and JSON, version 1. Refused in the online demo.
 | POST | `/companion` | `{protocol: 1, name}` | Connect. Needs the header `X-Companion: 1`, which web pages on other sites can't send. Answers `{protocol, token}`; send the token as `X-Companion-Token` from then on. **409** while another companion is connected. |
 | GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `conditions` (see [Light and weather](#light-and-weather)), `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
 | GET | `/companion/update` | | What moves. Ask 10 or more times a second. |
-| POST | `/companion/scans/<id>` | `{picture, visible, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
-| POST | `/companion/cameras/<agent>` | `{picture}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. **404** when nobody is looking through that camera any more. |
+| POST | `/companion/scans/<id>` | `{picture, visible, through_fog, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
+| POST | `/companion/cameras/<agent>` | `{picture, lat, lng, height, heading, tilt}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. The rest is optional, and says where the frame was drawn from: metres above the ground, degrees clockwise from north and degrees below level. **404** when nobody is looking through that camera any more. |
 | DELETE | `/companion` | | Disconnect. |
 | GET | `/companion` | | For anyone: `{protocol, connected, name}`. |
 | GET | `/companion/pictures/<id>`, `/companion/pictures/<id>/about` | | For the browser: the picture, and its drone, height, time and detections. |
@@ -79,7 +79,7 @@ While somebody [flies a drone by hand](hand-flight.md), an update also lists the
 
 `tilt` is in degrees below level, and the camera looks the way the drone points. Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
 
-`detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target can be seen, from 0 to 1.
+`detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target nothing stands in front of, from 0 to 1. `through_fog` is optional, and not used yet: how much of the target's light gets through the fog, from 0 to 1.
 
 `real` and `visible` are the truth. They go to the companion and the log only, and never with a picture to the operator's page.
 

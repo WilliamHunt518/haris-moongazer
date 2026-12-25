@@ -4,7 +4,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 70 frames a second, with the slowest 1% at 60 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 66 a second, the average 58 and the slowest 1% 40. Other places haven't been measured.
+> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 70 frames a second, with the slowest 1% at 60 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 66 a second, the average 58 and the slowest 1% 40. Fog, rain and cloud together (`Eardstapa_FogAtDusk.json`) gave the same: 71 following a drone, with the slowest 1% at 60, and an average of 58 with the live camera on. Sunset, when both sun and moon are lit, hasn't been measured. Other places haven't been measured.
 
 ## The first day
 
@@ -49,7 +49,7 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 | `LiveCamera.cpp` | The view from a drone that is flown by hand, 20 pictures a second |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Vehicle.cpp` | A drone, truck or boat from plain shapes |
-| `Content/Look` | Four trees, and the materials of grass and woodland floor, road, track, water, buildings, leaves and bark |
+| `Content/Look` | Four trees, and the materials of grass and woodland floor, road, track, water, buildings, leaves and bark, and the clouds and rain |
 | `Tools/make_look.py` | Makes `Content/Look`, from nothing but what ships with the engine |
 
 The place is built when the program starts, so there is no map to edit yet. 
@@ -60,7 +60,7 @@ What is data and what is only looks:
 
 - **Data:** the ground's height, where the roads, tracks, water and buildings are, and the place, height and crown width of every tree.
 - **Looks:** which of the four trees stands where, its shade of green, the mottling of the grass and the ripples. The woodland floor is drawn under the crowns and between those that nearly touch. Nobody recorded the kinds of tree, so they are no particular species.
-- How much of a target a scan reports as visible is worked out from a smooth crown of the recorded size, which isn't drawn. The leafy crown covers slightly less, so a target at its edge can show a little more than the report says.
+- How much of a target a scan reports as `visible` is worked out from what is drawn: 225 lines from the camera to the target, each stopped by any leaf, branch, wall or roof in its way. In three scans checked, 0.578, 0.427 and 1 were reported where 0.575, 0.407 and 0.983 of the target's pixels showed. Fog, rain and darkness are not in it: `through_fog` beside it says how much of the target's light gets through the fog, from 0 to 1.
 
 Pictures from before and after the leafy trees and materials are in `docs/images/eardstapa` (`-before` and `-after`).
 
@@ -68,7 +68,20 @@ To change the look, edit `make_look.py` and run it (about a minute and a half); 
 
 Targets are plain blocks, orange for real ones and grey for false ones. What they should look like is still to be decided.
 
-Not there yet: weather, time of day, and roofs, bricks and windows on the buildings, which are plain blocks.
+Not there yet: roofs, bricks and windows on the buildings, which are plain blocks.
+
+## Light and weather
+
+![Fog and rain at dusk](../docs/images/eardstapa/weather-dusk-fog.jpg)
+
+A scenario's `conditions` ([the companion's page](../docs/companion.md#light-and-weather)) show in the window, the live cameras and the scans alike. `ACompanion::SetWeather` draws them:
+
+- **`hour`**: the sun stands where it does at the place's latitude on 21 March or 23 September, by the sun's own clock: highest at 12, rising at 6 and setting at 18. British Summer Time and the longitude are left out. After sunset a moon, always in the south, gives just enough light to fly by, and the cameras open up a little. Without an hour, the sun stands a little after noon.
+- **`fog`**: with 1, things are lost from sight at some 60 m.
+- **`rain`**: streaks before the camera, and darker, shinier ground with puddles on roads and tracks.
+- **`cloud`**: covers the sky, and dims and softens the sun.
+
+Try `Eardstapa_FogAtDusk.json`. Pictures of noon, foggy dusk and night from one place are in `docs/images/eardstapa` (`weather-`).
 
 ## For Unreal's own Landscape later
 

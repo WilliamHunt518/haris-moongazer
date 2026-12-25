@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "LiveCamera.generated.h"
 
+class APlace;
 class FRHIGPUTextureReadback;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
@@ -28,8 +29,11 @@ public:
 	/** What HARIS asks for. */
 	void Want(double TiltDown, int32 Width, int32 Height);
 
+	/** How light the picture is, in stops: as the scans. */
+	void Expose(float Bias);
+
 	/** Every frame, after the vehicle has moved. Send gets the body of the request, and must be followed by Sent. */
-	void Work(AActor* Vehicle, TFunctionRef<void(const FString& Body)> Send);
+	void Work(AActor* Vehicle, const APlace& Place, TFunctionRef<void(const FString& Body)> Send);
 	void Sent(bool bTaken);
 
 private:
@@ -39,6 +43,7 @@ private:
 		struct FTray
 		{
 			TUniquePtr<FRHIGPUTextureReadback> Copy; // render thread only
+			FString From;                            // where the picture was taken from; not touched while it is busy
 			std::atomic<bool> bBusy = false;         // from asking for the copy until the picture is fetched
 		};
 		FTray Trays[3];                              // a copy takes a few frames, so several are on their way
@@ -55,6 +60,7 @@ private:
 	TObjectPtr<UTextureRenderTarget2D> Film;
 
 	TSharedPtr<FDesk, ESPMode::ThreadSafe> Desk;
+	FString From;          // where the last picture was drawn from, as JSON fields
 	double Tilt = 0;
 	double Next = 0;       // when to draw the next picture, in seconds of real time
 	bool bDrawn = false;   // drawn with the last frame, to be copied with this one
