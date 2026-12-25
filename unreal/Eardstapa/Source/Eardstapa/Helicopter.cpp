@@ -125,7 +125,7 @@ namespace
 
 void Helicopter::Outside(USceneComponent* Under, FTurning& Turning, TArray<TObjectPtr<USceneComponent>>& Lights)
 {
-	const int32 Cool = APlace::Wall, Hot = APlace::Vehicle; // for the thermal camera
+	const int32 Cool = APlace::Skin, Hot = APlace::Vehicle; // for the thermal camera
 	Loft(Under, Cool, Hull, 2.62, -6.75, 0, 360, 0, White);
 	Loft(Under, Cool, Hull, 2.4, -6.6, 98, 262, 0.006, Blue);         // the lower half
 	Loft(Under, Cool, Hull, 2.62, 2.42, 0, 360, 0.007, Blue);         // the tip of the nose
@@ -291,8 +291,10 @@ USceneComponent* FInstruments::Dial(const FVector2D& At, double Wide, FDial& Dia
 	return Face;
 }
 
-void FInstruments::Build(USceneComponent* Under)
+void FInstruments::Build(USceneComponent* Under, const FVector& At, bool bFlies, double Full)
 {
+	Round = Full;
+	const double Wide = bFlies ? 0.82 : 0.63, Shift = bFlies ? 0 : 0.095; // without the height it is narrower
 	UMaterialInterface* Lamp = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Lamp.Lamp"), nullptr, LOAD_NoWarn);
 	if (!Lamp)
 	{
@@ -301,23 +303,29 @@ void FInstruments::Build(USceneComponent* Under)
 	White = UMaterialInstanceDynamic::Create(Lamp, Under->GetOwner());
 	Green = UMaterialInstanceDynamic::Create(Lamp, Under->GetOwner());
 	// It leans back a little. X up along it, Y right, Z towards the pilot
-	const FVector At = FVector(1.93, 0.24, 0.06) - Helicopter::Eye;
 	Panel = NewObject<USceneComponent>(Under->GetOwner());
 	Panel->SetupAttachment(Under);
 	const FVector Facing = FVector(-1, 0, 0.45).GetSafeNormal();
 	Panel->SetRelativeLocationAndRotation(At * 100, FRotationMatrix::MakeFromZY(Facing, FVector::RightVector).Rotator());
 	Panel->RegisterComponent();
 	const FLinearColor Matt(0.012f, 0.012f, 0.014f);
-	for (UStaticMeshComponent* One : { Add(Panel, APlace::Wall, Cube, FVector(0, 0, -0.04), FVector(0.2, 0.82, 0.08), Matt),
-		Add(Panel, APlace::Wall, Cube, FVector(0.105, 0, 0.02), FVector(0.015, 0.86, 0.16), Matt) }) // the shade above it
+	for (UStaticMeshComponent* One : { Add(Panel, APlace::Wall, Cube, FVector(0, 0, -0.04), FVector(0.2, Wide, 0.08), Matt),
+		Add(Panel, APlace::Wall, Cube, FVector(0.105, 0, 0.02), FVector(0.015, Wide + 0.04, 0.16), Matt) }) // the shade above it
 	{
 		One->SetLightingChannels(false, false, true);
 	}
-	Dial(FVector2D(0, 0.31), 0.17, Speed, 12);
-	Dial(FVector2D(0, 0.115), 0.17, Height, 10);
-	Dial(FVector2D(0, -0.08), 0.17, Heading, 12);
+	Dial(FVector2D(0, 0.31 - Shift), 0.17, Speed, 12);
+	if (bFlies)
+	{
+		Dial(FVector2D(0, 0.115), 0.17, Height, 10);
+	}
+	Dial(FVector2D(0, bFlies ? -0.08 : 0.02), 0.17, Heading, 12);
 	for (FDial* One : { &Speed, &Height })
 	{
+		if (!One->Needle)
+		{
+			continue;
+		}
 		Mark(One->Needle, Cube, FVector(0.032, 0, 0), FVector(0.07, 0.005, 0.001), White);
 	}
 	// The compass has an arrow to the north
@@ -326,7 +334,7 @@ void FInstruments::Build(USceneComponent* Under)
 	// The map: the way ahead is up, and its edge is about 40 m away
 	Map = NewObject<USceneComponent>(Under->GetOwner());
 	Map->SetupAttachment(Panel);
-	Map->SetRelativeLocation(FVector(0, -29, 0.6));
+	Map->SetRelativeLocation(FVector(0, bFlies ? -29 : -19, 0.6));
 	Map->RegisterComponent();
 	Add(Map, APlace::Wall, Cube, FVector::ZeroVector, FVector(0.17, 0.18, 0.008), FLinearColor(0.004f, 0.008f, 0.01f))->SetLightingChannels(false, false, true);
 	Mark(Map, Cube, FVector(0.006, 0, 0.006), FVector(0.02, 0.004, 0.001), White);
@@ -371,12 +379,16 @@ void FInstruments::Show(const AVehicle& Own, const TMap<FString, TObjectPtr<AVeh
 	}
 	double Lat, Lng, High;
 	Place.Whereabouts(Own.GetActorLocation(), Lat, Lng, High);
-	const double Fast = Own.Going().Size2D() / 100, Yaw = Own.GetActorRotation().Yaw, North = FRotator::ClampAxis(Yaw + 90);
-	Speed.Needle->SetRelativeRotation(FRotator(0, FMath::Min(Fast, 30.0) * 12, 0));   // 30 m/s once round
-	Height.Needle->SetRelativeRotation(FRotator(0, FMath::Max(High, 0.0) * 3.6, 0));  // 100 m once round
+	Slow = FMath::Lerp(Slow, Own.Going().Size2D() / 100, 1 - FMath::Exp(-Own.GetWorld()->GetDeltaSeconds() / 0.5));
+	const double Fast = Slow, Yaw = Own.GetActorRotation().Yaw, North = FRotator::ClampAxis(Yaw + 90);
+	Speed.Needle->SetRelativeRotation(FRotator(0, FMath::Min(Fast / Round, 1.0) * 360, 0));
+	if (Height.Needle)
+	{
+		Height.Needle->SetRelativeRotation(FRotator(0, FMath::Max(High, 0.0) * 3.6, 0)); // 100 m once round
+		Write(Height, FMath::RoundToInt32(High));
+	}
 	Heading.Needle->SetRelativeRotation(FRotator(0, -North, 0));
 	Write(Speed, FMath::RoundToInt32(Fast));
-	Write(Height, FMath::RoundToInt32(High));
 	Write(Heading, FMath::RoundToInt32(North) % 360);
 	int32 Used = 0;
 	for (const auto& [Id, Other] : All)

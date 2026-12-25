@@ -220,7 +220,7 @@ void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
 	}
 	if (Heat)
 	{
-		Heat->SetScalarParameterValue(TEXT("Day"), FMath::Clamp(Up / 40, 0.0, 1.0) * (1 - 0.6 * Cloud) * (1 - 0.6 * Wet));
+		Heat->SetScalarParameterValue(TEXT("Day"), Up > 0 ? FMath::Min(Up / 40, 1.0) * (1 - 0.6 * Cloud) * (1 - 0.6 * Wet) : FMath::Max(Up / 25, -1.0)); // below 0: how far into the night
 		Heat->SetVectorParameterValue(TEXT("Sun"), FLinearColor(-Rays.Vector()));
 		Heat->SetScalarParameterValue(TEXT("Fog"), Fog);
 		if (bThermal)
@@ -406,11 +406,19 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		{
 			Vehicle = GetWorld()->SpawnActor<AVehicle>();
 		}
-		FString Model; // only the one that is flown by hand may have it, and only its wingmen are
+		FString Model; // only for the one that is flown by hand, and its wingmen
 		bool bWingman = false;
 		V->TryGetStringField(TEXT("model"), Model);
 		V->TryGetBoolField(TEXT("wingman"), bWingman);
-		Vehicle->Shape(V->GetStringField(TEXT("kind")), Model);
+		bool bPiloted = false;
+		V->TryGetBoolField(TEXT("piloted"), bPiloted);
+		const FString Kind = V->GetStringField(TEXT("kind"));
+		if (bPiloted && Kind != TEXT("air"))
+		{
+			Model = TEXT("driven");
+		}
+		Vehicle->Shape(Kind, Model);
+		Vehicle->Stand(Place);
 		Vehicle->SetWingman(bWingman);
 		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height"))), V->GetNumberField(TEXT("heading")) - 90);
 	}

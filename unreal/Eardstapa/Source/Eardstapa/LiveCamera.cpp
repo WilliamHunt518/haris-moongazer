@@ -158,7 +158,7 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 	}
 	Fetch();
 	Seat.Sit(View, Turn, *Vehicle, &Place, GetWorld()->GetDeltaSeconds());
-	if (Cockpit && Cockpit->Kind() != Vehicle->Kind())
+	if (Cockpit && !Cockpit->Suits(*Vehicle))
 	{
 		Cockpit->Destroy();
 		Cockpit = nullptr;
@@ -166,7 +166,7 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 	if (View == EView::Cockpit && !Cockpit)
 	{
 		Cockpit = GetWorld()->SpawnActor<ACockpit>();
-		Cockpit->Fit(Vehicle->Kind(), false);
+		Cockpit->Fit(*Vehicle, false);
 	}
 	else if (View != EView::Cockpit && Cockpit)
 	{

@@ -40,7 +40,7 @@ public:
 	void SetWet(float Wet);
 
 	/** The kinds of thing the thermal camera tells apart (HEAT in Tools/make_look.py). Everything without one is sky. */
-	enum EKind { Ground = 1, Road, Track, Water, Wall, Roof, Leaves, Vehicle, Target };
+	enum EKind { Ground = 1, Road, Track, Water, Wall, Roof, Leaves, Vehicle, Target, Skin };
 
 	/** Height of the ground in centimetres, on the triangles it is drawn with. */
 	double GroundAt(double X, double Y) const;

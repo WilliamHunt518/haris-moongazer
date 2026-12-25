@@ -41,5 +41,6 @@ private:
 	FVector Behind = FVector::ZeroVector;   // where the camera that follows takes the vehicle to be
 	double Yaw = 0;
 	double Rope = 0;                        // how far behind it is, in centimetres
+	double Raise = 0;      // degrees that it goes up when a wall is close behind a vehicle that is driven
 	bool bFollowing = false;
 };

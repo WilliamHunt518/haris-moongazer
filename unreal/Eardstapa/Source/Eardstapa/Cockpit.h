@@ -21,9 +21,10 @@ public:
 
 	/** Once. For the window, no camera of a drone sees it; for a live camera, the window doesn't, and the other cameras must
 	    leave it out themselves (HideAll). */
-	void Fit(FAttitude::EKind Kind, bool bForWindow);
+	void Fit(const AVehicle& Of, bool bForWindow);
 
-	FAttitude::EKind Kind() const { return What; }
+	/** Whether it is the one for this vehicle as it is now. */
+	bool Suits(const AVehicle& Vehicle) const;
 
 	/** Every frame: the instruments, where there are any. */
 	void Show(const AVehicle& Own, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, double Dark);
@@ -33,6 +34,10 @@ public:
 
 private:
 	FAttitude::EKind What = FAttitude::Air;
+	bool bCrewed = false;
+	UPROPERTY()
+	TObjectPtr<USceneComponent> Wheel; // that the driver steers with
+	double Steered = 0;
 	Helicopter::FTurning Rotors;
 	FInstruments Instruments;
 	double Dimmed = 0;

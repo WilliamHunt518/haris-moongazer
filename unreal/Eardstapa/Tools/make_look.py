@@ -53,6 +53,10 @@ return float4(lerp(float3(0.20, 0.15, 0.09), float3(0.33, 0.27, 0.18), patch) * 
 WATER = """
 return float4(lerp(float3(0.012, 0.03, 0.03), float3(0.03, 0.045, 0.03), rough_h(P.xy / 25)), 0.09);
 """
+FOAM = """
+float n = 0.6 * rough_h(P.xy / 0.8) + 0.4 * fine_h(P.xy / 0.17);
+return 0.95 * pow(V.r, 0.7) * smoothstep(0.62 - 0.6 * V.r, 0.85 - 0.6 * V.r, n);
+"""
 LEAVES = """
 float3 young = float3(0.10, 0.17, 0.028), old = float3(0.038, 0.085, 0.022), warm = float3(0.125, 0.125, 0.03);
 float3 c = lerp(old, young, saturate(0.65 * R + 0.5 * V.r - 0.1));
@@ -137,20 +141,23 @@ return lerp(C.rgb, L, saturate(wet) * 0.55);
 # degrees; nothing is worked out from physics. K is the kind, N the way the surface faces, B its colour, Z how far it is in
 # centimetres, D from night to a sunny noon, S towards the sun, F the fog
 HEAT = """
-const float2 of[10] = { float2(-6, 2), float2(6, 18), float2(10, 26), float2(7, 22), float2(12, 12.5), float2(12, 19), float2(8, 24), float2(8.5, 14.5), float2(33, 36), float2(32, 36) };
-int k = clamp(int(K.r + 0.5), 0, 9);
+const float2 of[11] = { float2(-6, 2), float2(6, 18), float2(14, 25), float2(9, 21.5), float2(2, 12), float2(14, 21), float2(9, 26), float2(10.5, 15), float2(33, 37), float2(32, 37), float2(20, 28) };
+int k = clamp(int(K.r + 0.5), 0, 10);
 // Trees aren't marked, as there are so many that drawing them twice takes too long: they are what stands before the marked
 // things, or is marked as nothing and nearer than the sky
 if (Z.r < 7e5 && (k == 0 || Z.r < X.r * 0.998 - 5)) k = 7;
 float day = saturate(D), t = lerp(of[k].x, of[k].y, day);
+if (k == 4) t = lerp(t, 11, saturate(-D));     // at dusk the water is still the coldest, but it keeps its warmth through the night
 if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, V.z));
 else if (k != 4) {
-  t += (k > 7 ? 1.5 : 6 * day) * (dot(N.xyz, S) - 0.5) + (k > 7 ? 0 : 0.8) * N.z;
-  t += 14 * (0.16 - dot(B.rgb, float3(0.3, 0.6, 0.1))) * (k > 7 ? 0.4 : 0.25 + 0.75 * day);
+  t += (k > 7 ? 1.5 : 6 * day) * (dot(N.xyz, S) - 0.5) + (k > 7 ? 0 : lerp(-2.2, 0.8, day)) * N.z;     // by night what faces the sky cools the most
+  t += 14 * (0.16 - dot(B.rgb, float3(0.3, 0.6, 0.1))) * (k > 7 ? 0.4 : 0.6 + 0.4 * day);
 }
-if (k > 0) t = lerp(lerp(5, 13, day), t, exp(-Z.r / 100 * (0.0006 + 0.012 * F * F)));
-float g = saturate((t - lerp(0, 5, day)) / 34);
-return pow(g, 2.0) * 0.55;    // for the exposure that ACompanion gives thermal pictures, by day and by night
+if (k > 0) t = lerp(lerp(4, 15, day), t, exp(-Z.r / 100 * (0.0006 + 0.012 * F * F)));
+// How bright it should look, from 0 to 1, with the cool things spread wide: water, leaves and grass are only a few degrees apart.
+// Then the light that comes out so after the engine's film curve, as measured with a ramp
+float see = 0.04 + 0.9 * pow(saturate((t - lerp(-4, 10, day)) / lerp(39, 28, day)), 0.7);
+return -0.3 * log(1 - pow(see, 2.2));
 """
 
 
@@ -175,7 +182,7 @@ float3 rgb = sum / 8 * lerp(1, 1 / ((1 + 0.6 * r2) * (1 + 0.6 * r2)), O.w);
 #define BELL_H(o) (hash_h(seed + o) + hash_h(seed * 1.37 + o + 5) + hash_h(seed * 0.71 + o + 11) - 1.5) * 2
 float3 grain = BELL_H(0) * 0.75 + (style ? BELL_H(101) : float3(BELL_H(101), BELL_H(211), BELL_H(307))) * 0.6;
 rgb += grain * (style == 3 ? max(G.x, 0.35) : G.x) * lerp(0.03, 0.085, G.y) * (1.2 - 0.7 * dot(rgb, float3(0.3, 0.6, 0.1)));
-if (style == 2) rgb = 1 - rgb;
+if (style == 2) rgb = pow(1 - pow(saturate(rgb), 1 / 2.2), 2.2);   // turned round as the eye sees it: as light, all would be white
 if (style == 3) {                   // the green screen of night vision, through a round tube
   float l = saturate(pow(saturate(dot(rgb, float3(0.3, 0.6, 0.1))), 0.8) * 1.3) * (1 - 0.75 * smoothstep(0.45, 1.05, r2));
   rgb = l * lerp(float3(0.1, 0.95, 0.2), float3(0.7, 1, 0.75), l * l * l);
@@ -294,6 +301,18 @@ def lamp(name="Lamp", opacity=None):
         m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         lib.connect_material_property(node(m, unreal.MaterialExpressionConstant, r=opacity), "", unreal.MaterialProperty.MP_OPACITY)
     finish(m, name)
+
+
+def foam():
+    """White water behind a boat. How much of it there is comes with the points (red)."""
+    fresh("Foam")
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("Foam", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("two_sided", True)
+    lib.connect_material_property(node(m, unreal.MaterialExpressionVectorParameter, parameter_name="Color", default_value=unreal.LinearColor(0.5, 0.55, 0.58, 1)), "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    lib.connect_material_property(code(m, FOAM, unreal.CustomMaterialOutputType.CMOT_FLOAT1, {"P": metres(m, unreal.MaterialExpressionWorldPosition), "V": node(m, unreal.MaterialExpressionVertexColor)}), "", unreal.MaterialProperty.MP_OPACITY)
+    finish(m, "Foam")
 
 
 def heat():
@@ -481,6 +500,7 @@ ALL = {
     "Roof": lambda: material("Roof", ROOF, "VU"),
     "Lamp": lamp,
     "Rotor": lambda: lamp("Rotor", 0.3),
+    "Foam": foam,
     "Heat": heat,
     "Sensor": sensor,
     "Leaves": lambda: material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE),

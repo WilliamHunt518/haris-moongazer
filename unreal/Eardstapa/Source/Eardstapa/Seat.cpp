@@ -2,6 +2,7 @@
 
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
+#include "Driven.h"
 #include "Place.h"
 #include "Vehicle.h"
 
@@ -27,6 +28,8 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	const FVector At = Vehicle.GetActorLocation();
 	const double Points = Vehicle.GetActorRotation().Yaw;
 	const bool bAir = Vehicle.Kind() == FAttitude::Air, bHelicopter = Vehicle.Kind() == FAttitude::Helicopter;
+	const bool bDriven = Vehicle.IsCrewed() && !bHelicopter;
+	const FRotator Slope = Vehicle.Slope();
 	Field = 70;
 	Near = 0;
 	bOwnShown = false;
@@ -38,18 +41,18 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	{
 		// The pilot leans with the cockpit, but less than the vehicle does, and holds the head a little straighter still
 		const FRotator Lean = Vehicle.Lean();
-		Cabin = FRotator(0.4 * Lean.Pitch, Points, 0.6 * Lean.Roll);
+		Cabin = FRotator(Slope.Pitch + 0.4 * Lean.Pitch, Points, Slope.Roll + 0.6 * Lean.Roll);
 		// The head turns in the cockpit, which stays as it is
 		const double Side = FMath::Clamp(FRotator::NormalizeAxis(Now.Pan), -120.0, 120.0);
 		Way = (FRotator(0.8 * Cabin.Pitch, Points, 0.8 * Cabin.Roll).Quaternion() * FRotator(-2 - (Tilt - 25), Side, 0).Quaternion()).Rotator();
-		Eye = At + FRotator(0, Points, 0).RotateVector(bHelicopter ? Helicopter::Eye * 100 : bAir ? FVector(0, 0, 35) : Vehicle.Kind() == FAttitude::Water ? FVector(40, 0, 190) : FVector(200, -40, 200));
+		Eye = At + FRotator(Slope.Pitch, Points, Slope.Roll).RotateVector(bHelicopter ? Helicopter::Eye * 100 : bDriven ? Driven::Eye(Vehicle.Kind()) * 100 : bAir ? FVector(0, 0, 35) : Vehicle.Kind() == FAttitude::Water ? FVector(40, 0, 190) : FVector(200, -40, 200));
 		Field = 90;
 		Near = bHelicopter ? 560 : 450;
 	}
 	else if (View == EView::Chase)
 	{
 		// Gliding after it, and round it when it turns
-		const double Full = bAir ? 500 : bHelicopter ? 2000 : 1300;
+		const double Full = bAir ? 500 : bHelicopter ? 2000 : bDriven ? 1400 : 1300;
 		if (!bFollowing || FVector::Dist(Behind, At) > 5000)
 		{
 			Behind = At;
@@ -59,16 +62,24 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 		}
 		Behind = FMath::Lerp(At, Behind, FMath::Exp(-Seconds / 0.12));
 		Yaw += FMath::FindDeltaAngleDegrees(Yaw, Points) * (1 - FMath::Exp(-Seconds / 0.35));
-		const FVector Back = -FRotator(-FMath::Clamp(14 + Tilt - 25, 2.0, 75.0), Yaw + Now.Pan, 0).Vector();
 		// Not through a wall or a tree: closer at once, and back again slowly
-		double Clear = Full;
-		FHitResult Hit;
 		FCollisionQueryParams Look;
 		Look.bTraceComplex = true;
-		if (Vehicle.GetWorld()->LineTraceSingleByChannel(Hit, Behind + Back * 60, Behind + Back * (Full + 40), ECC_Visibility, Look))
+		const auto Backwards = [&](double Up) { return -FRotator(-FMath::Clamp(14 + Tilt - 25 + Up, 2.0, 75.0), Yaw + Now.Pan, 0).Vector(); };
+		const auto Free = [&](const FVector& Way)
 		{
-			Clear = FMath::Max(120.0, 60 + Hit.Distance - 40);
+			FHitResult Hit;
+			return Vehicle.GetWorld()->LineTraceSingleByChannel(Hit, Behind + FVector(0, 0, bDriven ? 150 : 0) + Way * 60, Behind + Way * (Full + 40), ECC_Visibility, Look) ? 60 + Hit.Distance - 40 : Full;
+		};
+		// A boat or a truck is too long for the camera to come very close: it goes up over what is behind it
+		double Up = 0;
+		while (bDriven && Up < 60 && Free(Backwards(Up)) < 600)
+		{
+			Up += 15;
 		}
+		Raise = FMath::Lerp(Up, Raise, FMath::Exp(-Seconds / 0.25));
+		const FVector Back = Backwards(Raise);
+		const double Clear = FMath::Max(bDriven ? 450.0 : 120.0, Free(Back));
 		Rope = FMath::Min(Clear, FMath::Lerp(Full, Rope, FMath::Exp(-Seconds / 0.6)));
 		Eye = Behind + Back * Rope;
 		if (Place)
@@ -76,6 +87,12 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 			Eye.Z = FMath::Max(Eye.Z, Place->GroundAt(Eye.X, Eye.Y) + 50);
 		}
 		Way = (Behind + FVector(0, 0, 0.12 * Rope) - Eye).Rotation();
+		if (bDriven)
+		{
+			// Lower than the camera can go it looks up instead, to the drones above
+			Way.Pitch += FMath::Clamp(13 - Tilt, 0.0, 60.0);
+			Field = 90;
+		}
 		Near = Full + (bAir ? 150 : bHelicopter ? 800 : 500);
 		bOwnShown = true;
 	}

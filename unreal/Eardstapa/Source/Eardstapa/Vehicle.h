@@ -6,6 +6,8 @@
 #include "Helicopter.h"
 #include "Vehicle.generated.h"
 
+class APlace;
+class AWake;
 class UStaticMeshComponent;
 
 /**
@@ -20,6 +22,7 @@ class AVehicle : public AActor
 public:
 	AVehicle();
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	/** As often as one likes: it is built anew only when it becomes something else. Model is `model` in docs/companion.md. */
 	void Shape(const FString& Kind, const FString& Model = FString());
@@ -28,6 +31,13 @@ public:
 	/** Flies beside the one that somebody flies by hand: a small light on its back shows it. */
 	void SetWingman(bool bIs);
 	bool IsWingman() const { return Marker && Marker->IsVisible(); }
+
+	/** Has a cockpit of its own for whoever flies or drives it: a helicopter, a rescue boat or a pickup. */
+	bool IsCrewed() const { return bCrewed; }
+
+	/** What it stands on: a ground vehicle tilts with the slope, and the water shows where a boat goes that somebody drives. */
+	void Stand(const APlace* On);
+	FRotator Slope() const { return Lie; }
 
 	/** The lights at the ends of a drone's arms: red on its left, green on its right and white behind, on when it is dark. */
 	void SetNight(bool bNight);
@@ -62,6 +72,11 @@ private:
 
 	FString Built;      // what it is now
 	bool bDark = false;
+	bool bCrewed = false;
+	TWeakObjectPtr<const APlace> Ground;
+	UPROPERTY()
+	TObjectPtr<AWake> Wake;
+	FRotator Lie = FRotator::ZeroRotator;
 	FAttitude Attitude;
 	FAttitude::EKind What = FAttitude::Ground;
 	FVector Pace = FVector::ZeroVector;

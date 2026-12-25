@@ -34,11 +34,12 @@ namespace Helicopter
 	inline const FVector Camera(2.1, 0, -1);
 }
 
-/** The panel before the pilot: speed, height and heading, as dials with figures, and a map with the wingmen. */
+/** The panel before a pilot or driver: speed, height (when it flies) and heading, as dials with figures, and a map with the wingmen. */
 class FInstruments
 {
 public:
-	void Build(USceneComponent* Under);
+	/** At is its middle, in metres. The speed dial goes once round at Full metres a second. */
+	void Build(USceneComponent* Under, const FVector& At, bool bFlies, double Full);
 
 	/** Every frame. Dark is from 0 by day to 1 at night. */
 	void Show(const AVehicle& Own, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, double Dark);
@@ -61,4 +62,6 @@ private:
 	UMaterialInstanceDynamic* White = nullptr;
 	UMaterialInstanceDynamic* Green = nullptr;
 	double Lit = -1;
+	double Round = 30;
+	double Slow = 0; // the speed without its small jumps, in metres a second
 };

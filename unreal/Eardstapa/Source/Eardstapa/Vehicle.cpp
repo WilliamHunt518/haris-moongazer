@@ -3,8 +3,10 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Driven.h"
 #include "Parts.h"
 #include "Place.h"
+#include "Wake.h"
 
 using Parts::Ball;
 using Parts::Cube;
@@ -66,7 +68,18 @@ void AVehicle::Shape(const FString& Kind, const FString& Model)
 	}
 	What = Kind == TEXT("air") ? (Model == TEXT("helicopter") ? FAttitude::Helicopter : FAttitude::Air) : Kind == TEXT("water") ? FAttitude::Water : FAttitude::Ground;
 	Attitude.Be(What);
-	if (What == FAttitude::Helicopter)
+	bCrewed = !Model.IsEmpty();
+	if (Wake)
+	{
+		Wake->Destroy();
+		Wake = nullptr;
+	}
+	if (bCrewed && (What == FAttitude::Water || What == FAttitude::Ground))
+	{
+		Driven::Outside(Body, What, Lights);
+		SetNight(bDark);
+	}
+	else if (What == FAttitude::Helicopter)
 	{
 		Helicopter::Outside(Body, Rotors, Lights);
 		SetNight(bDark);
@@ -178,7 +191,7 @@ void AVehicle::SetSearchlight(double Down)
 	{
 		Searchlight = NewObject<USpotLightComponent>(this);
 		Searchlight->SetupAttachment(RootComponent);
-		Searchlight->SetRelativeLocation(What == FAttitude::Helicopter ? Helicopter::Camera * 100 : FVector(17, 0, -30));
+		Searchlight->SetRelativeLocation(What == FAttitude::Helicopter ? Helicopter::Camera * 100 : What == FAttitude::Air ? FVector(17, 0, -30) : FVector(150, 0, 230));
 		Searchlight->SetIntensityUnits(ELightUnits::Candelas);
 		Searchlight->SetIntensity(6000);
 		Searchlight->SetAttenuationRadius(25000);
@@ -228,7 +241,22 @@ void AVehicle::Tick(float DeltaSeconds)
 		Pace = FMath::Lerp(Pace, (GetActorLocation() - Was) / DeltaSeconds, Fresh);
 		Swing = FMath::Lerp(Swing, FMath::FindDeltaAngleDegrees(Yaw, GetActorRotation().Yaw) / DeltaSeconds, Fresh);
 		Attitude.Follow(Pace, GetActorRotation().Yaw, Swing, DeltaSeconds);
-		Body->SetRelativeRotation(Attitude.Lean());
+		if (What == FAttitude::Ground && Ground.IsValid())
+		{
+			const FTransform At = GetActorTransform();
+			const auto Up = [&](double X, double Y) { const FVector P = At.TransformPosition(FVector(X, Y, 0)); return Ground->GroundAt(P.X, P.Y); };
+			const FRotator Now(FMath::RadiansToDegrees(FMath::Atan2(Up(150, 0) - Up(-150, 0), 300)), 0, FMath::RadiansToDegrees(FMath::Atan2(Up(0, -85) - Up(0, 85), 170)));
+			Lie = FMath::Lerp(Lie, Now, 1 - FMath::Exp(-DeltaSeconds / 0.12));
+		}
+		Body->SetRelativeRotation(Lie + Attitude.Lean());
+		if (What == FAttitude::Water && bCrewed && Ground.IsValid())
+		{
+			if (!Wake)
+			{
+				Wake = GetWorld()->SpawnActor<AWake>();
+			}
+			Wake->Follow(*this, *Ground, DeltaSeconds);
+		}
 	}
 	for (int32 I = 0; I < Rotors.Parts.Num(); ++I)
 	{
@@ -238,4 +266,18 @@ void AVehicle::Tick(float DeltaSeconds)
 	{
 		Blades[I]->AddRelativeRotation(FRotator(0, (I < 2 ? 1 : -1) * Attitude.Spin() * DeltaSeconds, 0));
 	}
+}
+
+void AVehicle::Stand(const APlace* On)
+{
+	Ground = On;
+}
+
+void AVehicle::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Wake)
+	{
+		Wake->Destroy();
+	}
+	Super::EndPlay(Reason);
 }

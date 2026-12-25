@@ -79,7 +79,7 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 	}
 	const bool bAboard = Vehicle && View > 0, bInside = bAboard && FSeat::Named(Views[View]) == EView::Cockpit;
 	Player->HiddenActors.Empty();
-	if (Cockpit && (!bInside || Cockpit->Kind() != (*Vehicle)->Kind()))
+	if (Cockpit && (!bInside || !Cockpit->Suits(**Vehicle)))
 	{
 		Cockpit->Destroy();
 		Cockpit = nullptr;
@@ -105,7 +105,7 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 		if (bInside && !Cockpit)
 		{
 			Cockpit = GetWorld()->SpawnActor<ACockpit>();
-			Cockpit->Fit((*Vehicle)->Kind(), true);
+			Cockpit->Fit(**Vehicle, true);
 		}
 		if (Cockpit)
 		{

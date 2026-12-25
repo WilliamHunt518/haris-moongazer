@@ -1,9 +1,11 @@
 #include "Cockpit.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "Driven.h"
 #include "EngineUtils.h"
 #include "Parts.h"
 #include "Place.h"
+#include "Vehicle.h"
 
 ACockpit::ACockpit()
 {
@@ -11,8 +13,15 @@ ACockpit::ACockpit()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Eye"));
 }
 
-void ACockpit::Fit(FAttitude::EKind Kind, bool bForWindow)
+bool ACockpit::Suits(const AVehicle& Vehicle) const
 {
+	return Vehicle.Kind() == What && Vehicle.IsCrewed() == bCrewed;
+}
+
+void ACockpit::Fit(const AVehicle& Of, bool bForWindow)
+{
+	const FAttitude::EKind Kind = Of.Kind();
+	bCrewed = Of.IsCrewed();
 	using namespace Parts;
 	What = Kind;
 	const FLinearColor Frame(0.018f, 0.02f, 0.023f), Matt(0.012f, 0.012f, 0.013f);
@@ -21,7 +30,12 @@ void ACockpit::Fit(FAttitude::EKind Kind, bool bForWindow)
 	if (Kind == FAttitude::Helicopter)
 	{
 		Helicopter::Inside(RootComponent, Rotors);
-		Instruments.Build(RootComponent);
+		Instruments.Build(RootComponent, FVector(1.93, 0.24, 0.06) - Helicopter::Eye, true, 30);
+	}
+	else if (bCrewed)
+	{
+		Driven::Inside(RootComponent, Kind, Wheel);
+		Instruments.Build(RootComponent, Driven::Panel(Kind), false, 15);
 	}
 	else
 	{
@@ -62,9 +76,15 @@ void ACockpit::Show(const AVehicle& Own, const TMap<FString, TObjectPtr<AVehicle
 		Dimmed = Dark;
 		Parts::DimRotors(*this, Dark);
 	}
-	if (What == FAttitude::Helicopter)
+	if (bCrewed)
 	{
 		Instruments.Show(Own, All, Place, Dark);
+	}
+	if (Wheel)
+	{
+		// Far more than the vehicle turns, as in a real one, and not at once
+		Steered = FMath::Lerp(Steered, FMath::Clamp(3 * Own.Swinging(), -150.0, 150.0), 1 - FMath::Exp(-GetWorld()->GetDeltaSeconds() / 0.2));
+		Wheel->SetRelativeRotation(FRotator(0, Steered, 0));
 	}
 }
 
