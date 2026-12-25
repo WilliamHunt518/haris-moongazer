@@ -86,7 +86,7 @@ void ACompanion::MakeLight()
 	Sun->SetMobility(EComponentMobility::Movable);
 	Sun->SetupAttachment(RootComponent);
 	Sun->SetWorldRotation(FRotator(-42, -60, 0)); // a south-westerly afternoon
-	Sun->SetIntensity(6);
+	Sun->SetIntensity(3);
 	Sun->bAtmosphereSunLight = true;
 	Sun->RegisterComponent();
 	USkyAtmosphereComponent* Air = NewObject<USkyAtmosphereComponent>(this);

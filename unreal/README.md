@@ -4,7 +4,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **Never compiled.** This was written on 25 December 2026 on a machine without Unreal. The C++ passed a syntax check against made-up stand-ins for Unreal's classes, and nothing more. Expect to fix a few things on the first day. `tools/world/check_world.py` does check the place file that it reads.
+> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), Southampton Common ran at 67 frames a second in a 1600 x 900 window, from one fixed view and with Unreal drawing at 83% of that size. A quick scan held up the picture for about 60 ms and a sharp one for about 80 to 110 ms. Flying around, and other places, haven't been measured.
 
 ## The first day
 
