@@ -68,6 +68,7 @@ public class CompanionController extends AbstractController {
     /** A live view from a vehicle, wanted for as long as somebody keeps asking for it. */
     private static final class Camera {
         Look look;
+        boolean pilot;
         long wanted, kept;
         final ArrayList<Frame> frames = new ArrayList<>();
     }
@@ -246,6 +247,13 @@ public class CompanionController extends AbstractController {
         m.putAll(at(a.getCoordinate()));
         m.put("height", height(a));
         m.put("heading", ((a.getHeading() % 360) + 360) % 360);
+        // Somebody is flying it, or it flies beside the one they fly
+        String role = simulator.getHandFlightController().role(a.getId());
+        if ("wingman".equals(role)) m.put("wingman", true);
+        else if (role != null) {
+            m.put("piloted", true);
+            if (!role.equals("drone")) m.put("model", role);
+        }
         return m;
     }
 
@@ -360,8 +368,61 @@ public class CompanionController extends AbstractController {
         if (c.look == null || !c.look.mode.equals(look.mode) || !c.look.view.equals(look.view))
             LOGGER.info(String.format("%s; CMPCAM; Live view changed (agent, style, camera); %s; %s; %s;", simulator.getState().getTime(), agent, look.mode, look.view));
         c.look = look;
+        c.pilot = false;
         c.wanted = now();
         return shown(c) != null ? 1 : 0;
+    }
+
+    /** The vehicles whose cameras can be looked through: those of the recorded flight that is open, or else the mission's. */
+    private Map<String, String> watchable() {
+        Map<String, String> m = simulator.getReplayController().vehicles();
+        if (m != null) return m;
+        m = new LinkedHashMap<>();
+        State state = simulator.getState();
+        synchronized (state.getAgents()) {
+            for (Agent a : state.getAgents()) if (!(a instanceof Hub)) m.put(a.getId(), kind(a));
+        }
+        return m;
+    }
+
+    /** For the camera wall: whether a companion is there, and whose cameras there are. */
+    public Map<String, Object> wall() {
+        Map<String, String> all = watchable();
+        Map<String, Object> m = status();
+        List<Map<String, Object>> vehicles = new ArrayList<>();
+        all.forEach((id, kind) -> vehicles.add(Map.of("id", id, "kind", kind)));
+        m.put("vehicles", vehicles);
+        m.put("views", VIEWS);
+        m.put("modes", MODES);
+        return m;
+    }
+
+    /**
+     * A page wants the view from a vehicle: {agent, tilt, mode, view, pan, zoom, small, light}. Asked again a few times a second
+     * for as long as it is wanted.
+     *
+     * @return whether a frame can be shown yet
+     */
+    public boolean look(Map<?, ?> body) throws Refused {
+        String agent = String.valueOf(body.get("agent"));
+        if (!watchable().containsKey(agent)) throw new Refused(404, "No such vehicle");
+        double tilt = body.get("tilt") instanceof Number n && Double.isFinite(n.doubleValue()) ? Math.max(0, Math.min(89, n.doubleValue())) : 25;
+        Look look = new Look(tilt, String.valueOf(body.get("mode")), String.valueOf(body.get("view")), Boolean.TRUE.equals(body.get("small")), Boolean.TRUE.equals(body.get("light")))
+                .turned(body.get("pan") instanceof Number n ? n.doubleValue() : 0, body.get("zoom") instanceof Number n ? n.doubleValue() : 1);
+        synchronized (this) {
+            Camera c = cameras.get(agent);
+            // Somebody flying this vehicle by hand chooses its camera: the wall shows what they see
+            if (c != null && c.pilot && now() - c.wanted < CAMERA_MS) return shown(c) != null;
+            return watch(agent, look) > 0;
+        }
+    }
+
+    /** As watch, for the one who is flying the vehicle: their choice of camera wins over a page that only watches. */
+    public synchronized int watchAsPilot(String agent, Look look) {
+        int frames = watch(agent, look);
+        Camera c = cameras.get(agent);
+        if (c != null) c.pilot = true;
+        return frames;
     }
 
     /** A frame of a live view: {picture: base64 JPEG or PNG}. Only the newest is kept. */

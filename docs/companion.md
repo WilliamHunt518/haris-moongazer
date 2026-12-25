@@ -65,6 +65,7 @@ An update:
 ```
 
 - `mission` or `targets` changed: read the world again.
+- A vehicle that somebody is flying by hand has `"piloted": true`, with `"model": "helicopter"` when the scenario makes it one, and its wingmen have `"wingman": true`.
 - `kind` is `air`, `ground` or `water`. `heading` is in degrees, clockwise from north.
 - A scan is listed until its picture arrives or its 10 seconds are up. Take it from the position in the scan, not from where the drone is by then.
 - **401** means that HARIS restarted or another companion took over: connect again.
@@ -98,6 +99,15 @@ With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the came
 `detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target nothing stands in front of, from 0 to 1. `through_fog` is optional, and not used yet: how much of the target's light gets through the fog, from 0 to 1.
 
 `real` and `visible` are the truth. They go to the companion and the log only, and never with a picture to the operator's page.
+
+## The camera wall
+
+`cameras.html` shows the companion's view from one to nine vehicles at once, for a second screen. Each picture has its vehicle, camera and style of picture, and the layout is remembered on that computer. It works during a mission and while a [recorded flight](recorded-flights.md) is open. It only looks: nothing on it can move a vehicle. A vehicle that somebody is [flying by hand](hand-flight.md) shows the camera its pilot chose.
+
+| Method | Path | Body | Purpose |
+|---|---|---|---|
+| GET | `/companion/wall` | | `{connected, name, vehicles: [{id, kind}], views, modes}` |
+| POST | `/companion/look` | `{agent, view, mode, tilt, pan, zoom, small, light}` | Asks for that vehicle's view, as in [Live views](#live-views). Ask again at least once a second for as long as it is wanted. Answers `{camera: true}` once there is a frame at `/companion/cameras/<agent>`. |
 
 ## Light and weather
 

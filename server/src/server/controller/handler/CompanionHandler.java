@@ -21,6 +21,7 @@ import java.util.Map;
  *   <li>{@code POST /companion/scans/<id>} a scan's picture</li>
  *   <li>{@code GET /companion/pictures/<id>} and {@code .../<id>/about} the picture and its boxes, for the browser</li>
  *   <li>{@code POST /companion/cameras/<agent>} a frame of a live view, and {@code GET} the newest one, for the browser</li>
+ *   <li>{@code GET /companion/wall} and {@code POST /companion/look}, for the camera wall (cameras.html): whose cameras there are, and asking for one</li>
  *   <li>{@code DELETE /companion} disconnect</li>
  * </ul>
  * All refused in the online demo.
@@ -42,6 +43,7 @@ public class CompanionHandler extends RestHandler {
             if (p.length == 0) sendJson(resp, 200, companion().status());
             else if (p.length == 1 && p[0].equals("world")) sendJson(resp, 200, companion().world(token));
             else if (p.length == 1 && p[0].equals("update")) sendJson(resp, 200, companion().update(token));
+            else if (p.length == 1 && p[0].equals("wall")) sendJson(resp, 200, companion().wall());
             else if (p.length == 2 && p[0].equals("pictures")) sendPicture(resp, p[1]);
             else if (p.length == 2 && p[0].equals("cameras")) {
                 Object[] frame = companion().newestFrame(p[1]);
@@ -70,6 +72,8 @@ public class CompanionHandler extends RestHandler {
                 // A web page elsewhere can post here from the operator's browser, but only a program can set this header
                 if (req.getHeaders().get("X-Companion") == null) throw new Refused(400, "The X-Companion header is missing");
                 sendJson(resp, 200, companion().connect(body(req)));
+            } else if (p.length == 1 && p[0].equals("look")) {
+                sendJson(resp, 200, Map.of("camera", companion().look(body(req))));
             } else if (p.length == 2 && p[0].equals("scans")) {
                 String length = req.getHeaders().get("Content-Length");
                 if (length != null && Long.parseLong(length.trim()) > CompanionController.MAX_PICTURE_BYTES * 3L / 2)

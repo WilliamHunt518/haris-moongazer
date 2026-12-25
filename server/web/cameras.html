@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cameras · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/cameras.css">
+</head>
+<body>
+<header class="cw-top">
+    <img src="theme/hare.svg" alt="">
+    <h1>Cameras</h1>
+    <label>Pictures
+        <select id="cw-count" aria-label="How many pictures">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="4" selected>4</option>
+            <option value="6">6</option>
+            <option value="9">9</option>
+        </select>
+    </label>
+    <button type="button" id="cw-full">Fill the screen</button>
+    <span class="cw-chip" id="cw-companion" role="status">3D view: looking…</span>
+</header>
+<p class="cw-note" id="cw-note" hidden></p>
+<main class="cw-wall" id="cw-wall"></main>
+<script src="app/cameras.js"></script>
+</body>
+</html>

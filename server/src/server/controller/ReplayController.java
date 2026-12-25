@@ -258,6 +258,15 @@ public class ReplayController extends AbstractController {
         return m;
     }
 
+    /** @return the ids and kinds of the open flight's vehicles, or null when no flight is open */
+    public synchronized Map<String, String> vehicles() {
+        Recording r = showing();
+        if (r == null) return null;
+        Map<String, String> m = new LinkedHashMap<>();
+        r.tracks.values().forEach(track -> m.put(track.id, track.kind));
+        return m;
+    }
+
     /** The page wants the companion's view from one of the flight's vehicles. @return whether a frame can be shown */
     public synchronized boolean look(Map<?, ?> body) throws Refused {
         Recording r = showing();
