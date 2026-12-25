@@ -264,7 +264,7 @@ A `scouting` block turns a scenario into the AAMAS 2023 demo (Hunt et al., *Demo
 
 ## Flying by hand
 
-With `handFlight`, the operator can take one simulated drone out of the swarm and fly it, with up to three others as wingmen. Examples: `SwarmPilot_Demo.json`, the same in fog and rain at dusk, `SwarmPilot_FogAtDusk.json`, over a poor video link, `SwarmPilot_PoorLink.json`, and with a helicopter to fly, `SwarmPilot_Helicopter.json`. Fields and logs are in [Flying one drone by hand](hand-flight.md).
+With `handFlight`, the operator can take one simulated drone out of the swarm and fly it, with up to three others as wingmen. Examples: `SwarmPilot_Demo.json`, the same in fog and rain at dusk, `SwarmPilot_FogAtDusk.json`, over a poor video link, `SwarmPilot_PoorLink.json`, with a helicopter to fly, `SwarmPilot_Helicopter.json`, and with a boat and a truck to drive, `SwarmPilot_Boat.json`. Fields and logs are in [Flying one drone by hand](hand-flight.md).
 
 ```json
 "handFlight": { "maxSpeed": 10, "minHeight": 10, "maxHeight": 120 }

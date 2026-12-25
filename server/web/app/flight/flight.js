@@ -261,6 +261,13 @@ App.Flight.Pilot.prototype = {
         if (this.waiting && Date.now() - this.waiting < 1000) return;       // one at a time, so that none arrives late
         this.waiting = Date.now();
         App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, mode: this.mode || "ordinary", view: this.view || "nose", light: !!this.light, pan: this.pan || 0, zoom: this.zoom || 1, wingViews: !!this.wingViews}, this.sticks())).then(function (r) {
+            // A boat or a ground vehicle is driven: it goes where it points and stays on the surface
+            var driven = r && (r.aircraft === "boat" || r.aircraft === "vehicle");
+            if (r && self.$el && driven !== self.driven) {
+                self.driven = driven;
+                self.$el.find(".mg-fly-top b").text((driven ? "You are driving " : "You are flying ") + self.id);
+                self.$el.find(".mg-fly-help").text((driven ? "W S drive · Q E steer" : "W A S D move · Q E turn · R F climb") + " · T G tilt · P camera · I picture · L light · C wingmen's cameras · drag to look, wheel to zoom · 0 to 3 wingmen · V their places");
+            }
             self.waiting = 0;
             self.companion(r.camera);
             self.wingCameras(self.wingViews && r.wingCameras || []);

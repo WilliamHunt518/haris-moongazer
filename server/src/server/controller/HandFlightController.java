@@ -9,6 +9,8 @@ import server.model.agents.AgentProgrammed;
 import server.model.agents.AgentVirtual;
 import server.model.agents.Hub;
 import server.model.task.PatrolTask;
+import server.model.terrain.Movement;
+import server.model.terrain.TerrainMap;
 import server.model.task.Task;
 
 import java.util.ArrayList;
@@ -41,6 +43,8 @@ public class HandFlightController extends AbstractController {
     private static final int MAX_WINGMEN = 3;
     /** Metres between places, and in height. */
     private static final double SPACING = 12, LAYER = 3;
+    /** How high drones fly beside a boat or a ground vehicle that somebody drives, in metres. */
+    private static final double ESCORT = 30;
     private static final double WING_TURN = 15;                   // deg/s at which the formation follows a turn
     private static final double CATCH_UP = 1.5;                   // wingmen may fly this much faster than the pilot
 
@@ -164,7 +168,7 @@ public class HandFlightController extends AbstractController {
         if (f.wing.size() < count) {
             List<AgentVirtual> free = new ArrayList<>();
             for (Agent a : simulator.getState().getAgents())
-                if (!isFlying(a) && cannotTake(a) == null) free.add((AgentVirtual) a);
+                if (!isFlying(a) && cannotTake(a) == null && a.getMovement() == Movement.AIR) free.add((AgentVirtual) a);
             free.sort(Comparator.comparing((AgentVirtual a) -> a.getTask() != null)
                     .thenComparing(a -> a.getCoordinate().getDistance(f.agent.getCoordinate())));
             for (AgentVirtual a : free) {
@@ -204,7 +208,7 @@ public class HandFlightController extends AbstractController {
         m.put("east", f.ve);
         m.put("speed", Math.hypot(f.vn, f.ve));
         m.put("battery", a.getBattery());
-        m.put("aircraft", aircraft);
+        m.put("aircraft", craft(a));
         m.put("time", simulator.getState().getTime());
         m.put("wingmen", f.wing.stream().map(w -> Map.of("id", w.agent.getId(), "off", w.off)).toList());
         m.put("shape", f.shape);
@@ -225,6 +229,37 @@ public class HandFlightController extends AbstractController {
         return m;
     }
 
+    private static boolean surface(Agent a) {
+        return a.getMovement() != Movement.AIR;
+    }
+
+    /** What the pilot is in: "drone" or "helicopter" in the air, "boat" on water, "vehicle" on the ground. */
+    private String craft(Agent a) {
+        return a.getMovement() == Movement.WATER ? "boat" : a.getMovement() == Movement.GROUND ? "vehicle" : aircraft;
+    }
+
+    /**
+     * A boat or a ground vehicle is driven, not flown: it goes the way it points, stays on the surface, is as fast as the
+     * ground under it allows (a road, a track, open ground, water) and stops where it can't go. How a vehicle moves is all
+     * here and in step and move, so a fuller model of it can take their place later.
+     */
+    private void drive(Flight f, AgentVirtual a, double[] s, double h, double dt) {
+        TerrainMap terrain = simulator.getTerrain();
+        Coordinate c = a.getCoordinate();
+        double limit = terrain == null ? maxSpeed : Math.min(maxSpeed, terrain.travelSpeed(c, a.getMovement()));
+        double along = Math.max(-limit / 2, Math.min(limit, s[0]));
+        f.vn = towards(f.vn, along * Math.cos(h), dt);
+        f.ve = towards(f.ve, along * Math.sin(h), dt);
+        f.vu = 0;
+        if (terrain == null) return;
+        // Two metres ahead: a boat stops at the shore, a truck at the water's edge
+        double speed = Math.hypot(f.vn, f.ve);
+        if (speed < 0.01) return;
+        Coordinate ahead = new Coordinate(c.getLatitude() + f.vn / speed * 2 / 111320,
+                c.getLongitude() + f.ve / speed * 2 / (111320 * Math.cos(Math.toRadians(c.getLatitude()))));
+        if (terrain.speedAt(ahead, a.getMovement()) <= 0 && terrain.speedAt(c, a.getMovement()) > 0) f.vn = f.ve = 0;
+    }
+
     public synchronized Map<String, Object> giveBack(String token) throws Refused {
         mine(token);
         return Map.of("task", String.valueOf(end("operator")));
@@ -237,7 +272,7 @@ public class HandFlightController extends AbstractController {
         } finally {
             Map<String, String> now = new LinkedHashMap<>();
             if (flight != null) {
-                now.put(flight.agent.getId(), aircraft);
+                now.put(flight.agent.getId(), surface(flight.agent) ? "drone" : aircraft);
                 flight.wing.forEach(w -> now.put(w.agent.getId(), "wingman"));
             }
             roles = now;
@@ -297,6 +332,7 @@ public class HandFlightController extends AbstractController {
         f.vn = towards(f.vn, (s[0] * Math.cos(h) - s[1] * Math.sin(h)) * push, dt);
         f.ve = towards(f.ve, (s[0] * Math.sin(h) + s[1] * Math.cos(h)) * push, dt);
         f.vu = towards(f.vu, s[2], dt);
+        if (surface(a)) drive(f, a, s, h, dt);
         a.setHeading(heading > 180 ? heading - 360 : heading < -180 ? heading + 360 : heading);
         move(f, dt);
         f.wingHeading = turnTowards(f.wingHeading, a.getHeading(), WING_TURN * dt);
@@ -331,7 +367,8 @@ public class HandFlightController extends AbstractController {
         w.ve = towards(w.ve, ve * slow, dt);
         // Each keeps a height of its own, so that they never meet on the way to their places. Ahead they fly lower than the
         // pilot's drone, where its camera looks
-        double height = f.agent.getAltitude() + (w.place + 1) * ("ahead".equals(f.shape) ? -LAYER : LAYER);
+        boolean low = surface(f.agent);
+        double height = (low ? ESCORT : f.agent.getAltitude()) + (w.place + 1) * ("ahead".equals(f.shape) && !low ? -LAYER : LAYER);
         w.vu = towards(w.vu, Math.max(-MAX_CLIMB, Math.min(MAX_CLIMB, height - w.agent.getAltitude())), dt);
         double wanted = w.off > SPACING && Math.hypot(w.vn, w.ve) > 1 ? Math.toDegrees(Math.atan2(w.ve, w.vn)) : f.wingHeading;
         w.agent.setHeading(turnTowards(w.agent.getHeading(), wanted, MAX_TURN * dt));

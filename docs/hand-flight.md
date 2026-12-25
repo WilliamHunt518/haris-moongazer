@@ -54,6 +54,12 @@ The ground is flat and bare unless the terrain file has [real heights and trees]
 | `aircraft` | `drone` | `helicopter` makes the vehicle that is flown by hand a crewed helicopter in the [3D companion](companion.md), with its cockpit. It flies as the drone would: only what is drawn changes |
 | `cameraLink` | none | A poor video link, for studies of flying over one. `delay`: seconds each picture is held back, up to 3. `rate`: the most pictures a second that get through, from 1 to 30. `loss`: the share of pictures that never arrive, up to 0.9, the same ones in every run. It acts on a [3D companion](companion.md)'s pictures, the wingmen's too, and not on the sketch. The drone itself answers the sticks as promptly as ever |
 
+### Boats and ground vehicles
+
+A simulated boat or ground vehicle that the scenario does not mark `programmed` can be taken in the same way, and is then driven: W and S go forwards and back the way it points, Q and E steer, and it stays on the surface. It is as fast as the scenario's [terrain](terrain.md) allows where it is (a road, a track, open ground, water), never faster than `maxSpeed`, and it stops at a shore. Its wingmen are drones, which fly 30 m up beside it. The reply to `/flight/stick` has `"aircraft": "boat"` or `"vehicle"`. Example: `SwarmPilot_Boat.json`.
+
+How the vehicle moves is kept in one place (`HandFlightController.step`, `drive` and `move`), apart from the cameras and the swarm, so that a fuller model of flight or driving can replace it later.
+
 `"handFlight": true` uses the defaults. Set `simSpeed` to 1.0, or the drone flies faster or slower than its speed says. Predictive modelling (PFM) scenarios can't use it.
 
 A drone that is handed back is at its old height at once, because simulated drones don't climb by themselves.
