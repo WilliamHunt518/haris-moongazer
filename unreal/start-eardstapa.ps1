@@ -68,9 +68,12 @@ if ($companion -and $companion.connected -and -not $running) {
 }
 
 # ----- The places -----
-foreach ($name in 'Common', 'Windermere') {
+# The two in the repository, and those built from a point on the map (docs\places.md)
+$terrains = @('Common', 'Windermere' | ForEach-Object { Join-Path $Repo "server\web\terrain\$_.geojson" })
+$terrains += @(Get-ChildItem (Join-Path $Repo 'server\web\terrain\places\*.geojson') -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+foreach ($terrain in $terrains) {
+$name = [IO.Path]::GetFileNameWithoutExtension($terrain)
 $place = Join-Path $Repo 'local-data\world' | Join-Path -ChildPath "$name\place.bin"
-$terrain = Join-Path $Repo "server\web\terrain\$name.geojson"
 $maker = Join-Path $Repo 'tools\world\make_world.py'
 $old = (Test-Path $place) -and ((Get-Item $place).LastWriteTime -lt (Get-Item $maker).LastWriteTime -or (Get-Item $place).LastWriteTime -lt (Get-Item $terrain).LastWriteTime)
 if ((Test-Path $place) -and -not $old) { Write-Step "The place ($name) is there." }
@@ -120,6 +123,9 @@ else {
             if ($value) { [Environment]::SetEnvironmentVariable($name, $value) }
         }
     }
+    # With what building a place from the map needs (docs\places.md)
+    $python = Join-Path $Repo 'local-data\venv\Scripts\python.exe'
+    if (-not $env:HARIS_PYTHON -and (Test-Path $python)) { $env:HARIS_PYTHON = $python }
     if (-not $env:HARIS_MAPS_KEY) { Write-Step 'HARIS_MAPS_KEY is not set, so the browser will have no map (docs\getting-started.md).' }
     if (-not $env:JAVA_HOME -and -not (Get-Command java -ErrorAction SilentlyContinue)) { Stop-Here 'HARIS needs Java 17 or newer to start, and none was found (docs\getting-started.md).' }
     Write-Step "Building and starting HARIS on port $Port, in a window of its own..."
@@ -162,10 +168,11 @@ if (-not $NoBrowser) { Start-Process $Haris; Write-Step "Opened $Haris in the br
 
 Write-Host ''
 Write-Host 'Try these scenarios in the browser:' -ForegroundColor Green
-Write-Host '  SwarmPilot_Demo.json          fly a drone by hand, through its live camera (I for thermal)'
+Write-Host '  SwarmPilot_Demo.json          fly a drone by hand, through its live camera (P for other cameras, I for thermal and night)'
 Write-Host '  SwarmPilot_FogAtDusk.json     the same in fog and rain at dusk'
 Write-Host '  Eardstapa_Test.json           scans on a clear day'
 Write-Host '  Eardstapa_FogAtDusk.json      scans in fog and rain at dusk'
 Write-Host '  SeaAirLand/Windermere.json    boats, trucks and drones at a lake'
+Get-ChildItem (Join-Path $Repo 'server\web\scenarios\Place_*.json') -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ('  {0,-29} a place built from the map' -f $_.Name) }
 Write-Host 'In the Eardstapa window, press H for its keys: look around, or click a vehicle to follow it.'
 if ($own) { Write-Host 'To stop: close the Eardstapa window, and the HARIS window in the taskbar.' }
