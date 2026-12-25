@@ -26,6 +26,9 @@ public:
 	/** Every frame, after the vehicles have moved. */
 	void Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Vehicles, const APlace* Place);
 
+	/** HARIS asks to follow this one, or none. It does, unless whoever is at the window has chosen what to look at. */
+	void Stay(const FString& Id);
+
 	/** The line at the bottom of the window, or nothing. */
 	FString Help() const;
 
@@ -33,6 +36,8 @@ private:
 	void Choose(class APlayerController& Player, const TMap<FString, TObjectPtr<AVehicle>>& Vehicles);
 
 	FString Follow;
+	FString Asked;         // by HARIS
+	bool bTaken = false;   // the view, by whoever is at the window
 	float Distance = 15;   // metres to the vehicle that is followed
 	double Above = 37;     // degrees: how far down one looks at it
 	int32 View = 0;        // of the one that is followed: which of Views, or 0 for round about it

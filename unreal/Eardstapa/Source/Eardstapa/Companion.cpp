@@ -28,6 +28,7 @@
 #include "Place.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Trails.h"
 #include "Vehicle.h"
 #include "Viewer.h"
 
@@ -413,6 +414,12 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		}
 	}
 	ReadCameras(Update);
+	if (AViewer* Viewer = Cast<AViewer>(UGameplayStatics::GetPlayerPawn(this, 0)))
+	{
+		FString Follow; // likewise
+		Update->TryGetStringField(TEXT("follow"), Follow);
+		Viewer->Stay(Follow);
+	}
 	for (const TSharedPtr<FJsonValue>& Value : Update->GetArrayField(TEXT("scans")))
 	{
 		const TSharedPtr<FJsonObject> Scan = Value->AsObject();
@@ -485,6 +492,17 @@ void ACompanion::ReadWorld(const TSharedPtr<FJsonObject>& World)
 		Marker->SetActorLocation(Place->Locate(Target->GetNumberField(TEXT("lat")), Target->GetNumberField(TEXT("lng")), 0.15));
 		Marker->SetActorScale3D(FVector(MarkerMetres, MarkerMetres, 0.3));
 		Markers.Add(Marker);
+	}
+	if (Trails)
+	{
+		Trails->Destroy();
+		Trails = nullptr;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Paths = nullptr; // only a recorded flight has them
+	if (World->TryGetArrayField(TEXT("paths"), Paths) && !Paths->IsEmpty())
+	{
+		Trails = GetWorld()->SpawnActor<ATrails>();
+		Trails->Draw(*Paths, *Place);
 	}
 	Say(FString::Printf(TEXT("%s: %d targets"), *World->GetStringField(TEXT("name")), Markers.Num()));
 }

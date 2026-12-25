@@ -159,9 +159,14 @@ void AVehicle::MoveTo(const FVector& Where, double Yaw)
 {
 	Goal = Where;
 	GoalYaw = Yaw;
-	// The first time, and after a jump such as a new mission, it doesn't fly across the place
-	if (!bPlaced || FVector::Dist(Where, GetActorLocation()) > 20000)
+	// The first time, and after a jump such as a new mission or another moment of a recording, it doesn't fly across the place.
+	// A recording may also play many times faster, so what is a jump depends on how far it has been going
+	const double Far = FVector::Dist(Where, GetActorLocation());
+	const bool bJump = !bPlaced || Far > FMath::Max(3000.0, 4 * Usual);
+	Usual = FMath::Min(Far, 2 * Usual + 1000);
+	if (bJump)
 	{
+		Pace = FVector::ZeroVector;
 		SetActorLocationAndRotation(Where, FRotator(0, Yaw, 0));
 		bPlaced = true;
 	}

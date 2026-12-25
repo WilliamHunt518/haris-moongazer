@@ -27,6 +27,7 @@ void AViewer::BeginPlay()
 	Super::BeginPlay();
 	FParse::Value(FCommandLine::Get(), TEXT("Follow="), Follow);
 	FParse::Value(FCommandLine::Get(), TEXT("Distance="), Distance);
+	bTaken = !Follow.IsEmpty();
 	FString Start, Film;
 	FParse::Value(FCommandLine::Get(), TEXT("View="), Start);
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Views); ++I)
@@ -177,11 +178,40 @@ void AViewer::Choose(APlayerController& Player, const TMap<FString, TObjectPtr<A
 			}
 		}
 	}
+	if (Follow == Asked && !Asked.IsEmpty() && !bTaken)
+	{
+		for (const FKey& Key : { EKeys::W, EKeys::A, EKeys::S, EKeys::D, EKeys::E, EKeys::Q })
+		{
+			if (Player.WasInputKeyJustPressed(Key))
+			{
+				Chosen.Empty(); // to fly on alone from here
+			}
+		}
+	}
 	if (Chosen != Follow)
 	{
+		bTaken = true;
 		Follow = Chosen;
 		UE_LOG(LogHarisView, Display, TEXT("Following %s"), Follow.IsEmpty() ? TEXT("nobody") : *Follow);
 	}
+}
+
+void AViewer::Stay(const FString& Id)
+{
+	if (Id == Asked)
+	{
+		return;
+	}
+	if (!bTaken)
+	{
+		Follow = Id;
+	}
+	else if (Id.IsEmpty())
+	{
+		bTaken = false; // the next one asked for is followed again
+	}
+	Asked = Id;
+	UE_LOG(LogHarisView, Display, TEXT("HARIS asks to follow %s, following %s"), Id.IsEmpty() ? TEXT("nobody") : *Id, Follow.IsEmpty() ? TEXT("nobody") : *Follow);
 }
 
 FString AViewer::Help() const

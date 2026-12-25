@@ -8,6 +8,7 @@
 
 class ALiveCamera;
 class APlace;
+class ATrails;
 class AVehicle;
 class FJsonObject;
 class UDirectionalLightComponent;
@@ -66,6 +67,8 @@ private:
 	TMap<FString, TObjectPtr<ALiveCamera>> Cameras; // by the drone they are on
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> Markers;
+	UPROPERTY()
+	TObjectPtr<ATrails> Trails;
 
 	UPROPERTY()
 	TObjectPtr<UDirectionalLightComponent> Sun;

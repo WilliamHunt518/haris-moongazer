@@ -56,6 +56,7 @@ private:
 	double Swing = 0;
 	FVector Goal = FVector::ZeroVector;
 	double GoalYaw = 0;
+	double Usual = 0;   // how far it goes from one news to the next, in centimetres
 	double Speed = 0;   // centimetres a second, and degrees a second, until the next news
 	double Turning = 0;
 	bool bPlaced = false;
