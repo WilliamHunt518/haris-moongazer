@@ -295,7 +295,9 @@ App.Flight.Pilot.prototype = {
         s.x += (want.x - s.x) * k; s.y += (want.y - s.y) * k; s.z += (want.z - s.z) * k; s.heading += turn * k;
         var others = this.others(1 - Math.exp(-dt * 4));
         if (this.camera) {
-            this.camera.draw({x: s.x, y: s.y, z: s.z, heading: s.heading, tilt: this.tilt}, others);
+            var eye = {x: s.x, y: s.y, z: s.z, heading: s.heading, tilt: this.tilt}, live = this.live && this.live.on && this.live.canvas;
+            // Under a live picture the sketch can't be seen, and drawing it would slow the picture down
+            if (live) this.camera.look(eye, live.width / live.height); else this.camera.draw(eye, others);
             this.names(others);
         }
         this.drawMap(others);
@@ -321,10 +323,16 @@ App.Flight.Pilot.prototype = {
         return out;
     },
     names: function (others) {
-        var box = this.$el.find(".mg-fly-names"), camera = this.camera, html = "";
+        var box = this.$el.find(".mg-fly-names"), camera = this.camera, html = "", wide = 1, high = 1;
+        if (this.live && this.live.on) {        // it fills the page, so its sides or its top and bottom may be cut off
+            var c = this.live.canvas, more = c.width / c.height / (c.clientWidth / Math.max(1, c.clientHeight));
+            wide = Math.max(1, more);
+            high = Math.max(1, 1 / more);
+        }
         others.forEach(function (o) {
             var p = o.id && camera.locate(o.x, o.y, o.z + 1.5);
-            if (p) html += "<span style='left:" + (p.x * 100).toFixed(2) + "%;top:" + (p.y * 100).toFixed(2) + "%'>" + _.escape(o.id) + (o.wing ? " · wingman" : "") + "</span>";
+            var x = p && 0.5 + (p.x - 0.5) * wide, y = p && 0.5 + (p.y - 0.5) * high;
+            if (p && x >= 0 && x <= 1 && y >= 0 && y <= 1) html += "<span style='left:" + (x * 100).toFixed(2) + "%;top:" + (y * 100).toFixed(2) + "%'>" + _.escape(o.id) + (o.wing ? " · wingman" : "") + "</span>";
         });
         if (html !== this.lastNames) box.html(this.lastNames = html);
     },

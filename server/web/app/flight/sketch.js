@@ -154,12 +154,18 @@ App.SketchCamera.prototype = {
         return {buffer: buffer, count: corners.length / 6};
     },
 
+    /** Sets what locate() goes by: the eye, and how much wider than high the picture is. */
+    look: function (eye, aspect) {
+        eye = {x: eye.x, y: eye.y, z: eye.z + this.ground(eye.x, eye.y), heading: eye.heading, tilt: eye.tilt};
+        this.view = App.SketchCamera.matrix(eye, aspect);
+        return eye;
+    },
+
     draw: function (eye, things) {
         var gl = this.gl, c = this.canvas, k = Math.min(window.devicePixelRatio || 1, 2);
         var w = Math.round(c.clientWidth * k), h = Math.round(c.clientHeight * k), sky = App.SketchCamera.SKY;
         if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-        eye = {x: eye.x, y: eye.y, z: eye.z + this.ground(eye.x, eye.y), heading: eye.heading, tilt: eye.tilt};
-        this.view = App.SketchCamera.matrix(eye, w / Math.max(1, h));
+        eye = this.look(eye, w / Math.max(1, h));
         gl.viewport(0, 0, w, h);
         gl.clearColor(sky[0], sky[1], sky[2], 1);
         gl.enable(gl.DEPTH_TEST);
