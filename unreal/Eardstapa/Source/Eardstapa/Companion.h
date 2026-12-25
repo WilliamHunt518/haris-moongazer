@@ -20,8 +20,7 @@ class UStaticMeshComponent;
 /**
  * Connects to HARIS (docs/companion.md), shows where every vehicle is, answers each scan with a picture, and sends the
  * view from a drone that is flown by hand.
- * Command line: -Haris=http://localhost:44101, -Places=<folder made by make_world.py, one folder per place> and
- * -Follow=UAV-1 to look at that vehicle from behind, -Distance=15 metres away.
+ * Command line: -Haris=http://localhost:44101 and -Places=<folder made by make_world.py, one folder per place>.
  * -Thermal makes the window and every picture that of a thermal camera.
  */
 UCLASS()
@@ -50,7 +49,6 @@ private:
 	void SetWeather(const TSharedPtr<FJsonObject>& World, double Lat);
 	double ThroughFog(const FVector& From, const FVector& To) const;
 	void ShowHeat();
-	void Chase();
 	void Wait(const FString& Why);
 	void Say(const FString& Text, bool bWrong = false) const;
 
@@ -82,12 +80,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> Rain;
 	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Dry; // the same with no rain, for a camera that doesn't see it
+	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> Heat; // the picture of a thermal camera
 
 	FString Haris;
 	FString Places;
-	FString Follow;
-	float Distance = 15;    // metres to the vehicle that is followed
 	FString Token;
 	FString PlaceName;
 	bool bThermal = false;  // every picture, not only those of the cameras that HARIS wants so

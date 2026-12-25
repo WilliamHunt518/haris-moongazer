@@ -90,13 +90,17 @@ void ALiveCamera::Expose(float Bias)
 	Lens->PostProcessSettings.AutoExposureBias = Bias;
 }
 
-void ALiveCamera::Heat(UMaterialInterface* Picture)
+void ALiveCamera::Heat(UMaterialInterface* Picture, UMaterialInterface* Dry)
 {
 	FPostProcessSettings& Settings = Lens->PostProcessSettings;
 	Settings.WeightedBlendables.Array.Empty();
 	if (Picture)
 	{
 		Settings.AddBlendable(Picture, 1);
+		if (Dry)
+		{
+			Settings.AddBlendable(Dry, 1);
+		}
 	}
 }
 

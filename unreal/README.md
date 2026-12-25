@@ -1,7 +1,7 @@
 # Eardstapa
 
 **To start it all, double-click `unreal\start-eardstapa.bat`.** It makes the place and builds Eardstapa and HARIS if needed, starts HARIS on port 44120 in its own window, then Eardstapa, then the browser.
-In the browser, load `SwarmPilot_Demo.json` to fly by hand, or `Eardstapa_Test.json` or `Eardstapa_FogAtDusk.json` for scans.
+In the browser, load `SwarmPilot_Demo.json` to fly by hand (`SwarmPilot_FogAtDusk.json` for bad weather), or `Eardstapa_Test.json` or `Eardstapa_FogAtDusk.json` for scans.
 For another HARIS, run `start-eardstapa.bat -Haris http://<address>:<port>`: it then starts none, and says so if that one has no companion support.
 
 The name is Old English for "earth-stepper", one who walks the land.
@@ -93,11 +93,13 @@ Try `Eardstapa_FogAtDusk.json`. Pictures of noon, foggy dusk and night from one 
 
 ## Thermal camera
 
-`-Thermal` (also of `start-eardstapa.bat`) makes the window, the live cameras and the scans white-hot infrared pictures: warm things are bright. HARIS can also ask for it for one drone's live camera, with `"mode": "thermal"` ([the companion's protocol](../docs/companion.md)); the rest then stays in colour.
+`-Thermal` (also of `start-eardstapa.bat`) makes the window, the live cameras and the scans white-hot infrared pictures: warm things are bright. While flying a drone by hand, the I key switches its live camera to thermal and back; the rest stays in colour.
+
+![The flying page with the thermal camera](../docs/images/eardstapa/flying-page-thermal.jpg)
 
 ![A thermal picture by day](../docs/images/eardstapa/thermal-day.jpg)
 
-**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs hot by day, and water cooler than the ground by day and warmer by night. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows and rain are not in it, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
+**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs hot by day, and water cooler than the ground by day and warmer by night. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
 
 With one thermal live camera on, a typical frame was 50 a second, the average 44 and the slowest 1% 31. It costs nothing while no thermal camera is on.
 

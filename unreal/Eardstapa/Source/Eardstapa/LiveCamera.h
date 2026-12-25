@@ -34,8 +34,9 @@ public:
 	/** How light the picture is, in stops: as the scans. */
 	void Expose(float Bias);
 
-	/** The picture that a thermal camera would give, drawn over the other one; nullptr for the ordinary picture. */
-	void Heat(UMaterialInterface* Picture);
+	/** The picture that a thermal camera would give, drawn over the other one; nullptr for the ordinary picture.
+	    Dry takes the place of the rain in it: drops are as warm as the air. */
+	void Heat(UMaterialInterface* Picture, UMaterialInterface* Dry);
 	bool IsThermal() const;
 
 	/** Every frame, after the vehicle has moved. Send gets the body of the request, and must be followed by Sent. */

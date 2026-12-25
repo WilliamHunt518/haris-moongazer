@@ -1,0 +1,49 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/SpectatorPawn.h"
+#include "Viewer.generated.h"
+
+class APlace;
+class AVehicle;
+
+/**
+ * Whoever looks at the window, with the mouse and the keys: flying freely, or following a vehicle.
+ * Command line: -Follow=UAV-1 to start with following that one, and -Distance=15 metres away.
+ */
+UCLASS()
+class AViewer : public ASpectatorPawn
+{
+	GENERATED_BODY()
+
+public:
+	AViewer(const FObjectInitializer& Initializer);
+	virtual void BeginPlay() override;
+
+	/** Every frame, after the vehicles have moved. */
+	void Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Vehicles, const APlace* Place);
+
+	/** The line at the bottom of the window, or nothing. */
+	FString Help() const;
+
+private:
+	void Choose(class APlayerController& Player, const TMap<FString, TObjectPtr<AVehicle>>& Vehicles);
+
+	FString Follow;
+	float Distance = 15;   // metres to the vehicle that is followed
+	double Above = 37;     // degrees: how far down one looks at it
+	bool bCursor = false;
+	bool bHelp = false;
+	bool bHint = true;     // at the start, how to get the help
+	double Began = 0;
+};
+
+UCLASS()
+class AViewerHud : public AHUD
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DrawHUD() override;
+};

@@ -28,6 +28,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Vehicle.h"
+#include "Viewer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHaris, Log, All);
 
@@ -52,7 +53,7 @@ namespace
 ACompanion::ACompanion()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickGroup = TG_PostPhysics; // after the vehicles have moved, for Chase
+	PrimaryActorTick.TickGroup = TG_PostPhysics; // after the vehicles have moved, for the viewer and the cameras
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	Camera = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Camera"));
 	Camera->SetupAttachment(RootComponent);
@@ -72,8 +73,6 @@ void ACompanion::BeginPlay()
 	// The project is in unreal/Eardstapa of the HARIS repository
 	Places = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../local-data/world"));
 	FParse::Value(FCommandLine::Get(), TEXT("Places="), Places);
-	FParse::Value(FCommandLine::Get(), TEXT("Follow="), Follow);
-	FParse::Value(FCommandLine::Get(), TEXT("Distance="), Distance);
 	bThermal = FParse::Param(FCommandLine::Get(), TEXT("Thermal"));
 	MakeLight();
 }
@@ -123,6 +122,7 @@ void ACompanion::MakeLight()
 	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Rain.Rain"), nullptr, LOAD_NoWarn))
 	{
 		Rain = UMaterialInstanceDynamic::Create(Made, this);
+		Dry = UMaterialInstanceDynamic::Create(Made, this); // its Amount is 0
 	}
 	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Heat.Heat"), nullptr, LOAD_NoWarn))
 	{
@@ -319,7 +319,10 @@ void ACompanion::Connect()
 void ACompanion::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	Chase();
+	if (AViewer* Viewer = Cast<AViewer>(UGameplayStatics::GetPlayerPawn(this, 0)))
+	{
+		Viewer->Look(DeltaSeconds, Vehicles, Place);
+	}
 	ShowHeat();
 	WorkCameras();
 	const double Now = FPlatformTime::Seconds();
@@ -346,23 +349,6 @@ void ACompanion::Tick(float DeltaSeconds)
 		DropCameras();
 		Wait(Status == 401 ? FString(TEXT("HARIS restarted: connecting again")) : FString::Printf(TEXT("Lost HARIS (%d)"), Status));
 	});
-}
-
-void ACompanion::Chase()
-{
-	const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Follow);
-	APawn* Viewer = UGameplayStatics::GetPlayerPawn(this, 0);
-	APlayerController* Player = UGameplayStatics::GetPlayerController(this, 0);
-	if (!Vehicle || !Viewer || !Player)
-	{
-		return;
-	}
-	// Pulled along as on a rope, so it is behind the way the vehicle goes, whichever way the vehicle points
-	const FVector At = (*Vehicle)->GetActorLocation();
-	const FVector Behind = (Viewer->GetActorLocation() - At).GetSafeNormal2D() * 80 * Distance;
-	const FVector Eye = At + Behind + FVector(0, 0, 60 * Distance);
-	Viewer->SetActorLocation(Eye);
-	Player->SetControlRotation((At - Eye).Rotation());
 }
 
 void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
@@ -514,7 +500,7 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 			FString Mode; // an older HARIS doesn't send it
 			Wish->TryGetStringField(TEXT("mode"), Mode);
 			const bool bHeat = Heat && Mode == TEXT("thermal") && !bThermal; // when every picture is, this one is without asking
-			Live->Heat(bHeat ? Heat : nullptr);
+			Live->Heat(bHeat ? Heat : nullptr, Dry);
 			Live->Expose(bHeat ? 0 : Camera->PostProcessSettings.AutoExposureBias);
 			Live->Want(Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
 		}

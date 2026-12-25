@@ -160,7 +160,9 @@ if (-not $NoBrowser) { Start-Process $Haris; Write-Step "Opened $Haris in the br
 
 Write-Host ''
 Write-Host 'Try these scenarios in the browser:' -ForegroundColor Green
-Write-Host '  SwarmPilot_Demo.json          fly a drone by hand, through its live camera'
+Write-Host '  SwarmPilot_Demo.json          fly a drone by hand, through its live camera (I for thermal)'
+Write-Host '  SwarmPilot_FogAtDusk.json     the same in fog and rain at dusk'
 Write-Host '  Eardstapa_Test.json           scans on a clear day'
 Write-Host '  Eardstapa_FogAtDusk.json      scans in fog and rain at dusk'
+Write-Host 'In the Eardstapa window, press H for its keys: look around, or click a vehicle to follow it.'
 if ($own) { Write-Host 'To stop: close the Eardstapa window, and the HARIS window in the taskbar.' }

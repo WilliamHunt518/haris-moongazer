@@ -4,7 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "EardstapaGameMode.generated.h"
 
-/** Starts the companion, with a viewer who flies freely (WASD, E and Q, mouse). */
+/** Starts the companion, with a viewer who looks around (Viewer.h). */
 UCLASS()
 class AEardstapaGameMode : public AGameModeBase
 {

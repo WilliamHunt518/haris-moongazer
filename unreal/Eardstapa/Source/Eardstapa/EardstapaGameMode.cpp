@@ -2,15 +2,18 @@
 
 #include "Companion.h"
 #include "Engine/World.h"
-#include "GameFramework/SpectatorPawn.h"
+#include "Film.h"
+#include "Viewer.h"
 
 AEardstapaGameMode::AEardstapaGameMode()
 {
-	DefaultPawnClass = ASpectatorPawn::StaticClass();
+	DefaultPawnClass = AViewer::StaticClass();
+	HUDClass = AViewerHud::StaticClass();
 }
 
 void AEardstapaGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	GetWorld()->SpawnActor<ACompanion>();
+	GetWorld()->SpawnActor<AFilm>();
 }
