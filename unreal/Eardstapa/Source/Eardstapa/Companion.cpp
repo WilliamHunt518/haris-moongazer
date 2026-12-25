@@ -516,7 +516,7 @@ void ACompanion::WorkCameras()
 		{
 			continue;
 		}
-		Live->Work(*Vehicle, *Place, [this, &Agent, &Live](const FString& Body)
+		Live->Work(*Vehicle, Vehicles, *Place, [this, &Agent, &Live](const FString& Body)
 		{
 			// 404 means that it is no longer wanted: the next update will say so too
 			Ask(TEXT("POST"), TEXT("/companion/cameras/") + Agent, Body, [Eye = TWeakObjectPtr<ALiveCamera>(Live)](int32 Status, const TSharedPtr<FJsonObject>&)

@@ -48,6 +48,7 @@ public class CompanionHandler extends RestHandler {
                 if (frame == null) resp.sendError(404, "No picture from that camera");
                 else {
                     if (frame[2] != null) resp.getHeaders().add("X-Companion-View", (String) frame[2]);
+                    if (frame[3] != null) resp.getHeaders().add("X-Companion-Seen", (String) frame[3]);
                     send(resp, (String) frame[0], (byte[]) frame[1]);
                 }
             } else if (p.length == 3 && p[0].equals("pictures") && p[2].equals("about")) {

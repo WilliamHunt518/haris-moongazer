@@ -252,17 +252,21 @@ App.Flight.Pilot.prototype = {
     },
     /** Frames come faster than answers to the sticks: fetch the next as soon as one is shown. */
     next: function () {
-        var self = this, live = this.live, view;
+        var self = this, live = this.live, view, seen;
         live.loading = true;
         fetch("companion/cameras/" + encodeURIComponent(this.id), {cache: "no-store"}).then(function (r) {
             if (!r.ok) throw new Error(r.status);
             // Where the companion drew this frame from: lat, lng, height, heading, tilt
             view = (r.headers.get("X-Companion-View") || "").split(",").map(Number);
+            // And the other drones in it: id,lat,lng,height;...
+            seen = {};
+            (r.headers.get("X-Companion-Seen") || "").split(";").forEach(function (v) { v = v.split(","); if (v.length === 4) seen[decodeURIComponent(v[0].replace(/\+/g, " "))] = v.slice(1).map(Number); });
             return r.blob();
         }).then(function (b) { return createImageBitmap(b); }).then(function (image) {
             if (live.canvas.width !== image.width) { live.canvas.width = image.width; live.canvas.height = image.height; }
             live.canvas.getContext("2d").drawImage(image, 0, 0);
             if (image.close) image.close();
+            live.seen = seen;
             live.view = view.length === 5 && view.every(isFinite) ? view : null;
             if (!self.stopped && live.on) self.next(); else live.loading = false;
         }).catch(function () { live.loading = false; });
@@ -328,13 +332,15 @@ App.Flight.Pilot.prototype = {
         return out;
     },
     names: function (others) {
-        var box = this.$el.find(".mg-fly-names"), camera = this.camera, html = "", wide = 1, high = 1;
+        var self = this, seen = this.live && this.live.on && this.live.seen || {}, box = this.$el.find(".mg-fly-names"), camera = this.camera, html = "", wide = 1, high = 1;
         if (this.live && this.live.on) {        // it fills the page, so its sides or its top and bottom may be cut off
             var c = this.live.canvas, more = c.width / c.height / (c.clientWidth / Math.max(1, c.clientHeight));
             wide = Math.max(1, more);
             high = Math.max(1, 1 / more);
         }
         others.forEach(function (o) {
+            var there = o.id && seen[o.id];     // where it is in the picture, if the companion says
+            if (there) { var m = App.SketchCamera.prototype.metres.call({centre: self.centre()}, there[0], there[1]); o = _.extend({}, o, {x: m[0], y: m[1], z: there[2]}); }
             var p = o.id && camera.locate(o.x, o.y, o.z + 1.5);
             var x = p && 0.5 + (p.x - 0.5) * wide, y = p && 0.5 + (p.y - 0.5) * high;
             if (p && x >= 0 && x <= 1 && y >= 0 && y <= 1) html += "<span style='left:" + (x * 100).toFixed(2) + "%;top:" + (y * 100).toFixed(2) + "%'>" + _.escape(o.id) + (o.wing ? " · wingman" : "") + "</span>";

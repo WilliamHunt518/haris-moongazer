@@ -10,6 +10,7 @@
 #include "RHIGPUReadback.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
+#include "Vehicle.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHarisCamera, Log, All);
 
@@ -89,7 +90,7 @@ void ALiveCamera::Expose(float Bias)
 	Lens->PostProcessSettings.AutoExposureBias = Bias;
 }
 
-void ALiveCamera::Work(AActor* Vehicle, const APlace& Place, TFunctionRef<void(const FString& Body)> Send)
+void ALiveCamera::Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, TFunctionRef<void(const FString& Body)> Send)
 {
 	if (!Film || !Vehicle)
 	{
@@ -113,6 +114,18 @@ void ALiveCamera::Work(AActor* Vehicle, const APlace& Place, TFunctionRef<void(c
 		Place.Whereabouts(Vehicle->GetActorLocation(), Lat, Lng, Height);
 		From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f"),
 			Lat, Lng, Height, FRotator::ClampAxis(Vehicle->GetActorRotation().Yaw + 90), Tilt);
+		// And where the others were in it, for their names: those ahead of the camera and within 500 m
+		FString Seen;
+		for (const auto& [Id, Other] : All)
+		{
+			const FVector To = Other->GetActorLocation() - Lens->GetComponentLocation();
+			if (Other != Vehicle && To.Size() < 50000 && (To | Lens->GetForwardVector()) > 0)
+			{
+				Place.Whereabouts(Other->GetActorLocation(), Lat, Lng, Height);
+				Seen += FString::Printf(TEXT("%s{\"id\": \"%s\", \"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f}"), Seen.IsEmpty() ? TEXT("") : TEXT(", "), *Id.ReplaceCharWithEscapedChar(), Lat, Lng, Height);
+			}
+		}
+		From += TEXT(", \"seen\": [") + Seen + TEXT("]");
 		bDrawn = true;
 	}
 	if (!bSending)

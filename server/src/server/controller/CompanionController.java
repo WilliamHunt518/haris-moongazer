@@ -11,6 +11,8 @@ import server.model.target.AdjustableTarget;
 import server.model.target.Target;
 import server.model.terrain.Movement;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -38,6 +40,7 @@ public class CompanionController extends AbstractController {
     static final long PICTURE_WAIT_MS = 10000;
     public static final int MAX_PICTURE_BYTES = 8 * 1024 * 1024;
     public static final int MAX_FRAME_BYTES = 1024 * 1024;
+    private static final int MAX_SEEN = 4000;       // characters: it goes in a header
     private static final int MAX_PICTURES = 200;
     private static final String PATH = "companion/pictures/";
 
@@ -67,7 +70,7 @@ public class CompanionController extends AbstractController {
         long wanted, taken;
         int frames;
         byte[] picture;
-        String type, from;
+        String type, from, seen;
     }
 
     /** A live view is asked of the companion for this long after the page last wanted it, and a frame is fresh this long. */
@@ -292,14 +295,23 @@ public class CompanionController extends AbstractController {
         StringBuilder from = new StringBuilder();
         for (String k : keys) if (body.get(k) instanceof Number n && Double.isFinite(n.doubleValue())) from.append(from.isEmpty() ? "" : ",").append(n.doubleValue());
         c.from = from.toString().split(",").length == keys.length ? from.toString() : null;
+        // And the other vehicles in it, as id,lat,lng,height;... with the ids encoded as in an address
+        StringBuilder seen = new StringBuilder();
+        if (body.get("seen") instanceof List<?> all) for (Object o : all) {
+            if (seen.length() > MAX_SEEN || !(o instanceof Map<?, ?> v) || v.get("id") == null) continue;
+            if (!(v.get("lat") instanceof Number lat && v.get("lng") instanceof Number lng && v.get("height") instanceof Number height)) continue;
+            seen.append(seen.isEmpty() ? "" : ";").append(URLEncoder.encode(String.valueOf(v.get("id")), StandardCharsets.UTF_8))
+                    .append(',').append(lat.doubleValue()).append(',').append(lng.doubleValue()).append(',').append(height.doubleValue());
+        }
+        c.seen = seen.isEmpty() ? null : seen.toString();
         c.taken = now();
         c.frames++;
     }
 
-    /** @return {type, bytes, "lat,lng,height,heading,tilt" or null} of the newest frame, or null when there is none that is fresh */
+    /** @return {type, bytes, "lat,lng,height,heading,tilt" or null, "id,lat,lng,height;..." or null} of the newest frame, or null when there is none that is fresh */
     public synchronized Object[] newestFrame(String agent) {
         Camera c = cameras.get(agent);
-        return c == null || c.picture == null || now() - c.taken >= CAMERA_MS ? null : new Object[]{c.type, c.picture, c.from};
+        return c == null || c.picture == null || now() - c.taken >= CAMERA_MS ? null : new Object[]{c.type, c.picture, c.from, c.seen};
     }
 
     /** Whether a scan that is due should wait a little longer for its picture. */

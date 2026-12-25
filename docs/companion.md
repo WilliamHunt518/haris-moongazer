@@ -49,7 +49,7 @@ HTTP and JSON, version 1. Refused in the online demo.
 | GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `conditions` (see [Light and weather](#light-and-weather)), `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
 | GET | `/companion/update` | | What moves. Ask 10 or more times a second. |
 | POST | `/companion/scans/<id>` | `{picture, visible, through_fog, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
-| POST | `/companion/cameras/<agent>` | `{picture, lat, lng, height, heading, tilt}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. The rest is optional, and says where the frame was drawn from: metres above the ground, degrees clockwise from north and degrees below level. **404** when nobody is looking through that camera any more. |
+| POST | `/companion/cameras/<agent>` | `{picture, lat, lng, height, heading, tilt, seen}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. The rest is optional, and says where the frame was drawn from: metres above the ground, degrees clockwise from north and degrees below level. `seen` lists the other vehicles in it, `{id, lat, lng, height}`, for their names. **404** when nobody is looking through that camera any more. |
 | DELETE | `/companion` | | Disconnect. |
 | GET | `/companion` | | For anyone: `{protocol, connected, name}`. |
 | GET | `/companion/pictures/<id>`, `/companion/pictures/<id>/about` | | For the browser: the picture, and its drone, height, time and detections. |

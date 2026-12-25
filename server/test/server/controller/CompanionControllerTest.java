@@ -176,6 +176,10 @@ class CompanionControllerTest {
         assertNull(companion.newestFrame("UAV-1")[2]);
         companion.frame(token, "UAV-1", Map.of("picture", PNG, "lat", 50.93, "lng", -1.41, "height", 40.0, "heading", 90.0, "tilt", 25.0));
         assertEquals("50.93,-1.41,40.0,90.0,25.0", companion.newestFrame("UAV-1")[2]);
+        assertNull(companion.newestFrame("UAV-1")[3]);
+        companion.frame(token, "UAV-1", Map.of("picture", PNG, "seen", List.of(Map.of("id", "UAV 2;x", "lat", 50.9, "lng", -1.4, "height", 30.0), Map.of("id", "no place"),
+                Map.of("id", "UAV-3", "lat", 50.8, "lng", -1.3, "height", 20.0))));
+        assertEquals("UAV+2%3Bx,50.9,-1.4,30.0;UAV-3,50.8,-1.3,20.0", companion.newestFrame("UAV-1")[3]);
 
         // The page stops asking: the frame goes stale, and the companion is told to stop
         clock += CompanionController.CAMERA_MS;

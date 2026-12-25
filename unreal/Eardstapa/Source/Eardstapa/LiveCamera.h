@@ -7,6 +7,7 @@
 #include "LiveCamera.generated.h"
 
 class APlace;
+class AVehicle;
 class FRHIGPUTextureReadback;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
@@ -33,7 +34,7 @@ public:
 	void Expose(float Bias);
 
 	/** Every frame, after the vehicle has moved. Send gets the body of the request, and must be followed by Sent. */
-	void Work(AActor* Vehicle, const APlace& Place, TFunctionRef<void(const FString& Body)> Send);
+	void Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, TFunctionRef<void(const FString& Body)> Send);
 	void Sent(bool bTaken);
 
 private:
@@ -60,7 +61,7 @@ private:
 	TObjectPtr<UTextureRenderTarget2D> Film;
 
 	TSharedPtr<FDesk, ESPMode::ThreadSafe> Desk;
-	FString From;          // where the last picture was drawn from, as JSON fields
+	FString From;          // where the last picture was drawn from, and the vehicles in it, as JSON fields
 	double Tilt = 0;
 	double Next = 0;       // when to draw the next picture, in seconds of real time
 	bool bDrawn = false;   // drawn with the last frame, to be copied with this one
