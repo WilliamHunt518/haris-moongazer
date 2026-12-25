@@ -22,7 +22,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import no_real_drones
 from sim_flight import ACROSS, ALT_HOLD, FENCE, FLY, LOITER, MIDDLE, RECORD, ROLL, SD, SG, THROTTLE, Failed, Flight, off_line, place
+
+no_real_drones.block()
 
 
 def take_over(f):

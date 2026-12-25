@@ -26,6 +26,9 @@ from pymavlink import mavutil
 
 M = mavutil.mavlink
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from find_java import find_java
+
 SERVER = HERE.parent.parent / "server"
 HOME = (51.5, -0.12)
 METRES = 111320.0
@@ -208,7 +211,7 @@ class Flight:
 
     def start_adapter(self):
         self.start("adapter", [sys.executable, "-u", HERE / "mavlink_adapter.py", "--connect", "udpin:127.0.0.1:%d" % (14600 + self.n),
-                               "--server", "http://localhost:%d" % self.port])
+                               "--data", self.folder / "data", "--server", "http://localhost:%d" % self.port])
 
     def start_helper(self):
         """The Drones page's helper, which starts the adapter by itself: what start-drones.bat runs on the laptop."""
@@ -283,7 +286,7 @@ class Flight:
         return r
 
     def start_server(self):
-        self.start("server", ["java", "-Xmx400m", "-Dharis.weather=http://localhost:9", "-cp", str(SERVER / "build/install/haris-moongazer/lib/*"), "server.Simulator", self.port], cwd=SERVER,
+        self.start("server", [find_java(), "-Xmx400m", "-Dharis.weather=http://localhost:9", "-cp", str(SERVER / "build/install/haris-moongazer/lib/*"), "server.Simulator", self.port], cwd=SERVER,
                    env=dict(os.environ, HARIS_LOCAL_DATA=str(self.folder / "local-data"), HARIS_MAPS_KEY=""))
 
     def limits(self, **changed):

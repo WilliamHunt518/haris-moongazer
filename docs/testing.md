@@ -6,6 +6,7 @@
 | `tools/strattac-golden/check.sh` | The StratTac study engine gives exactly its recorded outputs | Every pull request | 3 min |
 | Smoke and gateway tests (in `ci.yml`) | Every launch page tile loads, the studies answer, the online demo's gateway | Every pull request | 1 min |
 | `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; every other page opens without an error; the weather card warns of gusts and never shows green without a forecast; nothing is asked of another site | Every pull request | 1 min |
+| `tools/vehicles/check_no_real_drones.py` | No check can see or open a serial port, so none can read or change a real drone | Every pull request | 5 s |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
 | `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk, what is said aloud | Every pull request | 75 s |
 | `tools/vehicles/check_flights.py` | Twenty simulated flights, below | When drone code changes, and nightly | 9 min |
@@ -43,7 +44,7 @@ In all of them HARIS must answer the page within 2 s throughout.
 
 ## Running them yourself
 
-On Linux, or in WSL on Windows:
+On Linux, or in WSL on Windows (or [on Windows itself](#on-windows)):
 
 ```bash
 (cd server && ./gradlew installDist test)
@@ -61,7 +62,20 @@ python tools/vehicles/check_flights.py ~/sitl/arducopter ~/sitl/copter.parm take
 
 Each flight's `checks.log` says what held and what didn't, with the time in seconds, beside the logs of the server, the adapter and the simulator.
 
+The checks never touch a real drone, even one that is plugged in: each calls `no_real_drones.block()` first, which blocks serial ports in that program and in every Python program it starts. A new check has to do the same, and `check_no_real_drones.py` fails if it doesn't.
+
+HARIS needs Java 21. The checks take the one in `JAVA_HOME`, on the PATH, or among those Gradle has downloaded, whichever is new enough first.
+
 A new flight is a function in `check_flights.py`, added to `CASES`. Check the drone's mode, where it is, and the `step` that `GET /mission` reports, not the words on the page or spoken. Then break the code it is meant to guard, and see it fail.
+
+### On Windows
+
+All the checks passed on Windows on 25 December 2026, at commit `0d95f18`: Python 3.11, Java 21, and the simulator in WSL.
+
+- **As they are:** the server's tests, the browser check, `check_no_real_drones.py` (newer than that run), `check_adapter.py`, `check_test_flight.py`, `check_range.py` and `check_voice.js`. `check.sh` for StratTac runs in Git Bash. Where Python is called something other than `python`, name it in `PYTHON`.
+- **Not without help:** `check_flights.py`, `check_drone_setup.py` and `check_calibration.py`. They stop and freeze programs in ways that only Linux has, and the simulator is a Linux program. It is simplest to run them in WSL altogether. The run on Windows used about 130 lines of stand-ins that aren't in this repository:
+  - A `sitecustomize.py` that gives Python on Windows `SIGKILL`, `SIGSTOP`, `SIGCONT`, `os.killpg` and `pgrep`. They have to act on a program and all that it started, because the Python of a virtual environment starts the real one as a second program.
+  - A `.cmd` in place of `arducopter`, which starts the simulator in WSL and passes on its messages, one to a datagram, and the pretend remote. WSL's network can't reach the laptop's own `127.0.0.1`.
 
 ArduPilot is GPLv3: it is fetched and built when it is needed, and never copied into this repository. Tests use a made-up place, and no keys, real positions or real flight logs.
 
@@ -71,5 +85,5 @@ ArduPilot is GPLv3: it is fetched and built when it is needed, and never copied 
 - Wind, bad GPS, vibration, and how a real drone is tuned.
 - More than two drones in the air at once, and several drones through one drone helper (`fleet.py`). One drone through it is flown.
 - PX4 in flight: only the adapter's rules for it are checked.
-- Windows: the drone helper's COM ports and `start-drones.bat`.
+- Windows, on GitHub: the checks run there on Linux only. The drone helper's COM ports and `start-drones.bat` aren't covered anywhere.
 - Google's own map: the browser check uses a stand-in, `tools/browser/fake_maps.js`.
