@@ -200,6 +200,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install pymavlink==2.4.50 pyserial
+      - name: No check can reach a real drone
+        run: python tools/vehicles/check_no_real_drones.py
       - name: The adapter's rules (who flies, limits, hand-over, low battery, lost HARIS)
         run: python tools/vehicles/check_adapter.py
       - name: The test flight sheet

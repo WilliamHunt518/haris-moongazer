@@ -22,6 +22,9 @@ import battery_values
 import flight_log
 import quicktune
 import starting_values as sv
+import no_real_drones
+
+no_real_drones.block()
 
 HERE = Path(__file__).resolve().parent
 SITL, DEFAULTS = (Path(p).expanduser().resolve() for p in sys.argv[1:3])

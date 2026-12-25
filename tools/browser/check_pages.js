@@ -6,11 +6,11 @@
  *   (cd server && ./gradlew installDist)
  *   npm install --no-save playwright-core
  *   pip install pillow                                   (for the pretend weather, tools/vehicles/fake_weather.py)
- *   node tools/browser/check_pages.js [--shots folder]
+ *   node tools/browser/check_pages.js [--shots folder]   (PYTHON names another Python than the one on the PATH)
  *
  * It starts its own HARIS on ports 45300 to 45302. The browser is an installed Chrome, or the one CHROME names. */
 "use strict";
-const {spawn} = require("child_process"), fs = require("fs"), os = require("os"), path = require("path");
+const {spawn, spawnSync} = require("child_process"), fs = require("fs"), os = require("os"), path = require("path");
 const {chromium} = (() => { try { return require("playwright-core"); } catch (e) { return require("playwright"); } })();
 
 const ROOT = path.resolve(__dirname, "../.."), PORT = 45300, BASE = "http://localhost:" + PORT + "/", HUB = {lat: 51.5, lng: -0.12};
@@ -187,7 +187,7 @@ async function mission(browser) {
 /** With pretend weather: gusts over the limit, no forecast, and HARIS gone. Never green without knowing. */
 async function weather(browser) {
     const base = "http://localhost:" + (PORT + 1) + "/", errors = [], outside = new Set();
-    const service = start("python3", [path.join(ROOT, "tools/vehicles/fake_weather.py"), "gusty"], "weather.log", {stdin: "pipe"});
+    const service = start(PYTHON, [path.join(ROOT, "tools/vehicles/fake_weather.py"), "gusty"], "weather.log", {stdin: "pipe"});
     const haris = startHaris(PORT + 1, "http://localhost:8099");
     const post = (where, body) => http("POST", where, body, {}, base);
     const hub = (lat, lng) => post("mission/hub", {lat, lng});
@@ -311,15 +311,24 @@ async function others(browser) {
     }));
 }
 
+const PYTHON = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "check-pages-"));
 
 function start(program, args, log, {cwd = ROOT, env = {}, stdin = "ignore"} = {}) {
     return spawn(program, args, {cwd, env: {...process.env, ...env}, stdio: [stdin, fs.openSync(path.join(DATA, log), "w"), "inherit"]});
 }
 
+/** Java 21 or newer: the one on the PATH can be older. */
+const JAVA = (() => {
+    const r = spawnSync(PYTHON, [path.join(ROOT, "tools/find_java.py")], {encoding: "utf8"});
+    if (r.status === 0) return r.stdout.trim();
+    console.error(r.error ? "Can't run " + PYTHON + " (" + r.error.message + "). Install Python, or name it in PYTHON." : r.stderr.trim());
+    process.exit(1);
+})();
+
 /** Weather comes from the service given, or from nowhere: nothing listens on port 9. */
 function startHaris(port, weather = "http://localhost:9") {
-    return start("java", ["-Dharis.weather=" + weather, "-cp", path.join(ROOT, "server/build/install/haris-moongazer/lib/*"), "server.Simulator", String(port)], "server-" + port + ".log",
+    return start(JAVA, ["-Dharis.weather=" + weather, "-cp", path.join(ROOT, "server/build/install/haris-moongazer/lib/*"), "server.Simulator", String(port)], "server-" + port + ".log",
         {cwd: path.join(ROOT, "server"), env: {HARIS_LOCAL_DATA: path.join(DATA, String(port)), HARIS_MAPS_KEY: "check-placeholder"}});
 }
 
