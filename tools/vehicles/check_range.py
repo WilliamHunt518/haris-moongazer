@@ -53,6 +53,27 @@ def phone_walk(tmp):
     w.stop()
 
 
+def drone_walk(tmp):
+    """The drone moves. Coming back into range, something else of the drone's can get through before its position does."""
+    w = rw.Walk(tmp / "drone", "x", "Drone 1", "drone")
+    at = lambda m: (51.0 + m / 111320, -1.0)
+    s = {"silent": 0.1, "down": -70, "up": -70, "received": 100}
+    w.add("good", dict(s, position=at(0)), None)
+    w.add("weak", dict(s, position=at(110)), None)
+    w.add("lost", dict(s, silent=3.1, position=None), None)
+    w.add("weak", dict(s, position=None), None)
+    check("drone walk: back in contact before its position is known", w.losses[0]["until"] is not None and w.losses[0]["back"] is None, w.losses)
+    w.add("weak", dict(s, position=at(100)), None)
+    w.add("good", dict(s, position=at(60)), None)
+    check("drone walk: where it came back is the first position after that", w.losses[0]["back"] == 100.0, w.losses)
+    w.add("lost", dict(s, silent=3.1, position=None), None)
+    w.add("weak", dict(s, position=None), None)
+    w.add("lost", dict(s, silent=3.1, position=None), None)
+    w.add("good", dict(s, position=at(20)), None)
+    check("drone walk: lost again before a position came, each loss keeps its own", [x["back"] for x in w.losses] == [100.0, None, 20.0], w.losses)
+    w.stop()
+
+
 def full_walk(tmp):
     """Out of range and back, with the radio itself also off for a while near the start."""
     a = SimpleNamespace(server="http://127.0.0.1:9", data=tmp, key=None)
@@ -95,6 +116,7 @@ if __name__ == "__main__":
     tmp = Path(tempfile.mkdtemp(prefix="range-check-"))
     states()
     phone_walk(tmp)
+    drone_walk(tmp)
     full_walk(tmp)
     print("FAILED: " + ", ".join(failed) if failed else "All good")
     sys.exit(bool(failed))

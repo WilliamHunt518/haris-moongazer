@@ -91,6 +91,9 @@ class Walk:
                 self.lost = False
                 self.losses[-1].update(until=t, back=d)
             if d is not None:
+                # A heartbeat can get through before a position does: then where it came back is known a moment later
+                if self.losses and self.losses[-1]["until"] is not None and self.losses[-1]["back"] is None:
+                    self.losses[-1]["back"] = d
                 self.last, self.furthest = d, max(d, self.furthest or 0)
         elif state in OUT_OF_CONTACT and not self.lost and self.samples:
             self.lost = True

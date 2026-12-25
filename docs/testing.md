@@ -8,7 +8,7 @@
 | `node tools/browser/check_pages.js` | The Mission page from an empty map to a flown path, a task and a low battery, with a made-up drone; every other page opens without an error; the weather card warns of gusts and never shows green without a forecast; nothing is asked of another site | Every pull request | 1 min |
 | `tools/vehicles/check_no_real_drones.py` | No check can see or open a serial port, so none can read or change a real drone | Every pull request | 5 s |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
-| `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk, what is said aloud | Every pull request | 75 s |
+| `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk (a drone carried out of range and back), what is said aloud | Every pull request | 75 s |
 | `tools/vehicles/check_flights.py` | Twenty simulated flights, below | When drone code changes, and nightly | 9 min |
 | `tools/vehicles/check_drone_setup.py`, `tools/vehicles/check_calibration.py` | The Drones page's set-up and calibration | When drone code changes, and nightly | 1 and 9 min |
 
@@ -72,7 +72,7 @@ A new flight is a function in `check_flights.py`, added to `CASES`. Check the dr
 
 All the checks passed on Windows on 25 December 2026, at commit `0d95f18`: Python 3.11, Java 21, and the simulator in WSL.
 
-- **As they are:** the server's tests, the browser check, `check_no_real_drones.py` (newer than that run), `check_adapter.py`, `check_test_flight.py`, `check_range.py` and `check_voice.js`. `check.sh` for StratTac runs in Git Bash. Where Python is called something other than `python`, name it in `PYTHON`.
+- **As they are:** the server's tests, the browser check, `check_adapter.py`, `check_test_flight.py`, `check_range.py` and `check_voice.js`. `check_no_real_drones.py` and StratTac's `check.sh` were run there at commit `32fda26`. `check.sh` runs as it is in Git Bash, finds Java 21 by itself, and took 8 minutes there against 3 on Linux. Where Python is called something other than `python`, name it in `PYTHON`.
 - **Not without help:** `check_flights.py`, `check_drone_setup.py` and `check_calibration.py`. They stop and freeze programs in ways that only Linux has, and the simulator is a Linux program. It is simplest to run them in WSL altogether. The run on Windows used about 130 lines of stand-ins that aren't in this repository:
   - A `sitecustomize.py` that gives Python on Windows `SIGKILL`, `SIGSTOP`, `SIGCONT`, `os.killpg` and `pgrep`. They have to act on a program and all that it started, because the Python of a virtual environment starts the real one as a second program.
   - A `.cmd` in place of `arducopter`, which starts the simulator in WSL and passes on its messages, one to a datagram, and the pretend remote. WSL's network can't reach the laptop's own `127.0.0.1`.
