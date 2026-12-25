@@ -88,6 +88,8 @@ public class HandFlightController extends AbstractController {
         maxSpeed = number(m.get("maxSpeed"), 10, 1, 25);
         minHeight = number(m.get("minHeight"), 5, 1, 120);
         maxHeight = Math.max(minHeight, number(m.get("maxHeight"), 120, 1, 120));
+        Map<?, ?> link = m.get("cameraLink") instanceof Map<?, ?> l ? l : Map.of();
+        simulator.getCompanionController().setLink(number(link.get("delay"), 0, 0, 3), number(link.get("rate"), 0, 0, 30), number(link.get("loss"), 0, 0, 0.9));
         simulator.getState().setHandFlight(enabled ? Map.of("maxSpeed", maxSpeed, "maxClimb", MAX_CLIMB, "maxTurn", MAX_TURN, "maxWingmen", MAX_WINGMEN) : null);
     }
 
@@ -203,7 +205,7 @@ public class HandFlightController extends AbstractController {
         m.put("shape", f.shape);
         m.put("swarm", swarm(f));
         // A 3D companion, if there is one, is asked for this drone's view for as long as the page keeps flying it
-        int frame = simulator.getCompanionController().watch(a.getId(), number(body.get("tilt"), 25, 0, 89), Boolean.TRUE.equals(body.get("thermal")));
+        int frame = simulator.getCompanionController().watch(a.getId(), number(body.get("tilt"), 25, 0, 89), Boolean.TRUE.equals(body.get("thermal")), false, Boolean.TRUE.equals(body.get("light")));
         if (frame > 0) m.put("camera", frame);
         // And for small views from the wingmen, when the pilot wants them
         if (Boolean.TRUE.equals(body.get("wingViews"))) {

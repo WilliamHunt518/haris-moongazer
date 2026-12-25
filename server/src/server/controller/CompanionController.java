@@ -14,6 +14,7 @@ import server.model.terrain.Movement;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Random;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -67,12 +68,22 @@ public class CompanionController extends AbstractController {
     /** A live view from a vehicle, wanted for as long as somebody keeps asking for it. */
     private static final class Camera {
         double tilt;
-        boolean thermal, small;
-        long wanted, taken;
-        int frames;
+        boolean thermal, small, light;
+        long wanted, kept;
+        final ArrayList<Frame> frames = new ArrayList<>();
+    }
+
+    private static final class Frame {
         byte[] picture;
         String type, from, seen;
+        long taken;
     }
+
+    /** Frames held for one camera while they wait out the link's delay. */
+    private static final int MAX_HELD = 100;
+    private long linkDelayMs, linkGapMs;
+    private double linkLoss;
+    private Random linkChance = new Random(1);
 
     /** A live view is asked of the companion for this long after the page last wanted it, and a frame is fresh this long. */
     static final long CAMERA_MS = 2000;
@@ -149,6 +160,7 @@ public class CompanionController extends AbstractController {
         m.put("hub", at(state.getHubLocation()));
         m.put("terrain", state.getTerrainFile());
         if (state.getConditions() != null) m.put("conditions", state.getConditions());
+        if (state.getCameraLook() != null) m.put("camera", state.getCameraLook());
         List<Map<String, Object>> targets = new ArrayList<>();
         synchronized (state.getTargets()) {
             for (Target target : state.getTargets()) {
@@ -177,6 +189,7 @@ public class CompanionController extends AbstractController {
             cameras.forEach((agent, c) -> {
                 Map<String, Object> view = new LinkedHashMap<>(Map.of("agent", agent, "tilt", c.tilt, "width", c.small ? CAMERA_WIDTH / 2 : CAMERA_WIDTH, "height", c.small ? CAMERA_HEIGHT / 2 : CAMERA_HEIGHT));
                 if (c.thermal) view.put("mode", "thermal");
+                if (c.light) view.put("light", true);
                 views.add(view);
             });
             m.put("cameras", views);
@@ -277,16 +290,22 @@ public class CompanionController extends AbstractController {
 
     /** @param small a quarter of the picture, for a view shown beside the main one */
     public synchronized int watch(String agent, double tilt, boolean thermal, boolean small) {
+        return watch(agent, tilt, thermal, small, false);
+    }
+
+    /** @param light a searchlight under the drone, for the night */
+    public synchronized int watch(String agent, double tilt, boolean thermal, boolean small, boolean light) {
         if (!isConnected()) return 0;
         Camera c = cameras.computeIfAbsent(agent, a -> new Camera());
         c.tilt = tilt;
         c.small = small;
+        c.light = light;
         if (c.thermal != thermal) {
             c.thermal = thermal;
             LOGGER.info(String.format("%s; CMPCAM; Live view changed (agent, kind); %s; %s;", simulator.getState().getTime(), agent, thermal ? "thermal" : "ordinary"));
         }
         c.wanted = now();
-        return c.picture != null && now() - c.taken < CAMERA_MS ? c.frames : 0;
+        return shown(c) != null ? 1 : 0;
     }
 
     /** A frame of a live view: {picture: base64 JPEG or PNG}. Only the newest is kept. */
@@ -303,13 +322,17 @@ public class CompanionController extends AbstractController {
         String type = typeOf(bytes);
         if (type == null) throw new Refused(400, "The picture must be a JPEG or a PNG");
         if (bytes.length > MAX_FRAME_BYTES) throw new Refused(413, "The frame is over 1 MB");
-        c.picture = bytes;
-        c.type = type;
+        // A poor radio link, when the scenario asks for one: some frames never arrive, and no more than so many a second
+        if (linkLoss > 0 && linkChance.nextDouble() < linkLoss) return;
+        if (linkGapMs > 0 && now() - c.kept < linkGapMs) return;
+        Frame f = new Frame();
+        f.picture = bytes;
+        f.type = type;
         // Where the frame was drawn from, which is a little behind where the drone is by now: the page draws its labels from this
         String[] keys = {"lat", "lng", "height", "heading", "tilt"};
         StringBuilder from = new StringBuilder();
         for (String k : keys) if (body.get(k) instanceof Number n && Double.isFinite(n.doubleValue())) from.append(from.isEmpty() ? "" : ",").append(n.doubleValue());
-        c.from = from.toString().split(",").length == keys.length ? from.toString() : null;
+        f.from = from.toString().split(",").length == keys.length ? from.toString() : null;
         // And the other vehicles in it, as id,lat,lng,height;... with the ids encoded as in an address
         StringBuilder seen = new StringBuilder();
         if (body.get("seen") instanceof List<?> all) for (Object o : all) {
@@ -318,15 +341,43 @@ public class CompanionController extends AbstractController {
             seen.append(seen.isEmpty() ? "" : ";").append(URLEncoder.encode(String.valueOf(v.get("id")), StandardCharsets.UTF_8))
                     .append(',').append(lat.doubleValue()).append(',').append(lng.doubleValue()).append(',').append(height.doubleValue());
         }
-        c.seen = seen.isEmpty() ? null : seen.toString();
-        c.taken = now();
-        c.frames++;
+        f.seen = seen.isEmpty() ? null : seen.toString();
+        f.taken = c.kept = now();
+        c.frames.add(f);
+        while (c.frames.size() > MAX_HELD) c.frames.remove(0);
+    }
+
+    /** The newest frame that has had time to come down the link, or null when there is none that is fresh. */
+    private Frame shown(Camera c) {
+        if (c == null) return null;
+        long due = now() - linkDelayMs;
+        while (c.frames.size() > 1 && c.frames.get(1).taken <= due) c.frames.remove(0);
+        Frame f = c.frames.isEmpty() ? null : c.frames.get(0);
+        return f == null || f.taken > due || due - f.taken >= CAMERA_MS ? null : f;
     }
 
     /** @return {type, bytes, "lat,lng,height,heading,tilt" or null, "id,lat,lng,height;..." or null} of the newest frame, or null when there is none that is fresh */
     public synchronized Object[] newestFrame(String agent) {
-        Camera c = cameras.get(agent);
-        return c == null || c.picture == null || now() - c.taken >= CAMERA_MS ? null : new Object[]{c.type, c.picture, c.from, c.seen};
+        Frame f = shown(cameras.get(agent));
+        return f == null ? null : new Object[]{f.type, f.picture, f.from, f.seen};
+    }
+
+    /**
+     * How good the link is that live views come down: for studies of flying by hand over a poor one.
+     *
+     * @param delay seconds each frame is held back, 0 to 3
+     * @param rate  the most frames a second that get through, 1 to 30, or 0 for all of them
+     * @param loss  the share of frames that never arrive, 0 to 0.9
+     */
+    public synchronized void setLink(double delay, double rate, double loss) {
+        linkDelayMs = Math.round(Math.max(0, Math.min(3, delay)) * 1000);
+        linkGapMs = rate <= 0 ? 0 : Math.round(1000 / Math.max(1, Math.min(30, rate))) - 5;      // a little under, or steady frames just miss
+        linkLoss = Math.max(0, Math.min(0.9, loss));
+        linkChance = new Random(1);
+        cameras.values().forEach(c -> c.frames.clear());
+        if (linkDelayMs > 0 || linkGapMs > 0 || linkLoss > 0)
+            LOGGER.info(String.format("%s; CMPLNK; Live views come down a poor link (delay s, most frames a second, share lost); %s; %s; %s;",
+                    simulator.getState().getTime(), linkDelayMs / 1000.0, rate <= 0 ? "all" : String.valueOf(Math.max(1, Math.min(30, rate))), linkLoss));
     }
 
     /** Whether a scan that is due should wait a little longer for its picture. */

@@ -59,6 +59,7 @@ The scenarios in `server/web/scenarios/` are working examples. `AllUITest.json` 
 | `simSpeed` | number | 0.5 | Starting speed in simulated seconds per real second, from 0.25 to 8. The study scenarios set 1.0 so they run in real time. The operator can change it with the slider. |
 | `flyingHeight` | number | none | How high simulated drones fly, in metres above the ground, from 1 to 120. Only the [3D companion](companion.md#flying-height) uses it. |
 | `conditions` | object | none | The light and weather that the [3D companion](companion.md#light-and-weather) draws: `hour` (0 to 24) and `fog`, `rain`, `cloud` (0 to 1). The mission itself runs the same. |
+| `camera` | object | none | How much like a real camera the [3D companion](companion.md#light-and-weather)'s pictures look: `noise`, `blur`, `distortion`, `vignette`, each from 0 to 1. |
 | `page` | string | `sandbox.html` | The page the launcher opens after loading the scenario, e.g. `studio.html?view=strategic` for a [HARIS Studio](studio.md) interface. |
 
 ## Agents, hub and objects
@@ -263,7 +264,7 @@ A `scouting` block turns a scenario into the AAMAS 2023 demo (Hunt et al., *Demo
 
 ## Flying by hand
 
-With `handFlight`, the operator can take one simulated drone out of the swarm and fly it, with up to three others as wingmen. Examples: `SwarmPilot_Demo.json`, and the same in fog and rain at dusk, `SwarmPilot_FogAtDusk.json`. Fields and logs are in [Flying one drone by hand](hand-flight.md).
+With `handFlight`, the operator can take one simulated drone out of the swarm and fly it, with up to three others as wingmen. Examples: `SwarmPilot_Demo.json`, the same in fog and rain at dusk, `SwarmPilot_FogAtDusk.json`, and over a poor video link, `SwarmPilot_PoorLink.json`. Fields and logs are in [Flying one drone by hand](hand-flight.md).
 
 ```json
 "handFlight": { "maxSpeed": 10, "minHeight": 10, "maxHeight": 120 }

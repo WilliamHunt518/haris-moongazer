@@ -1084,6 +1084,13 @@ public class Simulator {
                     if (c.get(k) instanceof Double v) conditions.put(k, Math.max(0, Math.min(1, v)));
                 state.setConditions(conditions);
             }
+            // And how much like a real camera its pictures look, each from 0 (perfect) to 1
+            if (GsonUtils.getValue(obj, "camera") instanceof Map<?, ?> c) {
+                Map<String, Double> look = new LinkedHashMap<>();
+                for (String k : new String[]{"noise", "blur", "distortion", "vignette"})
+                    if (c.get(k) instanceof Double v) look.put(k, Math.max(0, Math.min(1, v)));
+                state.setCameraLook(look);
+            }
 
             boolean containsProgrammed = false;
             List<Object> agentsJson = GsonUtils.getValue(obj, "agents");

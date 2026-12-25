@@ -46,7 +46,7 @@ HTTP and JSON, version 1. Refused in the online demo.
 | Method | Path | Body | Purpose |
 |---|---|---|---|
 | POST | `/companion` | `{protocol: 1, name}` | Connect. Needs the header `X-Companion: 1`, which web pages on other sites can't send. Answers `{protocol, token}`; send the token as `X-Companion-Token` from then on. **409** while another companion is connected. |
-| GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `conditions` (see [Light and weather](#light-and-weather)), `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
+| GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `conditions` and `camera` (see [Light and weather](#light-and-weather)), `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
 | GET | `/companion/update` | | What moves. Ask 10 or more times a second. |
 | POST | `/companion/scans/<id>` | `{picture, visible, through_fog, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
 | POST | `/companion/cameras/<agent>` | `{picture, lat, lng, height, heading, tilt, seen}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. The rest is optional, and says where the frame was drawn from: metres above the ground, degrees clockwise from north and degrees below level. `seen` lists the other vehicles in it, `{id, lat, lng, height}`, for their names. **404** when nobody is looking through that camera any more. |
@@ -77,7 +77,7 @@ While somebody [flies a drone by hand](hand-flight.md), an update also lists the
 "cameras": [ { "agent": "UAV-2", "tilt": 25, "width": 960, "height": 540 } ]
 ```
 
-`tilt` is in degrees below level, and the camera looks the way the drone points. There can be several at once: the wingmen's views are asked for at half the size when the pilot wants them (the C key). Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
+`tilt` is in degrees below level, and the camera looks the way the drone points. `"light": true` asks for a searchlight under that drone. There can be several at once: the wingmen's views are asked for at half the size when the pilot wants them (the C key). Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
 
 A camera can also have `"mode": "thermal"`: the same view as a white-hot infrared picture. Without `mode`, or with any other, it is the ordinary one. The pilot switches it with the I key.
 
@@ -95,12 +95,21 @@ A camera can also have `"mode": "thermal"`: the same view as a white-hot infrare
 
 `hour` is the time of day from 0 to 24, and the sun stands where it would at that hour. `fog`, `rain` and `cloud` go from 0 (none) to 1 (as heavy as the companion can draw). The companion reads them with the world. They change what its cameras see and nothing else: drones fly as they would in clear weather. Without the key the companion draws a clear day at noon.
 
+A `camera` key says how much like a real camera the companion's pictures should look, each part from 0 (perfect) to 1:
+
+```json
+"camera": { "noise": 0.3, "blur": 0.2, "distortion": 0.1, "vignette": 0.2 }
+```
+
+Without it the companion uses its own mild values.
+
 ## Log
 
 | Code | Meaning |
 |---|---|
 | `CMPON`, `CMPOFF` | A companion connected or disconnected (name) |
 | `CMPSCN` | A picture arrived: id, target, agent, detail, height, time it was taken, visible, number of detections |
+| `CMPLNK` | The scenario's poor video link: delay in seconds, most frames a second, share lost |
 | `CMPCAM` | The pilot switched a live view: agent, `thermal` or `ordinary` |
 
 `TKIMG` still names the scenario's image, which is what the operator sees if no `CMPSCN` came for that target.

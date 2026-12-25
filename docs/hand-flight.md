@@ -16,6 +16,7 @@ Real drones have their own manual control, on the [drone screen](real-vehicles.m
    | R F, or Page Up and Down | Climb and descend |
    | T G | Tilt the camera |
    | C | Small pictures from the wingmen's cameras on and off, likewise |
+   | L | A searchlight under the drone on and off, likewise |
    | I | Thermal camera on and off, when a [3D companion](companion.md) draws the view |
    | 0 to 3 | Number of wingmen |
    | V | Wingmen's places: behind, beside or ahead |
@@ -41,13 +42,14 @@ The ground is flat and bare unless the terrain file has [real heights and trees]
 ## Scenario
 
 ```json
-"handFlight": { "maxSpeed": 10, "minHeight": 10, "maxHeight": 120 }
+"handFlight": { "maxSpeed": 10, "minHeight": 10, "maxHeight": 120, "cameraLink": { "delay": 0.4, "rate": 5, "loss": 0.1 } }
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
 | `maxSpeed` | 10 | Top speed when flown by hand, in metres per simulated second, from 1 to 25 |
 | `minHeight`, `maxHeight` | 5, 120 | Lowest and highest flying height by hand, in metres |
+| `cameraLink` | none | A poor video link, for studies of flying over one. `delay`: seconds each picture is held back, up to 3. `rate`: the most pictures a second that get through, from 1 to 30. `loss`: the share of pictures that never arrive, up to 0.9, the same ones in every run. It acts on a [3D companion](companion.md)'s pictures, the wingmen's too, and not on the sketch. The drone itself answers the sticks as promptly as ever |
 
 `"handFlight": true` uses the defaults. Set `simSpeed` to 1.0, or the drone flies faster or slower than its speed says. Predictive modelling (PFM) scenarios can't use it.
 
