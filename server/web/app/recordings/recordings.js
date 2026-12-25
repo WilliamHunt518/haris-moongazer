@@ -132,6 +132,13 @@
         $("rc-agent").replaceChildren();
         tracks.tracks.forEach(function (k) { $("rc-agent").append(el("option", {value: k.id}, k.id)); });
         if (tracks.tracks.some(function (k) { return k.id === chosen; })) $("rc-agent").value = chosen;
+        follow();
+    }
+
+    // Which vehicle the companion's window should stay with: the one chosen here, unless the box is unticked
+    function follow() {
+        var want = $("rc-follow").checked ? $("rc-agent").value : "";
+        if (now.open && (now.follow || "") !== want) set({follow: want});
     }
 
     // ----- The drawing: metres from the middle, north at the top -----
@@ -289,7 +296,7 @@
         });
         if (best) {
             $("rc-agent").value = best.id;
-            set({t: best.t});
+            set({t: best.t}).then(follow);
         }
     });
 
@@ -327,6 +334,8 @@
     $("rc-speed").value = "1";
     $("rc-play").addEventListener("click", function () { set({playing: !now.playing}); });
     $("rc-speed").addEventListener("change", function () { set({speed: +$("rc-speed").value}); });
+    $("rc-agent").addEventListener("change", follow);
+    $("rc-follow").addEventListener("change", follow);
     $("rc-close").addEventListener("click", function () { ask("POST", "recordings/close").then(show).catch(trouble); });
     $("rc-time").addEventListener("input", function () {
         dragging = true;

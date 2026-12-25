@@ -125,6 +125,7 @@ class ReplayControllerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void theCompanionIsShownTheFlightAndThenTheMissionAgain() throws Exception {
         sim.getAgentController().addVirtualAgent(50, -1, 0);
         int mission = (int) companion.update(token).get("mission");
@@ -138,6 +139,16 @@ class ReplayControllerTest {
         assertEquals("Recorded: Made up", world.get("name"));
         assertEquals("terrain/Somewhere.geojson", world.get("terrain"));
         assertEquals(1, ((List<?>) world.get("targets")).size());
+        List<Map<String, Object>> paths = (List<Map<String, Object>>) world.get("paths");
+        assertEquals(List.of("UAV-1", "Truck"), paths.stream().map(p -> p.get("agent")).toList());
+        List<Map<String, Object>> way = (List<Map<String, Object>>) paths.get(0).get("points");
+        assertEquals(3, way.size());
+        assertEquals(Map.of("lat", 10.0005, "lng", 20.0, "height", 40.0, "t", 10.0), way.get(2));
+        assertNull(update.get("follow"));
+        replay.set(Map.of("follow", "UAV-1"));
+        assertEquals("UAV-1", companion.update(token).get("follow"));
+        replay.set(Map.of("follow", "Nobody"));
+        assertNull(companion.update(token).get("follow"));
         assertEquals(1, sim.getState().getAgents().stream().filter(a -> !(a instanceof server.model.agents.Hub)).count());     // the mission's own drone is as it was
         replay.close();
         Map<String, Object> after = companion.update(token);

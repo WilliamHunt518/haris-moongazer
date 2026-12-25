@@ -135,6 +135,10 @@ try:
     check("and the flight's vehicles, with no scans to take", update.get("recorded") and len(update["vehicles"]) == drones and update["scans"] == []
           and all(set(v) >= {"id", "kind", "real", "lat", "lng", "height", "heading"} for v in update["vehicles"]), update)
 
+    check("and each vehicle's whole way, for a line in the air", len(world["paths"]) == drones and all(set(p["points"][0]) == {"lat", "lng", "height", "t"} for p in world["paths"]), world.get("paths"))
+    one = update["vehicles"][0]["id"]
+    check("the page says which vehicle the 3D window follows", post("/recordings/set", follow=one)[1].get("follow") == one and haris.call("GET", "/companion/update").get("follow") == one
+          and "follow" not in post("/recordings/set", follow="")[1] and "follow" not in haris.call("GET", "/companion/update"))
     worst = 0
     for t in (0, 7.5, 20.25, 33.1, listed[0]["duration"]):
         post("/recordings/set", playing=False, t=t)

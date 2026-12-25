@@ -8,7 +8,7 @@ HARIS keeps where every vehicle was during a mission, and plays it back: on the 
 
 1. Open `http://localhost:44101/recordings.html` and choose a flight. It starts to play.
 2. Play and pause (Space), drag the slider or step five seconds (left and right arrows), and choose a speed from a quarter to thirty times. A click on a vehicle's way moves to the moment it was there.
-3. With Eardstapa running (`unreal\start-eardstapa.bat`), its window shows the same moment in 3D: hold the right mouse button to look around, and click a vehicle or press Tab to follow it. The page can also show Eardstapa's view from one vehicle: from behind, under the nose, from the cockpit or straight down, as an ordinary, thermal or night-vision picture.
+3. With Eardstapa running (`unreal\start-eardstapa.bat`), its window shows the same moment in 3D: hold the right mouse button to look around, and click a vehicle or press Tab to follow it. The vehicle chosen under **View from** is the one its window follows, until you take the view there with the mouse or keys (untick **Follow it in the 3D window** to leave the window alone). The page can also show Eardstapa's view from one vehicle: from behind, under the nose, from the cockpit or straight down, as an ordinary, thermal or night-vision picture.
 4. **Close** gives the 3D view back to the mission.
 
 The drawing on the page has the roads, tracks, water and buildings of the flight's place when the scenario had a [terrain file](terrain.md). A flight somewhere with no 3D place yet is drawn over flat ground in Eardstapa.
@@ -72,12 +72,12 @@ All refused in the online demo.
 | GET | `/recordings` | | `{flights, now}`: every flight with `id`, `name`, `source`, `started`, `duration`, `vehicles`, `real`, `metres` |
 | POST | `/recordings/open` | `{id}` | What is open. **409** while a real drone is in the air, **404** for an id that isn't in the list |
 | GET | `/recordings/now` | | `{open, name, t, duration, playing, speed, vehicles, companion}`, and `flying` with the name of a real drone in the air |
-| POST | `/recordings/set` | any of `{playing, t, speed}` | The same. Speeds: 0.25, 0.5, 1, 2, 5, 10, 30 |
+| POST | `/recordings/set` | any of `{playing, t, speed, follow}` | The same. Speeds: 0.25, 0.5, 1, 2, 5, 10, 30. `follow` names the vehicle the companion's window should stay with; an empty one lets it go |
 | GET | `/recordings/tracks` | | Each vehicle's way as `[seconds, lat, lng, height]`, thinned to 800 points |
 | POST | `/recordings/look` | `{agent, view, mode, tilt}` | `{camera}`: whether the companion's picture from that vehicle is at `/companion/cameras/<agent>` |
 | POST | `/recordings/close` | | |
 
-For the companion nothing changes: `/companion/world` and `/companion/update` describe the flight in place of the mission, each with `"recorded": true`, and `time`, `speed` and `running` are the replay's.
+For the companion nothing changes: `/companion/world` and `/companion/update` describe the flight in place of the mission, each with `"recorded": true`, and `time`, `speed` and `running` are the replay's. Two optional extras come with a flight, described on [the companion's page](companion.md#protocol): each vehicle's whole way in the world, and which vehicle to follow in the update.
 
 ## Log
 

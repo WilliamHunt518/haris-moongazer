@@ -31,12 +31,13 @@ public class ReplayController extends AbstractController {
 
     static final List<Double> SPEEDS = List.of(0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0);
     private static final int TRACK_POINTS = 800;       // of one vehicle, for the page's drawing
+    private static final int PATH_POINTS = 2000;       // of one vehicle, for the companion's line in the air
 
     private File flights, paths, examples = new File("web/recordings");
     private final Map<String, Object[]> summaries = new HashMap<>();      // id -> {modified, length, summary}
 
     private Recording open;
-    private String openId;
+    private String openId, follow;
     private double at, speed = 1;
     private boolean playing;
     private long stamp;
@@ -158,6 +159,7 @@ public class ReplayController extends AbstractController {
         if (r.tracks.isEmpty()) throw new Refused(422, "There are no vehicles in that flight");
         open = r;
         openId = id;
+        follow = null;
         at = 0;
         playing = true;
         stamp = now();
@@ -174,7 +176,7 @@ public class ReplayController extends AbstractController {
 
     private void shut(String why) {
         open = null;
-        openId = null;
+        openId = follow = null;
         playing = false;
         simulator.getCompanionController().showOther();
         LOGGER.info(String.format("%s; RPLOFF; Recorded flight closed (why); %s;", simulator.getState().getTime(), why));
@@ -192,7 +194,10 @@ public class ReplayController extends AbstractController {
         return at;
     }
 
-    /** Play, pause, move to a moment, or change the speed: whichever of {playing, t, speed} the body has. */
+    /**
+     * Play, pause, move to a moment, or change the speed: whichever of {playing, t, speed, follow} the body has.
+     * "follow" names the vehicle that the companion's window should stay with, and anything else lets it go.
+     */
     public synchronized Map<String, Object> set(Map<?, ?> body) throws Refused {
         if (showing() == null) throw new Refused(409, "No flight is open");
         time();
@@ -201,6 +206,7 @@ public class ReplayController extends AbstractController {
             if (!SPEEDS.contains(s.doubleValue())) throw new Refused(400, "The speed must be one of " + SPEEDS);
             speed = s.doubleValue();
         }
+        if (body.containsKey("follow")) follow = body.get("follow") instanceof String f && open.tracks.containsKey(f) ? f : null;
         if (body.get("playing") instanceof Boolean p) {
             if (p && at >= open.duration) at = 0;       // play at the end starts again
             playing = p;
@@ -228,6 +234,7 @@ public class ReplayController extends AbstractController {
         m.put("playing", playing);
         m.put("speed", speed);
         m.put("vehicles", r.at(t));
+        if (follow != null) m.put("follow", follow);
         if (r.terrain != null) m.put("terrain", r.terrain);
         return m;
     }
@@ -275,6 +282,24 @@ public class ReplayController extends AbstractController {
         if (open.camera != null) m.put("camera", open.camera);
         m.put("targets", open.targets);
         m.put("recorded", true);
+        // Each vehicle's whole way, for a line in the air. Heights are as recorded: above the ground, or above take-off for a real drone
+        List<Map<String, Object>> paths = new ArrayList<>();
+        for (Recording.Track track : open.tracks.values()) {
+            int step = Math.max(1, (int) Math.ceil(track.points.size() / (double) PATH_POINTS));
+            List<Map<String, Object>> points = new ArrayList<>();
+            // Every few points, and always the last one
+            for (int i = 0; i < track.points.size(); i += step == 1 ? 1 : (i + step < track.points.size() ? step : Math.max(1, track.points.size() - 1 - i))) {
+                double[] p = track.points.get(i);
+                Map<String, Object> point = new LinkedHashMap<>();
+                point.put("lat", p[1]);
+                point.put("lng", p[2]);
+                point.put("height", p[3]);
+                point.put("t", p[0]);
+                points.add(point);
+            }
+            paths.add(Map.of("agent", track.id, "points", points));
+        }
+        m.put("paths", paths);
         return m;
     }
 
@@ -288,6 +313,7 @@ public class ReplayController extends AbstractController {
         m.put("targets", open.targets.size());
         m.put("scans", List.of());
         m.put("recorded", true);
+        if (follow != null) m.put("follow", follow);
     }
 
     private static Map<String, Object> place(double[] p) {

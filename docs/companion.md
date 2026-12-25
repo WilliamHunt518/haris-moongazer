@@ -68,7 +68,7 @@ An update:
 - `kind` is `air`, `ground` or `water`. `heading` is in degrees, clockwise from north.
 - A scan is listed until its picture arrives or its 10 seconds are up. Take it from the position in the scan, not from where the drone is by then.
 - **401** means that HARIS restarted or another companion took over: connect again.
-- `"recorded": true`, in the world too, means that somebody is watching a [recorded flight](recorded-flights.md): the vehicles are that flight's, `time`, `speed` and `running` are the replay's, and there are no scans. A companion needs to do nothing about it.
+- `"recorded": true`, in the world too, means that somebody is watching a [recorded flight](recorded-flights.md): the vehicles are that flight's, `time`, `speed` and `running` are the replay's, and there are no scans. A companion needs to do nothing about it. If it likes, the world then has `"paths": [{"agent": "UAV-1", "points": [{"lat", "lng", "height", "t"}]}]`, each vehicle's whole way for a line in the air, thinned to at most about 2,000 points, with `height` in metres as in the update and `t` in seconds of the recording; and the update may have `"follow": "UAV-1"`, the vehicle that the window should stay with unless the person there has taken the view.
 
 ### Live views
 
