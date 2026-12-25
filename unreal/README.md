@@ -4,7 +4,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), Southampton Common ran at 67 frames a second from the starting view in a 1600 x 900 window, with Unreal drawing at 83% of that size. Following a drone across it for a minute gave 78, and 70 at 1920 x 1080. A quick scan held up the picture for about 60 ms and a sharp one for about 80 to 110 ms. Other places haven't been measured.
+> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), Southampton Common ran at 67 frames a second from the starting view in a 1600 x 900 window, with Unreal drawing at 83% of that size. Following a drone across it for a minute gave 78, and 70 at 1920 x 1080. A quick scan held up the picture for about 60 ms and a sharp one for about 80 to 110 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame took as long as without it, but the average fell from 68 to 62 frames a second and the slowest 1% from 61 to 44. Other places haven't been measured.
 
 ## The first day
 
@@ -46,6 +46,7 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 | File | |
 |---|---|
 | `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
+| `LiveCamera.cpp` | The view from a drone that is flown by hand, 20 pictures a second |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Vehicle.cpp` | A drone, truck or boat from plain shapes |
 
@@ -53,7 +54,7 @@ The place is built when the program starts, so there is no map to edit yet. It i
 
 Targets are plain blocks, orange for real ones and grey for false ones. What they should look like is still to be decided.
 
-Not there yet: live video from a drone's camera, weather, time of day, and real materials.
+Not there yet: weather, time of day, and real materials.
 
 ## For real grass and tarmac later
 

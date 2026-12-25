@@ -22,6 +22,7 @@
 #include "Misc/Base64.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "LiveCamera.h"
 #include "Misc/Paths.h"
 #include "Place.h"
 #include "Serialization/JsonReader.h"
@@ -197,6 +198,7 @@ void ACompanion::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Chase();
+	WorkCameras();
 	const double Now = FPlatformTime::Seconds();
 	if (bAsking || Now < AskAgain)
 	{
@@ -218,6 +220,7 @@ void ACompanion::Tick(float DeltaSeconds)
 			return;
 		}
 		Token.Empty();
+		DropCameras();
 		Wait(Status == 401 ? FString(TEXT("HARIS restarted: connecting again")) : FString::Printf(TEXT("Lost HARIS (%d)"), Status));
 	});
 }
@@ -290,6 +293,7 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 			It.RemoveCurrent();
 		}
 	}
+	ReadCameras(Update);
 	for (const TSharedPtr<FJsonValue>& Value : Update->GetArrayField(TEXT("scans")))
 	{
 		const TSharedPtr<FJsonObject> Scan = Value->AsObject();
@@ -364,6 +368,67 @@ void ACompanion::ReadWorld(const TSharedPtr<FJsonObject>& World)
 }
 
 // ----- Pictures -----
+
+void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
+{
+	TSet<FString> Wanted;
+	const TArray<TSharedPtr<FJsonValue>>* List = nullptr; // an older HARIS doesn't send it
+	if (Update->TryGetArrayField(TEXT("cameras"), List))
+	{
+		for (const TSharedPtr<FJsonValue>& Value : *List)
+		{
+			const TSharedPtr<FJsonObject> Wish = Value->AsObject();
+			const FString Agent = Wish->GetStringField(TEXT("agent"));
+			Wanted.Add(Agent);
+			TObjectPtr<ALiveCamera>& Live = Cameras.FindOrAdd(Agent);
+			if (!Live)
+			{
+				Live = GetWorld()->SpawnActor<ALiveCamera>();
+			}
+			Live->Want(Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
+		}
+	}
+	for (auto It = Cameras.CreateIterator(); It; ++It)
+	{
+		if (!Wanted.Contains(It.Key()))
+		{
+			It.Value()->Destroy();
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void ACompanion::WorkCameras()
+{
+	for (const auto& [Agent, Live] : Cameras)
+	{
+		const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Agent);
+		if (!Vehicle)
+		{
+			continue;
+		}
+		Live->Work(*Vehicle, [this, &Agent, &Live](const FString& Body)
+		{
+			// 404 means that it is no longer wanted: the next update will say so too
+			Ask(TEXT("POST"), TEXT("/companion/cameras/") + Agent, Body, [Eye = TWeakObjectPtr<ALiveCamera>(Live)](int32 Status, const TSharedPtr<FJsonObject>&)
+			{
+				if (Eye.IsValid())
+				{
+					Eye->Sent(Status == 200);
+				}
+			});
+		});
+	}
+}
+
+void ACompanion::DropCameras()
+{
+	for (const auto& [Agent, Live] : Cameras)
+	{
+		Live->Destroy();
+	}
+	Cameras.Empty();
+}
 
 void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 {

@@ -6,6 +6,6 @@ public class Eardstapa : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "ProceduralMeshComponent" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "HTTP", "ImageCore", "Json" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "HTTP", "ImageCore", "ImageWrapper", "Json", "RenderCore", "RHI" });
 	}
 }

@@ -5,13 +5,15 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Companion.generated.h"
 
+class ALiveCamera;
 class APlace;
 class AVehicle;
 class FJsonObject;
 class USceneCaptureComponent2D;
 
 /**
- * Connects to HARIS (docs/companion.md), shows where every vehicle is, and answers each scan with a picture.
+ * Connects to HARIS (docs/companion.md), shows where every vehicle is, answers each scan with a picture, and sends the
+ * view from a drone that is flown by hand.
  * Command line: -Haris=http://localhost:44101, -Places=<folder made by make_world.py, one folder per place> and
  * -Follow=UAV-1 to look at that vehicle from behind.
  */
@@ -33,6 +35,9 @@ private:
 	void Connect();
 	void ReadWorld(const TSharedPtr<FJsonObject>& World);
 	void ReadUpdate(const TSharedPtr<FJsonObject>& Update);
+	void ReadCameras(const TSharedPtr<FJsonObject>& Update);
+	void WorkCameras();
+	void DropCameras();
 	void TakeScan(const TSharedPtr<FJsonObject>& Scan);
 	void MakeLight();
 	void Chase();
@@ -45,6 +50,8 @@ private:
 	TObjectPtr<APlace> Place;
 	UPROPERTY()
 	TMap<FString, TObjectPtr<AVehicle>> Vehicles;
+	UPROPERTY()
+	TMap<FString, TObjectPtr<ALiveCamera>> Cameras; // by the drone they are on
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> Markers;
 

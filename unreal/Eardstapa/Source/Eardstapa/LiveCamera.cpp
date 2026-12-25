@@ -1,0 +1,211 @@
+#include "LiveCamera.h"
+
+#include "Async/Async.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "ImageUtils.h"
+#include "Misc/Base64.h"
+#include "Modules/ModuleManager.h"
+#include "RHIGPUReadback.h"
+#include "RenderingThread.h"
+#include "TextureResource.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogHarisCamera, Log, All);
+
+namespace
+{
+	constexpr float FieldOfView = 70;       // degrees, across: as the scans
+	constexpr double Every = 1 / 20.0;      // seconds
+	constexpr int32 Quality = 75;
+}
+
+ALiveCamera::ALiveCamera()
+{
+	Lens = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Lens"));
+	RootComponent = Lens;
+	Lens->bCaptureEveryFrame = false;
+	Lens->bCaptureOnMovement = false;
+	Lens->bAlwaysPersistRenderingState = true; // it is a film, so each picture can build on the last
+	Lens->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+	Lens->FOVAngle = FieldOfView;
+	FPostProcessSettings& Settings = Lens->PostProcessSettings;
+	Settings.bOverride_AutoExposureMethod = true;
+	Settings.AutoExposureMethod = AEM_Manual;
+	Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	Settings.AutoExposureApplyPhysicalCameraExposure = false;
+	Settings.bOverride_AutoExposureBias = true;
+	Settings.AutoExposureBias = 0; // as the scans
+	Settings.bOverride_MotionBlurAmount = true;
+	Settings.MotionBlurAmount = 0;
+	Desk = MakeShared<FDesk, ESPMode::ThreadSafe>();
+}
+
+void ALiveCamera::EndPlay(const EEndPlayReason::Type Reason)
+{
+	const double Seconds = FPlatformTime::Seconds() - Began;
+	if (Taken > 0 && Seconds > 0)
+	{
+		UE_LOG(LogHarisCamera, Display, TEXT("Camera off: %d pictures in %.1f s, %.1f a second"), Taken, Seconds, Taken / Seconds);
+	}
+	ENQUEUE_RENDER_COMMAND(HarisCameraOff)([Old = Desk](FRHICommandListImmediate&)
+	{
+		for (FDesk::FTray& Tray : Old->Trays)
+		{
+			Tray.Copy.Reset();
+		}
+	});
+	Super::EndPlay(Reason);
+}
+
+void ALiveCamera::Want(double TiltDown, int32 Width, int32 Height)
+{
+	Tilt = FMath::Clamp(TiltDown, -90.0, 90.0);
+	Width = FMath::Clamp(Width, 64, 1920);
+	Height = FMath::Clamp(Height, 64, 1920);
+	if (Film && Film->SizeX == Width && Film->SizeY == Height)
+	{
+		return;
+	}
+	// The JPEG is made on a thread that can use this module but not load it
+	FModuleManager::Get().LoadModuleChecked(TEXT("ImageWrapper"));
+	Film = NewObject<UTextureRenderTarget2D>(this);
+	Film->InitCustomFormat(Width, Height, PF_B8G8R8A8, false);
+	Lens->TextureTarget = Film;
+	bDrawn = false;
+	// The copy has the size of the first picture that goes through it
+	ENQUEUE_RENDER_COMMAND(HarisCameraSize)([Mine = Desk](FRHICommandListImmediate&)
+	{
+		for (FDesk::FTray& Tray : Mine->Trays)
+		{
+			Tray.Copy.Reset();
+			Tray.bBusy = false;
+		}
+	});
+}
+
+void ALiveCamera::Work(AActor* Vehicle, TFunctionRef<void(const FString& Body)> Send)
+{
+	if (!Film || !Vehicle)
+	{
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (bDrawn)
+	{
+		bDrawn = false;
+		Copy();
+	}
+	Fetch();
+	if (Now >= Next)
+	{
+		// In step with the clock, but without hurrying to catch up after a delay
+		Next = FMath::Max(Next + Every, Now);
+		Lens->SetWorldLocationAndRotation(Vehicle->GetActorLocation(), FRotator(-Tilt, Vehicle->GetActorRotation().Yaw, 0));
+		Lens->HiddenActors = { Vehicle };
+		Lens->CaptureSceneDeferred();
+		bDrawn = true;
+	}
+	if (!bSending)
+	{
+		FString Body;
+		{
+			FScopeLock Hold(&Desk->Lock);
+			Swap(Body, Desk->Body);
+		}
+		if (!Body.IsEmpty())
+		{
+			bSending = true;
+			Send(Body);
+		}
+	}
+}
+
+void ALiveCamera::Sent(bool bTaken)
+{
+	bSending = false;
+	if (bTaken)
+	{
+		if (Taken++ == 0)
+		{
+			Began = FPlatformTime::Seconds();
+		}
+	}
+}
+
+void ALiveCamera::Copy()
+{
+	for (FDesk::FTray& Tray : Desk->Trays)
+	{
+		if (Tray.bBusy)
+		{
+			continue;
+		}
+		Tray.bBusy = true;
+		ENQUEUE_RENDER_COMMAND(HarisCameraCopy)([Mine = Desk, &Tray, From = Film->GameThread_GetRenderTargetResource()](FRHICommandListImmediate& RHICmdList)
+		{
+			FRHITexture* Texture = From->GetRenderTargetTexture();
+			if (!Tray.Copy)
+			{
+				Tray.Copy = MakeUnique<FRHIGPUTextureReadback>(TEXT("HarisCamera"));
+			}
+			RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
+			Tray.Copy->EnqueueCopy(RHICmdList, Texture);
+			RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+		});
+		return;
+	}
+}
+
+void ALiveCamera::Fetch()
+{
+	ENQUEUE_RENDER_COMMAND(HarisCameraFetch)([Mine = Desk, Width = Film->SizeX, Height = Film->SizeY](FRHICommandListImmediate&)
+	{
+		FDesk::FTray* Ready = nullptr;
+		for (FDesk::FTray& Tray : Mine->Trays)
+		{
+			if (Tray.bBusy && Tray.Copy && Tray.Copy->IsReady())
+			{
+				Ready = &Tray;
+				break;
+			}
+		}
+		if (!Ready)
+		{
+			return;
+		}
+		int32 Pitch = 0, Rows = 0;
+		TArray<FColor> Pixels;
+		if (const FColor* From = static_cast<const FColor*>(Ready->Copy->Lock(Pitch, &Rows)))
+		{
+			if (Pitch >= Width && Rows >= Height)
+			{
+				Pixels.SetNumUninitialized(Width * Height);
+				for (int32 Row = 0; Row < Height; ++Row)
+				{
+					FMemory::Memcpy(&Pixels[Row * Width], From + Row * Pitch, Width * sizeof(FColor));
+				}
+			}
+			Ready->Copy->Unlock();
+		}
+		// Free for the next one while the JPEG is made
+		Ready->bBusy = false;
+		if (Pixels.IsEmpty())
+		{
+			return;
+		}
+		Async(EAsyncExecution::ThreadPool, [Mine, Width, Height, Pixels = MoveTemp(Pixels)]() mutable
+		{
+			for (FColor& Pixel : Pixels)
+			{
+				Pixel.A = 255;
+			}
+			TArray64<uint8> Jpeg;
+			if (FImageUtils::CompressImage(Jpeg, TEXT("jpg"), FImageView(Pixels.GetData(), Width, Height), Quality))
+			{
+				FString Body = TEXT("{\"picture\": \"") + FBase64::Encode(Jpeg.GetData(), static_cast<uint32>(Jpeg.Num())) + TEXT("\"}");
+				FScopeLock Hold(&Mine->Lock);
+				Mine->Body = MoveTemp(Body);
+			}
+		});
+	});
+}

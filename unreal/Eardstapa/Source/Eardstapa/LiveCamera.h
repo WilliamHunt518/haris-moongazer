@@ -1,0 +1,64 @@
+#pragma once
+
+#include <atomic>
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "LiveCamera.generated.h"
+
+class FRHIGPUTextureReadback;
+class USceneCaptureComponent2D;
+class UTextureRenderTarget2D;
+
+/**
+ * The picture from a drone that is flown by hand, some 20 times a second.
+ *
+ * Nothing here waits for the graphics card: a picture is drawn with one frame, copied with the next, fetched when the
+ * copy is there and made into a JPEG on another thread. A picture that HARIS isn't ready for is skipped.
+ */
+UCLASS()
+class ALiveCamera : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ALiveCamera();
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	/** What HARIS asks for. */
+	void Want(double TiltDown, int32 Width, int32 Height);
+
+	/** Every frame, after the vehicle has moved. Send gets the body of the request, and must be followed by Sent. */
+	void Work(AActor* Vehicle, TFunctionRef<void(const FString& Body)> Send);
+	void Sent(bool bTaken);
+
+private:
+	/** Shared with the render thread and the one that makes the JPEG, which may finish after this camera has gone. */
+	struct FDesk
+	{
+		struct FTray
+		{
+			TUniquePtr<FRHIGPUTextureReadback> Copy; // render thread only
+			std::atomic<bool> bBusy = false;         // from asking for the copy until the picture is fetched
+		};
+		FTray Trays[3];                              // a copy takes a few frames, so several are on their way
+		FCriticalSection Lock;
+		FString Body;                                // the newest picture, ready to send
+	};
+
+	void Copy();
+	void Fetch();
+
+	UPROPERTY()
+	TObjectPtr<USceneCaptureComponent2D> Lens;
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2D> Film;
+
+	TSharedPtr<FDesk, ESPMode::ThreadSafe> Desk;
+	double Tilt = 0;
+	double Next = 0;       // when to draw the next picture, in seconds of real time
+	bool bDrawn = false;   // drawn with the last frame, to be copied with this one
+	bool bSending = false;
+	int32 Taken = 0;
+	double Began = 0;
+};
