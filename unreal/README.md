@@ -1,7 +1,7 @@
 # Eardstapa
 
 **To start it all, double-click `unreal\start-eardstapa.bat`.** It makes the place and builds Eardstapa and HARIS if needed, starts HARIS on port 44120 in its own window, then Eardstapa, then the browser.
-In the browser, load `SwarmPilot_Demo.json` to fly by hand (`SwarmPilot_FogAtDusk.json` for bad weather), or `Eardstapa_Test.json` or `Eardstapa_FogAtDusk.json` for scans.
+In the browser, load `SwarmPilot_Demo.json` to fly by hand (`SwarmPilot_FogAtDusk.json` for bad weather, `SwarmPilot_Boat.json` to drive a boat or a truck), or `Eardstapa_Test.json` or `Eardstapa_FogAtDusk.json` for scans.
 To watch a flight again in 3D, open `recordings.html` in the browser and choose one: see [Recorded flights](../docs/recorded-flights.md).
 For another HARIS, run `start-eardstapa.bat -Haris http://<address>:<port>`: it then starts none, and says so if that one has no companion support.
 
@@ -105,6 +105,7 @@ On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowe
 | Ambleside, a place built from the map | 88 | 77 |
 | With the live camera of one drone, any view or style (960 x 540, 20 pictures a second) | 60 to 68 | 42 to 54 |
 | Flying the helicopter, from its cockpit or from behind | 63 | 46 to 48 |
+| Driving the boat or the truck on Windermere, from the seat or from behind, tested without a window | 89 to 90 | 59 to 65 |
 | [Camera wall](#the-camera-wall) with 4 vehicles | 68 | 51 |
 | Camera wall with 9 vehicles | 55 to 57 | 44 to 47 |
 | Camera wall with 9 vehicles, one of them flown by hand | 50 to 52 | 42 to 45 |
@@ -121,6 +122,7 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Viewer.cpp` | The mouse and keys of the window, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
 | `Helicopter.cpp` | The crewed helicopter, its cockpit and the dials in it |
+| `Driven.cpp`, `Wake.cpp` | The boat and the truck that someone drives, inside and out, and the foam behind the boat |
 | `Vehicle.cpp`, `Attitude.cpp`, `Parts.cpp` | A quadcopter, truck or boat, put together from plain shapes, and how it leans |
 | `Seat.cpp`, `Cockpit.cpp` | Where the eye is in each view, and the cockpit |
 | `Optics.cpp` | The faults of a real camera |
@@ -178,7 +180,9 @@ With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 a s
 
 ![A thermal picture by day](../docs/images/eardstapa/thermal-day.jpg)
 
-**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs hot by day, and water cooler than the ground by day and warmer by night. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
+![Straight down by day: grass, trees and a road](../docs/images/eardstapa/thermal-down.jpg)
+
+**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs warmer than grass by day, tree crowns a little cooler than grass by day, and water the coldest by day. After dark, ground and roofs that face the sky cool more than walls and trees. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
 
 With one thermal live camera on, a typical frame was 57 a second, the average 50 and the slowest 1% 35. It costs nothing while no thermal camera is on.
 
@@ -222,6 +226,19 @@ With `SwarmPilot_Helicopter.json`, the vehicle that you fly by hand is a crewed 
 The dials work. From the right: speed in m/s (once round is 30), height above the ground in metres (once round is 100), and heading, with a needle that points north. On the left is a map with a green dot for each wingman: ahead is up, the ring is 25 m away, and a wingman further off than about 40 m stays at the edge. Drag down to look at the panel.
 
 Each wingman has a small green light on its back. In thermal pictures the engine, the exhausts and the rotor head are warm. Only the look changes: HARIS moves the helicopter just as it moves a drone. It is not solid either: when a scan works out which targets can be seen, the helicopter is never in the way. Nobody is drawn in the seats.
+
+## Driving a boat or a truck
+
+In `SwarmPilot_Boat.json`, on Windermere, take `UAV-10` to drive a rescue boat or `UAV-11` to drive a pickup (see [Hand flight](../docs/hand-flight.md#boats-and-ground-vehicles)). Their wingmen are drones, 30 m up. Boats and trucks that nobody drives look as before.
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/boat-cockpit.jpg) At the wheel of the boat | ![](../docs/images/eardstapa/boat-chase.jpg) From behind, looking up at the two drones |
+| ![](../docs/images/eardstapa/truck-cockpit.jpg) In the truck, on the right | ![](../docs/images/eardstapa/truck-chase.jpg) The truck from behind |
+
+The panel is the helicopter's without the height: wingmen, heading and speed, where once round is 15 m/s. Drag up to see the drones overhead, through the truck's glass roof, and down for the wheel, which turns as you steer. With `Places: ahead` the drones are easiest to see. In the boat scenario they start some 300 m away and need most of a minute to arrive.
+
+The boat floats at the lake's level and leaves foam behind it. Trucks tilt with the slope, driven or not. When a wall is close behind, the camera that follows climbs over it. At night the truck has headlights, and in thermal pictures the engines are the warmest part. HARIS stops the boat at the shore and the truck at houses and water, but not at trees. Nobody is drawn at the wheel.
 
 ## The camera wall
 
@@ -304,7 +321,7 @@ The second place, for `SeaAirLand/Windermere.json`: the lake at Bowness with Bel
 - **The world is empty and always in leaf.** No cars, animals, fences, walls, bridges or power lines, and no winter.
 - **A place ends after 1 km** each way from its middle, with nothing beyond.
 - **Thermal pictures are stand-ins**, not physics. Night vision is only a look as well.
-- **The helicopter is made of simple shapes**, and its cockpit has only what the pilot needs.
+- **The helicopter, the boat and the truck are made of simple shapes**, and inside they have only what the pilot or driver needs.
 - **How the drones lean is for the eye**: HARIS moves them simply.
 - **The window's own mouse and keys** have had little testing by a person; the flying page is tested with made-up mouse and keys.
 - **No sound.** And sunset, when sun and moon are both lit, hasn't been measured for speed.
