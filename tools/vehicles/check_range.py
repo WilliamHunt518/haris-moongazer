@@ -14,6 +14,9 @@ from types import SimpleNamespace
 import fleet
 import range_walk as rw
 from mavlink_adapter import radio_dbm
+import no_real_drones
+
+no_real_drones.block()
 
 HERE = Path(__file__).resolve().parent
 failed = []

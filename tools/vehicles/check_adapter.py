@@ -13,6 +13,9 @@ from types import SimpleNamespace
 from unittest import mock
 
 import mavlink_adapter as ma
+import no_real_drones
+
+no_real_drones.block()
 
 M = ma.M
 HOME = (51.5, -0.12)

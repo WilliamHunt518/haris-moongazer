@@ -9,6 +9,9 @@ import tempfile
 from pathlib import Path
 
 import test_flight as tf
+import no_real_drones
+
+no_real_drones.block()
 
 failed = []
 
