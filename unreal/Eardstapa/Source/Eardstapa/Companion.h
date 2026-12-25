@@ -12,7 +12,8 @@ class USceneCaptureComponent2D;
 
 /**
  * Connects to HARIS (docs/companion.md), shows where every vehicle is, and answers each scan with a picture.
- * Command line: -Haris=http://localhost:44101 and -Places=<folder made by make_world.py, one folder per place>.
+ * Command line: -Haris=http://localhost:44101, -Places=<folder made by make_world.py, one folder per place> and
+ * -Follow=UAV-1 to look at that vehicle from behind.
  */
 UCLASS()
 class ACompanion : public AActor
@@ -34,6 +35,7 @@ private:
 	void ReadUpdate(const TSharedPtr<FJsonObject>& Update);
 	void TakeScan(const TSharedPtr<FJsonObject>& Scan);
 	void MakeLight();
+	void Chase();
 	void Wait(const FString& Why);
 	void Say(const FString& Text, bool bWrong = false) const;
 
@@ -48,6 +50,7 @@ private:
 
 	FString Haris;
 	FString Places;
+	FString Follow;
 	FString Token;
 	FString PlaceName;
 	int32 Mission = -1;

@@ -4,7 +4,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), Southampton Common ran at 67 frames a second in a 1600 x 900 window, from one fixed view and with Unreal drawing at 83% of that size. A quick scan held up the picture for about 60 ms and a sharp one for about 80 to 110 ms. Flying around, and other places, haven't been measured.
+> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), Southampton Common ran at 67 frames a second from the starting view in a 1600 x 900 window, with Unreal drawing at 83% of that size. Following a drone across it for a minute gave 78, and 70 at 1920 x 1080. A quick scan held up the picture for about 60 ms and a sharp one for about 80 to 110 ms. Other places haven't been measured.
 
 ## The first day
 
@@ -30,7 +30,7 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
    "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\Eardstapa\Eardstapa.uproject" -game -windowed -ResX=1600 -ResY=900
    ```
 
-   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. Fly around with W A S D, E and Q, and the mouse.
+   Add `-Haris=http://<address>:44101` if HARIS runs on another machine, or `-Places=<folder>` if the places are elsewhere. Fly around with W A S D, E and Q, and the mouse, or add `-Follow=UAV-1` to look at that vehicle from behind.
 
 ## What to check, in this order
 

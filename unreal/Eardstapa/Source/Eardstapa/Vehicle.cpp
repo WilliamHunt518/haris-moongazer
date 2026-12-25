@@ -4,6 +4,12 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+namespace
+{
+	// To be where HARIS last had it this long after the news. Longer than the news takes to come, so it never stops to wait
+	constexpr double Behind = 0.2; // seconds
+}
+
 AVehicle::AVehicle()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -33,6 +39,7 @@ void AVehicle::Shape(const FString& Kind)
 	{
 		// About the size of an M300, X being forwards
 		Part(Cube, FVector::ZeroVector, FVector(0.45, 0.25, 0.18), FLinearColor(0.9f, 0.3f, 0.03f));
+		Part(Cube, FVector(0.27, 0, 0), FVector(0.12, 0.2, 0.12), FLinearColor(0.9f, 0.9f, 0.9f)); // the front
 		for (const double Side : { -1.0, 1.0 })
 		{
 			for (const double End : { -1.0, 1.0 })
@@ -60,10 +67,16 @@ void AVehicle::MoveTo(const FVector& Where, double Yaw)
 		SetActorLocationAndRotation(Where, FRotator(0, Yaw, 0));
 		bPlaced = true;
 	}
+	Speed = FVector::Dist(Goal, GetActorLocation()) / Behind;
+	Turning = FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, GoalYaw)) / Behind;
 }
 
 void AVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	SetActorLocationAndRotation(FMath::VInterpTo(GetActorLocation(), Goal, DeltaSeconds, 6.f), FMath::RInterpTo(GetActorRotation(), FRotator(0, GoalYaw, 0), DeltaSeconds, 6.f));
+	// At an even speed: slowing down towards each new place would make it jerk ten times a second
+	const double Yaw = GetActorRotation().Yaw, Left = FMath::FindDeltaAngleDegrees(Yaw, GoalYaw), Turn = Turning * DeltaSeconds;
+	const double Step = Speed * DeltaSeconds;
+	const FVector To = Goal - GetActorLocation();
+	SetActorLocationAndRotation(To.Size() <= Step ? Goal : GetActorLocation() + To.GetSafeNormal() * Step, FRotator(0, Yaw + FMath::Clamp(Left, -Turn, Turn), 0));
 }

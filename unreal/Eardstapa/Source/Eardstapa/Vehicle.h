@@ -22,5 +22,7 @@ private:
 
 	FVector Goal = FVector::ZeroVector;
 	double GoalYaw = 0;
+	double Speed = 0;   // centimetres a second, and degrees a second, until the next news
+	double Turning = 0;
 	bool bPlaced = false;
 };

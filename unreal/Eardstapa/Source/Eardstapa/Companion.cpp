@@ -2,6 +2,7 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -50,6 +51,7 @@ namespace
 ACompanion::ACompanion()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics; // after the vehicles have moved, for Chase
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	Camera = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Camera"));
 	Camera->SetupAttachment(RootComponent);
@@ -68,6 +70,7 @@ void ACompanion::BeginPlay()
 	// The project is in unreal/Eardstapa of the HARIS repository
 	Places = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../local-data/world"));
 	FParse::Value(FCommandLine::Get(), TEXT("Places="), Places);
+	FParse::Value(FCommandLine::Get(), TEXT("Follow="), Follow);
 	MakeLight();
 }
 
@@ -101,6 +104,13 @@ void ACompanion::MakeLight()
 	Haze->SetupAttachment(RootComponent);
 	Haze->SetFogDensity(0.005f);
 	Haze->RegisterComponent();
+	// A steady exposure for the window too, but lighter: the same numbers come out darker there than in the scans
+	UPostProcessComponent* Eyes = NewObject<UPostProcessComponent>(this);
+	Eyes->SetupAttachment(RootComponent);
+	Eyes->bUnbound = true;
+	OpenEyes(Eyes->Settings);
+	Eyes->Settings.AutoExposureBias = 1.2f;
+	Eyes->RegisterComponent();
 }
 
 void ACompanion::Say(const FString& Text, bool bWrong) const
@@ -186,6 +196,7 @@ void ACompanion::Connect()
 void ACompanion::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	Chase();
 	const double Now = FPlatformTime::Seconds();
 	if (bAsking || Now < AskAgain)
 	{
@@ -209,6 +220,23 @@ void ACompanion::Tick(float DeltaSeconds)
 		Token.Empty();
 		Wait(Status == 401 ? FString(TEXT("HARIS restarted: connecting again")) : FString::Printf(TEXT("Lost HARIS (%d)"), Status));
 	});
+}
+
+void ACompanion::Chase()
+{
+	const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Follow);
+	APawn* Viewer = UGameplayStatics::GetPlayerPawn(this, 0);
+	APlayerController* Player = UGameplayStatics::GetPlayerController(this, 0);
+	if (!Vehicle || !Viewer || !Player)
+	{
+		return;
+	}
+	// Pulled along as on a rope, so it is behind the way the vehicle goes, whichever way the vehicle points
+	const FVector At = (*Vehicle)->GetActorLocation();
+	const FVector Behind = (Viewer->GetActorLocation() - At).GetSafeNormal2D() * 1200;
+	const FVector Eye = At + Behind + FVector(0, 0, 900);
+	Viewer->SetActorLocation(Eye);
+	Player->SetControlRotation((At - Eye).Rotation());
 }
 
 void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
