@@ -327,7 +327,7 @@ class Builder:
         about = {"name": name, "centre": {"lat": self.place.lat, "lng": self.place.lng}, "centreAboveSea": round(self.base, 2), "credits": credits,
                  "landscape": {"size": [SIZE, SIZE], "scale": [100, 100, 100], "location": [-self.half * 100, -self.half * 100, 0]},
                  "triangles": int(sum(len(c) for m in meshes for c in m.corners)), "trees": len(trees)}
-        with open(os.path.join(folder, "place.json"), "w") as f:
+        with open(os.path.join(folder, "place.json"), "w", encoding="utf-8") as f:
             json.dump(about, f, indent=1, ensure_ascii=False)
         return about
 
@@ -335,7 +335,7 @@ class Builder:
     def save_sketch(self, path, credits):
         a = self.ground[::SKETCH, ::SKETCH]
         trees = np.round(self.trees[:, :3]).astype(int)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"centre": {"lat": self.place.lat, "lng": self.place.lng}, "note": "Made by tools/world/make_world.py. Heights in decimetres above the ground at the centre, "
                        "row by row from the north-west; trees as x, y, height in metres, x, y, height...", "credits": credits, "step": SKETCH, "size": a.shape[0],
                        "heights": np.round(a * 10).astype(int).ravel().tolist(), "trees": trees.ravel().tolist()}, f, separators=(",", ":"), ensure_ascii=False)
@@ -349,7 +349,7 @@ def link(path, heights):
     text, n = re.subn(r'("haris":\s*\{)', r'\1"heights": %s, ' % json.dumps(heights), text, count=1)
     if not n:
         sys.exit("No \"haris\" block in " + path)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
 
 

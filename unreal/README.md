@@ -1,5 +1,9 @@
 # Eardstapa
 
+**To start it all, double-click `unreal\start-eardstapa.bat`.** It makes the place and builds Eardstapa and HARIS if needed, starts HARIS on port 44120 in its own window, then Eardstapa, then the browser.
+In the browser, load `SwarmPilot_Demo.json` to fly by hand, or `Eardstapa_Test.json` or `Eardstapa_FogAtDusk.json` for scans.
+For another HARIS, run `start-eardstapa.bat -Haris http://<address>:<port>`: it then starts none, and says so if that one has no companion support.
+
 The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
