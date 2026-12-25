@@ -78,7 +78,7 @@ While somebody [flies a drone by hand](hand-flight.md), an update also lists the
 "cameras": [ { "agent": "UAV-2", "tilt": 25, "width": 960, "height": 540 } ]
 ```
 
-`tilt` is in degrees below level, and the camera looks the way the drone points. `"light": true` asks for a searchlight under that drone. There can be several at once: the wingmen's views are asked for at half the size when the pilot wants them (the C key). Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
+`tilt` is in degrees below level, and the camera looks the way the drone points. `"light": true` asks for a searchlight under that drone. `pan` is how many degrees the camera is turned to the right of the way the vehicle points, and `zoom` how many times it is zoomed in, from 1 to 8: a frame's `heading`, `tilt` and `fov` must then say where the camera really looked. There can be several at once: the wingmen's views are asked for at half the size when the pilot wants them (the C key). Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
 
 A camera can also have a `mode`, the style of its picture, and a `view`, where it sits. Without them it is the ordinary picture from under the nose. The pilot steps through them with the I and P keys.
 

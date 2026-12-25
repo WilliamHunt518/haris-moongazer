@@ -213,6 +213,8 @@ public class CompanionController extends AbstractController {
                 if (!c.look.mode.equals(MODES.get(0))) view.put("mode", c.look.mode);
                 if (!c.look.view.equals(VIEWS.get(0))) view.put("view", c.look.view);
                 if (c.look.light) view.put("light", true);
+                if (c.look.pan != 0) view.put("pan", c.look.pan);
+                if (c.look.zoom != 1) view.put("zoom", c.look.zoom);
                 views.add(view);
             });
             m.put("cameras", views);
@@ -320,18 +322,30 @@ public class CompanionController extends AbstractController {
      * @param small a quarter of the picture, for a view shown beside the main one
      * @param light a searchlight under the drone, for the night
      */
-    public record Look(double tilt, String mode, String view, boolean small, boolean light) {
+    public record Look(double tilt, String mode, String view, boolean small, boolean light, double pan, double zoom) {
         public Look {
             mode = mode != null && MODES.contains(mode) ? mode : MODES.get(0);
             view = view != null && VIEWS.contains(view) ? view : VIEWS.get(0);
+            pan = Double.isFinite(pan) ? Math.max(-180, Math.min(180, pan)) : 0;
+            zoom = Double.isFinite(zoom) ? Math.max(1, Math.min(8, zoom)) : 1;
+        }
+
+        public Look(double tilt, String mode, String view, boolean small, boolean light) {
+            this(tilt, mode, view, small, light, 0, 1);
         }
 
         public Look(double tilt) {
             this(tilt, null, null, false, false);
         }
 
+        /** The same camera for a view beside the main one: it looks ahead, and isn't zoomed in. */
         public Look smaller() {
             return new Look(tilt, mode, view, true, false);
+        }
+
+        /** @param pan degrees the camera is turned to the right of the way the vehicle points; @param zoom 1 to 8 times */
+        public Look turned(double pan, double zoom) {
+            return new Look(tilt, mode, view, small, light, pan, zoom);
         }
     }
 

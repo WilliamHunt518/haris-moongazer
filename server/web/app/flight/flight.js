@@ -105,7 +105,7 @@ App.Flight.Pilot.prototype = {
             "<div class='mg-fly-swarm'><h3>The rest of the swarm</h3><canvas class='mg-fly-map' title='Click another drone to fly that one instead'></canvas><p></p>" +
             "<div class='mg-fly-wing'><span>Wingmen</span><span class='mg-fly-count'></span><button type='button' class='mg-fly-shape'></button></div></div>" +
             "<div class='mg-fly-pads'></div>" +
-            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · P camera · I picture · L light · C wingmen's cameras · 0 to 3 wingmen · V their places</div>");
+            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · P camera · I picture · L light · C wingmen's cameras · drag to look, wheel to zoom · 0 to 3 wingmen · V their places</div>");
         this.$el.find(".mg-fly-top b").text("You are flying " + this.id);
         this.$el.find(".mg-fly-back").on("click", function () { F.giveBack(); });
         this.wing = {count: 0, shape: "v"};
@@ -125,6 +125,20 @@ App.Flight.Pilot.prototype = {
         window.addEventListener("keydown", this.onKey, true);
         window.addEventListener("keyup", this.onKey, true);
         window.addEventListener("blur", this.onBlur);
+        // Dragging on the picture turns a 3D companion's camera, the wheel zooms it, and a double click puts it back
+        var cam = this.$el.find(".mg-fly-cam")[0], drag = null;
+        this.pan = 0; this.zoom = 1;
+        cam.addEventListener("pointerdown", function (e) { if (e.button !== 0) return; drag = {x: e.clientX, y: e.clientY}; cam.setPointerCapture(e.pointerId); });
+        cam.addEventListener("pointermove", function (e) {
+            if (!drag) return;
+            var per = 0.15 / self.zoom;
+            self.pan = Math.max(-180, Math.min(180, self.pan + (e.clientX - drag.x) * per));
+            self.tilt = Math.max(0, Math.min(89, self.tilt + (e.clientY - drag.y) * per));
+            drag = {x: e.clientX, y: e.clientY};
+        });
+        ["pointerup", "pointercancel"].forEach(function (n) { cam.addEventListener(n, function () { drag = null; }); });
+        cam.addEventListener("wheel", function (e) { e.preventDefault(); self.zoom = Math.max(1, Math.min(8, self.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); }, {passive: false});
+        cam.addEventListener("dblclick", function () { self.pan = 0; self.zoom = 1; });
         this.mountCamera();
         this.sender = setInterval(function () { self.send(); }, F.SEND_MS);
         this.send();
@@ -232,7 +246,7 @@ App.Flight.Pilot.prototype = {
         var self = this;
         if (this.waiting && Date.now() - this.waiting < 1000) return;       // one at a time, so that none arrives late
         this.waiting = Date.now();
-        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, mode: this.mode || "ordinary", view: this.view || "nose", light: !!this.light, wingViews: !!this.wingViews}, this.sticks())).then(function (r) {
+        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, mode: this.mode || "ordinary", view: this.view || "nose", light: !!this.light, pan: this.pan || 0, zoom: this.zoom || 1, wingViews: !!this.wingViews}, this.sticks())).then(function (r) {
             self.waiting = 0;
             self.companion(r.camera);
             self.wingCameras(self.wingViews && r.wingCameras || []);

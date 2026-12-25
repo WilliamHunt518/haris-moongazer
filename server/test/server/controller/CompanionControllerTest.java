@@ -224,6 +224,10 @@ class CompanionControllerTest {
         companion.watch("UAV-1", new Look(30, null, "cockpit", false, true));
         assertEquals(true, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("light"));
         assertEquals("cockpit", ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("view"));
+        assertFalse(((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).containsKey("pan"));
+        companion.watch("UAV-1", new Look(30).turned(-400, 3));
+        assertEquals(-180.0, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("pan"));
+        assertEquals(3.0, ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("zoom"));
         companion.frame(token, "UAV-1", Map.of("picture", PNG));
         assertNotNull(companion.newestFrame("UAV-1"));
     }
