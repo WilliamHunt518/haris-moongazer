@@ -30,6 +30,7 @@ APlace::APlace()
 	PrimaryActorTick.bCanEverTick = false;
 	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Mesh"));
 	Mesh->bUseAsyncCooking = true;
+	Mesh->SetCustomDepthStencilValue(Ground);
 	RootComponent = Mesh;
 }
 
@@ -63,10 +64,31 @@ void APlace::SetWet(float Wet)
 	}
 }
 
+UProceduralMeshComponent* APlace::Part(const FString& What)
+{
+	const TArray<FString> Names = { TEXT("ground"), TEXT("road"), TEXT("track"), TEXT("water"), TEXT("wall"), TEXT("roof") }; // as EKind
+	const int32 Kind = Names.Find(What);
+	if (Kind <= 0)
+	{
+		return Mesh;
+	}
+	TObjectPtr<UProceduralMeshComponent>& Component = Parts.FindOrAdd(What);
+	if (!Component)
+	{
+		Component = NewObject<UProceduralMeshComponent>(this);
+		Component->bUseAsyncCooking = true;
+		Component->SetCustomDepthStencilValue(Kind + 1);
+		Component->SetupAttachment(RootComponent);
+		Component->RegisterComponent();
+	}
+	return Component;
+}
+
 UInstancedStaticMeshComponent* APlace::Instances(UStaticMesh* Shape, bool bBlocksView)
 {
 	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this);
 	Component->SetStaticMesh(Shape);
+	Component->SetCustomDepthStencilValue(Leaves);
 	Component->SetCollisionEnabled(bBlocksView ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 	Component->SetupAttachment(RootComponent);
 	Component->RegisterComponent();
@@ -167,13 +189,18 @@ bool APlace::Load(const FString& File, FString& Why)
 				Tints.Add(FLinearColor(Wood[I * Side + J], 0, 0));
 			}
 		}
-		Mesh->CreateMeshSection_LinearColor(static_cast<int32>(S), Vertices, Corners, Normals, Along, Tints, TArray<FProcMeshTangent>(), bBuilding, false);
-		Mesh->SetMaterial(static_cast<int32>(S), Look(What, Colour));
+		UProceduralMeshComponent* On = Part(What);
+		On->CreateMeshSection_LinearColor(static_cast<int32>(S), Vertices, Corners, Normals, Along, Tints, TArray<FProcMeshTangent>(), bBuilding, false);
+		On->SetMaterial(static_cast<int32>(S), Look(What, Colour));
 	}
 	if (In.IsError() || Side < 2)
 	{
 		Why = File + TEXT(" is cut short. Make it again");
 		Mesh->ClearAllMeshSections();
+		for (const auto& [What, On] : Parts)
+		{
+			On->ClearAllMeshSections();
+		}
 		Heights.Empty();
 		return false;
 	}

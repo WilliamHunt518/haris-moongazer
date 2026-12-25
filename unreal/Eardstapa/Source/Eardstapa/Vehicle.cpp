@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Place.h"
 
 namespace
 {
@@ -31,6 +32,7 @@ UStaticMeshComponent* AVehicle::Part(const TCHAR* Shape, const FVector& At, cons
 	Material->SetVectorParameterValue(TEXT("Color"), Colour);
 	Component->SetMaterial(0, Material);
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetCustomDepthStencilValue(APlace::Vehicle);
 	Component->SetupAttachment(RootComponent);
 	Component->SetRelativeLocationAndRotation(At * 100, Turn);
 	Component->SetRelativeScale3D(Metres);

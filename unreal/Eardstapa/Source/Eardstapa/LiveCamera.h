@@ -7,6 +7,7 @@
 #include "LiveCamera.generated.h"
 
 class APlace;
+class UMaterialInterface;
 class AVehicle;
 class FRHIGPUTextureReadback;
 class USceneCaptureComponent2D;
@@ -32,6 +33,10 @@ public:
 
 	/** How light the picture is, in stops: as the scans. */
 	void Expose(float Bias);
+
+	/** The picture that a thermal camera would give, drawn over the other one; nullptr for the ordinary picture. */
+	void Heat(UMaterialInterface* Picture);
+	bool IsThermal() const;
 
 	/** Every frame, after the vehicle has moved. Send gets the body of the request, and must be followed by Sent. */
 	void Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, TFunctionRef<void(const FString& Body)> Send);

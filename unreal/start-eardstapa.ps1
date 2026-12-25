@@ -11,6 +11,7 @@ It never stops a HARIS or changes one that is running.
 param(
     [string]$Haris,                                # another HARIS; without it, our own on port 44120
     [string]$Follow,
+    [switch]$Thermal,                              # white-hot pictures, as from a thermal camera
     [string]$Unreal,                               # the folder of Unreal Engine 5.9, if it isn't found
     [int]$Width = 1600,
     [int]$Height = 900,
@@ -139,6 +140,7 @@ if (-not $running) {
     New-Item -ItemType Directory -Force (Split-Path $Log) | Out-Null
     $with = @("`"$Project`"", '-game', '-windowed', "-ResX=$Width", "-ResY=$Height", '-ForceRes', "-Haris=$Haris", "-abslog=`"$Log`"")
     if ($Follow) { $with += "-Follow=$Follow" }
+    if ($Thermal) { $with += '-Thermal' }
     $game = Start-Process "$Unreal\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $with -PassThru
 }
 $until = (Get-Date).AddMinutes(6)

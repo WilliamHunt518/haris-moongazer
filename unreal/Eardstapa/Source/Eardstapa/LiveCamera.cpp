@@ -90,6 +90,21 @@ void ALiveCamera::Expose(float Bias)
 	Lens->PostProcessSettings.AutoExposureBias = Bias;
 }
 
+void ALiveCamera::Heat(UMaterialInterface* Picture)
+{
+	FPostProcessSettings& Settings = Lens->PostProcessSettings;
+	Settings.WeightedBlendables.Array.Empty();
+	if (Picture)
+	{
+		Settings.AddBlendable(Picture, 1);
+	}
+}
+
+bool ALiveCamera::IsThermal() const
+{
+	return !Lens->PostProcessSettings.WeightedBlendables.Array.IsEmpty();
+}
+
 void ALiveCamera::Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, TFunctionRef<void(const FString& Body)> Send)
 {
 	if (!Film || !Vehicle)

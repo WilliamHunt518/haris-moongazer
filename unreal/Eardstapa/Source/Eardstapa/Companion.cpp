@@ -74,6 +74,7 @@ void ACompanion::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("Places="), Places);
 	FParse::Value(FCommandLine::Get(), TEXT("Follow="), Follow);
 	FParse::Value(FCommandLine::Get(), TEXT("Distance="), Distance);
+	bThermal = FParse::Param(FCommandLine::Get(), TEXT("Thermal"));
 	MakeLight();
 }
 
@@ -122,6 +123,10 @@ void ACompanion::MakeLight()
 	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Rain.Rain"), nullptr, LOAD_NoWarn))
 	{
 		Rain = UMaterialInstanceDynamic::Create(Made, this);
+	}
+	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Heat.Heat"), nullptr, LOAD_NoWarn))
+	{
+		Heat = UMaterialInstanceDynamic::Create(Made, this);
 	}
 	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Clouds.Clouds"), nullptr, LOAD_NoWarn))
 	{
@@ -192,15 +197,25 @@ void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
 	Haze->SetFogInscatteringColor(FMath::Lerp(FLinearColor(0.16f, 0.2f, 0.25f) * static_cast<float>(Day), Grey * 0.6f, Thick));
 	// Cameras open up in the dark, though not so far that night looks like day. The window is lighter than the scans, as the
 	// same numbers come out darker there
-	const float Bias = FMath::Clamp((12 - Up) / 18, 0.0, 1.0) * 1.8 + 0.3 * Cloud;
+	const float Bias = Heat && bThermal ? 0 : FMath::Clamp((12 - Up) / 18, 0.0, 1.0) * 1.8 + 0.3 * Cloud; // heat needs no light
 	Camera->PostProcessSettings.AutoExposureBias = Bias;
 	Eyes->Settings.AutoExposureBias = 1.2f + Bias;
 	Eyes->Settings.WeightedBlendables.Array.Empty();
-	if (Rain && Wet > 0)
+	if (Rain && Wet > 0 && !(Heat && bThermal))
 	{
 		Rain->SetScalarParameterValue(TEXT("Amount"), Wet);
 		Rain->SetVectorParameterValue(TEXT("Light"), FLinearColor(0.75f, 0.8f, 0.86f) * static_cast<float>(0.2 + 0.8 * FMath::Sqrt(Day)));
 		Eyes->Settings.AddBlendable(Rain, 1); // it reaches the scans and the live cameras too
+	}
+	if (Heat)
+	{
+		Heat->SetScalarParameterValue(TEXT("Day"), FMath::Clamp(Up / 40, 0.0, 1.0) * (1 - 0.6 * Cloud) * (1 - 0.6 * Wet));
+		Heat->SetVectorParameterValue(TEXT("Sun"), FLinearColor(-Rays.Vector()));
+		Heat->SetScalarParameterValue(TEXT("Fog"), Fog);
+		if (bThermal)
+		{
+			Eyes->Settings.AddBlendable(Heat, 1);
+		}
 	}
 	if (Place)
 	{
@@ -305,6 +320,7 @@ void ACompanion::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Chase();
+	ShowHeat();
 	WorkCameras();
 	const double Now = FPlatformTime::Seconds();
 	if (bAsking || Now < AskAgain)
@@ -467,6 +483,7 @@ void ACompanion::ReadWorld(const TSharedPtr<FJsonObject>& World)
 		Material->SetVectorParameterValue(TEXT("Color"), bReal ? FLinearColor(0.85f, 0.2f, 0.02f) : FLinearColor(0.3f, 0.3f, 0.3f));
 		Block->SetMaterial(0, Material);
 		Block->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Block->SetCustomDepthStencilValue(APlace::Target);
 		Marker->SetRootComponent(Block);
 		Block->RegisterComponent();
 		Marker->SetActorLocation(Place->Locate(Target->GetNumberField(TEXT("lat")), Target->GetNumberField(TEXT("lng")), 0.15));
@@ -494,7 +511,11 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 			{
 				Live = GetWorld()->SpawnActor<ALiveCamera>();
 			}
-			Live->Expose(Camera->PostProcessSettings.AutoExposureBias);
+			FString Mode; // an older HARIS doesn't send it
+			Wish->TryGetStringField(TEXT("mode"), Mode);
+			const bool bHeat = Heat && Mode == TEXT("thermal") && !bThermal; // when every picture is, this one is without asking
+			Live->Heat(bHeat ? Heat : nullptr);
+			Live->Expose(bHeat ? 0 : Camera->PostProcessSettings.AutoExposureBias);
 			Live->Want(Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
 		}
 	}
@@ -529,6 +550,43 @@ void ACompanion::WorkCameras()
 			});
 		});
 	}
+}
+
+void ACompanion::ShowHeat()
+{
+	bool bWanted = bThermal;
+	for (const auto& [Agent, Live] : Cameras)
+	{
+		bWanted |= Live->IsThermal();
+	}
+	if (!Heat || (!bWanted && !bHeatShown))
+	{
+		return;
+	}
+	// The kinds of things are drawn once more, only while a thermal camera is on. New things come at any time, so all are asked
+	auto Show = [bWanted](AActor* Thing)
+	{
+		if (Thing)
+		{
+			Thing->ForEachComponent<UPrimitiveComponent>(false, [bWanted](UPrimitiveComponent* Component)
+			{
+				if (Component->CustomDepthStencilValue > 0)
+				{
+					Component->SetRenderCustomDepth(bWanted); // does nothing if it is so already
+				}
+			});
+		}
+	};
+	Show(Place);
+	for (const auto& [Id, Vehicle] : Vehicles)
+	{
+		Show(Vehicle);
+	}
+	for (AActor* Marker : Markers)
+	{
+		Show(Marker);
+	}
+	bHeatShown = bWanted;
 }
 
 void ACompanion::DropCameras()

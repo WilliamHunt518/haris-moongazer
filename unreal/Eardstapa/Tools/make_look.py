@@ -133,6 +133,23 @@ for (int i = 0; i < 5; i++) {
 return lerp(C.rgb, L, saturate(wet) * 0.55);
 """
 
+# A white-hot thermal picture. The temperatures are stand-ins, one for each kind of thing (APlace::EKind), by night and by day, in
+# degrees; nothing is worked out from physics. K is the kind, N the way the surface faces, B its colour, Z how far it is in
+# centimetres, D from night to a sunny noon, S towards the sun, F the fog
+HEAT = """
+const float2 of[10] = { float2(-6, 2), float2(6, 18), float2(10, 26), float2(7, 22), float2(12, 12.5), float2(12, 19), float2(8, 24), float2(8.5, 14.5), float2(33, 36), float2(32, 36) };
+int k = clamp(int(K.r + 0.5), 0, 9);
+float day = saturate(D), t = lerp(of[k].x, of[k].y, day);
+if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, V.z));
+else if (k != 4) {
+  t += (k > 7 ? 1.5 : 6 * day) * (dot(N.xyz, S) - 0.5) + (k > 7 ? 0 : 0.8) * N.z;
+  t += 14 * (0.16 - dot(B.rgb, float3(0.3, 0.6, 0.1))) * (k > 7 ? 0.4 : 0.25 + 0.75 * day);
+}
+if (k > 0) t = lerp(lerp(5, 13, day), t, exp(-Z.r / 100 * (0.0006 + 0.012 * F * F)));
+float g = saturate((t - lerp(0, 5, day)) / 34);
+return pow(g, 2.0) * 0.55;    // for the exposure that ACompanion gives thermal pictures, by day and by night
+"""
+
 
 def fresh(name):
     path = FOLDER + "/" + name
@@ -244,6 +261,25 @@ def lamp(name="Lamp", opacity=None):
         m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         lib.connect_material_property(node(m, unreal.MaterialExpressionConstant, r=opacity), "", unreal.MaterialProperty.MP_OPACITY)
     finish(m, name)
+
+
+def heat():
+    """Drawn over the finished light, before the picture is sharpened, so that its edges are smoothed as well."""
+    fresh("Heat")
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("Heat", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    m.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_BEFORE_DOF)
+    t, e = unreal.SceneTextureId, unreal
+    inputs = {k: node(m, e.MaterialExpressionSceneTexture, scene_texture_id=v) for k, v in
+              {"K": t.PPI_CUSTOM_STENCIL, "N": t.PPI_WORLD_NORMAL, "B": t.PPI_BASE_COLOR, "Z": t.PPI_SCENE_DEPTH}.items()}
+    sun = node(m, e.MaterialExpressionVectorParameter, parameter_name="Sun", default_value=e.LinearColor(0, 0, 1, 0))
+    ray, away = node(m, e.MaterialExpressionCameraVectorWS), node(m, e.MaterialExpressionMultiply, const_b=-1.0)
+    lib.connect_material_expressions(ray, "", away, "A")
+    inputs.update(S=sun, V=away,
+                  D=node(m, e.MaterialExpressionScalarParameter, parameter_name="Day", default_value=1.0),
+                  F=node(m, e.MaterialExpressionScalarParameter, parameter_name="Fog", default_value=0.0))
+    lib.connect_material_property(code(m, HEAT, e.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", e.MaterialProperty.MP_EMISSIVE_COLOR)
+    finish(m, "Heat")
 
 
 # ----- Trees -----
@@ -392,6 +428,7 @@ ALL = {
     "Roof": lambda: material("Roof", ROOF, "VU"),
     "Lamp": lamp,
     "Rotor": lambda: lamp("Rotor", 0.3),
+    "Heat": heat,
     "Leaves": lambda: material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE),
     "Bark": lambda: material("Bark", BARK, "", both),
     "Clouds": lambda: weather("Clouds", CLOUDS, {"S": (unreal.MaterialExpressionSkyAtmosphereViewLuminance, {}), "D": (unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, {})},

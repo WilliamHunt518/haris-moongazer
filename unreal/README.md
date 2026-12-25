@@ -91,6 +91,16 @@ A scenario's `conditions` ([the companion's page](../docs/companion.md#light-and
 
 Try `Eardstapa_FogAtDusk.json`. Pictures of noon, foggy dusk and night from one place are in `docs/images/eardstapa` (`weather-`).
 
+## Thermal camera
+
+`-Thermal` (also of `start-eardstapa.bat`) makes the window, the live cameras and the scans white-hot infrared pictures: warm things are bright. HARIS can also ask for it for one drone's live camera, with `"mode": "thermal"` ([the companion's protocol](../docs/companion.md)); the rest then stays in colour.
+
+![A thermal picture by day](../docs/images/eardstapa/thermal-day.jpg)
+
+**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs hot by day, and water cooler than the ground by day and warmer by night. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows and rain are not in it, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
+
+With one thermal live camera on, a typical frame was 50 a second, the average 44 and the slowest 1% 31. It costs nothing while no thermal camera is on.
+
 ## For Unreal's own Landscape later
 
 `local-data/world/<name>/landscape/` has the same place for Unreal's own Landscape, which can carry painted layers and real grass. In Landscape mode choose *Import from File*:

@@ -39,6 +39,9 @@ public:
 	/** How wet the ground, roads and buildings look, from 0 to 1. */
 	void SetWet(float Wet);
 
+	/** The kinds of thing the thermal camera tells apart (HEAT in Tools/make_look.py). Everything without one is sky. */
+	enum EKind { Ground = 1, Road, Track, Water, Wall, Roof, Leaves, Vehicle, Target };
+
 	/** Height of the ground in centimetres, on the triangles it is drawn with. */
 	double GroundAt(double X, double Y) const;
 
@@ -47,9 +50,13 @@ private:
 	UMaterialInterface* Look(const FString& Name, const FLinearColor& Colour);
 	UMaterialInterface* Coloured(const FLinearColor& Colour);
 	UInstancedStaticMeshComponent* Instances(UStaticMesh* Shape, bool bBlocksView);
+	UProceduralMeshComponent* Part(const FString& What);
 
 	UPROPERTY()
-	TObjectPtr<UProceduralMeshComponent> Mesh;
+	TObjectPtr<UProceduralMeshComponent> Mesh; // the ground
+
+	UPROPERTY()
+	TMap<FString, TObjectPtr<UProceduralMeshComponent>> Parts; // and the rest, each kind by itself
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> CanBeWet;
