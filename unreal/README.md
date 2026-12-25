@@ -4,7 +4,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), Southampton Common ran at 67 frames a second from the starting view in a 1600 x 900 window, with Unreal drawing at 83% of that size. Following a drone across it for a minute gave 78, and 70 at 1920 x 1080. A quick scan held up the picture for about 60 ms and a sharp one for about 80 to 110 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame took as long as without it, but the average fell from 68 to 62 frames a second and the slowest 1% from 61 to 44. Other places haven't been measured.
+> **It compiles and runs.** First built on 25 December 2026 with Unreal 5.9 and Visual Studio Build Tools 2022 (MSVC 14.44.35230, Windows SDK 10.0.22621), without the Visual Studio editor's C++ parts. On a laptop with an NVIDIA RTX A2000 (8 GB), following a drone across Southampton Common for a minute in a 1600 x 900 window ran at 70 frames a second, with the slowest 1% at 60 and Unreal drawing at 83% of that size. (With plain shapes, before the leafy trees and materials, it was 78 and 56.) A quick scan holds up the picture for about 55 ms and a sharp one for about 85 to 95 ms. With the live camera of one drone on (960 x 540, 20 pictures a second), a typical frame was 66 a second, the average 58 and the slowest 1% 40. Other places haven't been measured.
 
 ## The first day
 
@@ -36,7 +36,7 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 
 1. The window says "Connected to http://localhost:44101", then the scenario's name and number of targets.
 2. The hills, roads, houses and trees look like the browser's sketch of the same place (`SwarmPilot_Demo.json`, then **Fly**). If the ground can be seen only from below, the triangles face the wrong way: `Mesh.add` in `make_world.py`.
-3. Things have colours. If all is grey, the engine's `BasicShapeMaterial` no longer has a setting called `Color`: `Coloured` in `Place.cpp`.
+3. Things have colours. If all is grey, the engine's `BasicShapeMaterial` no longer has a setting called `Color`: `Coloured` in `Place.cpp`. If the trees are smooth eggs, `Content/Look` is missing.
 4. The drones move where the map says, and point the way they fly.
 5. A scan arrives in View Scans, marked "Simulated camera", with the target in the middle. If it is too dark or too light, change the sun's intensity in `ACompanion::MakeLight`.
 6. **The number that decides whether to go on:** frames a second (`stat fps` in the console, opened with the key left of 1), and how long a scan holds up the picture.
@@ -49,16 +49,30 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 | `LiveCamera.cpp` | The view from a drone that is flown by hand, 20 pictures a second |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Vehicle.cpp` | A drone, truck or boat from plain shapes |
+| `Content/Look` | Four trees, and the materials of grass and woodland floor, road, track, water, buildings, leaves and bark |
+| `Tools/make_look.py` | Makes `Content/Look`, from nothing but what ships with the engine |
 
-The place is built when the program starts, so there is no map to edit yet. It is coloured shapes, not grass and brick.
+The place is built when the program starts, so there is no map to edit yet. 
+
+![The Common from behind a drone](../docs/images/eardstapa/follow-after.jpg)
+
+What is data and what is only looks:
+
+- **Data:** the ground's height, where the roads, tracks, water and buildings are, and the place, height and crown width of every tree.
+- **Looks:** which of the four trees stands where, its shade of green, the mottling of the grass and the ripples. The woodland floor is drawn under the crowns and between those that nearly touch. Nobody recorded the kinds of tree, so they are no particular species.
+- How much of a target a scan reports as visible is worked out from a smooth crown of the recorded size, which isn't drawn. The leafy crown covers slightly less, so a target at its edge can show a little more than the report says.
+
+Pictures from before and after the leafy trees and materials are in `docs/images/eardstapa` (`-before` and `-after`).
+
+To change the look, edit `make_look.py` and run it (about a minute and a half); the command is at its top. The editor then adds an `AndroidFileServerEditor` section with a token of its own to `Config/DefaultEngine.ini`: don't commit that. The first start after a change takes longer, as Unreal prepares the materials.
 
 Targets are plain blocks, orange for real ones and grey for false ones. What they should look like is still to be decided.
 
-Not there yet: weather, time of day, and real materials.
+Not there yet: weather, time of day, and roofs, bricks and windows on the buildings, which are plain blocks.
 
-## For real grass and tarmac later
+## For Unreal's own Landscape later
 
-`local-data/world/<name>/landscape/` has the same place for Unreal's own Landscape, which can carry real materials. In Landscape mode choose *Import from File*:
+`local-data/world/<name>/landscape/` has the same place for Unreal's own Landscape, which can carry painted layers and real grass. In Landscape mode choose *Import from File*:
 
 - `height.png`: 2017 × 2017, a point a metre. Scale 100, 100, 100. Location -100800, -100800, 0.
 - `grass.png`, `wood.png`, `road.png`, `track.png`, `water.png`: one painted layer each.

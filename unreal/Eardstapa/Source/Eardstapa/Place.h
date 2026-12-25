@@ -7,6 +7,7 @@
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UProceduralMeshComponent;
+class UStaticMesh;
 
 /**
  * The ground, roads, water, buildings and trees, built from the place.bin that tools/world/make_world.py makes.
@@ -35,8 +36,10 @@ public:
 	double GroundAt(double X, double Y) const;
 
 private:
+	/** From Content/Look, which Tools/make_look.py makes; without it, the engine's plain material in this colour. */
+	UMaterialInterface* Look(const FString& Name, const FLinearColor& Colour);
 	UMaterialInterface* Coloured(const FLinearColor& Colour);
-	UInstancedStaticMeshComponent* Instances(const TCHAR* Shape, const FLinearColor& Colour, bool bBlocksView);
+	UInstancedStaticMeshComponent* Instances(UStaticMesh* Shape, bool bBlocksView);
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> Mesh;

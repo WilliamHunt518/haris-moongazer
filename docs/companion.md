@@ -2,7 +2,7 @@
 
 The companion is a separate program that draws the mission in 3D and takes the drones' scan pictures. It runs on the operator's machine, or on another one on the same network, and connects to HARIS. HARIS flies the mission as always: the companion only looks. Without one, HARIS behaves as it always has.
 
-Eardstapa, the companion we are building in Unreal, has its first code in [`unreal/`](../unreal/README.md) and runs, with plain coloured shapes for now. `tools/world/test_companion.py` stands in for it, with plain drawings.
+Eardstapa, the companion we are building in Unreal, has its first code in [`unreal/`](../unreal/README.md) and runs, with leafy trees and textured ground, but plain blocks for buildings, targets and vehicles. `tools/world/test_companion.py` stands in for it, with plain drawings.
 
 ```
  HARIS server ──▶ where every vehicle is, which scans are wanted ──▶ companion

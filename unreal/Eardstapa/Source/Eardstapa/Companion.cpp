@@ -92,9 +92,12 @@ void ACompanion::MakeLight()
 	Sun->SetWorldRotation(FRotator(-42, -60, 0)); // a south-westerly afternoon
 	Sun->SetIntensity(3);
 	Sun->bAtmosphereSunLight = true;
+	Sun->LightSourceAngle = 2.f; // wider than the real sun's 0.5: softer edges to the shadows
 	Sun->RegisterComponent();
 	USkyAtmosphereComponent* Air = NewObject<USkyAtmosphereComponent>(this);
 	Air->SetupAttachment(RootComponent);
+	// The sun here is far dimmer than the real one, to suit the exposure; without this the sky is that of dusk
+	Air->SkyLuminanceFactor = FLinearColor(3.6f, 3.1f, 2.5f);
 	Air->RegisterComponent();
 	USkyLightComponent* Sky = NewObject<USkyLightComponent>(this);
 	Sky->SetMobility(EComponentMobility::Movable);
@@ -103,7 +106,11 @@ void ACompanion::MakeLight()
 	Sky->RegisterComponent();
 	UExponentialHeightFogComponent* Haze = NewObject<UExponentialHeightFogComponent>(this);
 	Haze->SetupAttachment(RootComponent);
-	Haze->SetFogDensity(0.005f);
+	// Enough to pale the far side of the place, not to hide it
+	Haze->SetFogDensity(0.009f);
+	Haze->SetFogHeightFalloff(0.05f);
+	Haze->SetStartDistance(8000); // none between a low drone and the ground under it
+	Haze->SetFogInscatteringColor(FLinearColor(0.16f, 0.2f, 0.25f));
 	Haze->RegisterComponent();
 	// A steady exposure for the window too, but lighter: the same numbers come out darker there than in the scans
 	UPostProcessComponent* Eyes = NewObject<UPostProcessComponent>(this);

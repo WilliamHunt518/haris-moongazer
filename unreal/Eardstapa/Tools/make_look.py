@@ -1,0 +1,280 @@
+"""Makes Eardstapa's trees and materials (Content/Look), from nothing but what ships with the engine. Their results are in
+the repository: run this only after changing it, with a renderer (it compiles shaders):
+
+  UnrealEditor-Cmd.exe <full path>/Eardstapa.uproject -run=pythonscript -script=<full path>/Tools/make_look.py
+      -EnablePlugins=PythonScriptPlugin,GeometryScripting -unattended -AllowCommandletRendering
+
+The trees are no particular species: nobody has recorded that. Their places, heights and crowns are the data's (Place.cpp).
+"""
+import math
+import random
+
+import unreal
+
+FOLDER = "/Game/Look"
+HEIGHT, CROWN = 1500.0, 350.0       # centimetres: the tree that is made; Place.cpp stretches it to each tree's size
+KINDS = 4
+lib = unreal.MaterialEditingLibrary
+
+NOISE = """
+#ifndef HARIS_NOISE
+#define HARIS_NOISE
+float hash_h(float2 p) { float3 q = frac(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); }
+float noise_h(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f);
+  return lerp(lerp(hash_h(i), hash_h(i + float2(1, 0)), f.x), lerp(hash_h(i + float2(0, 1)), hash_h(i + 1), f.x), f.y); }
+float rough_h(float2 p) { return 0.55 * noise_h(p) + 0.3 * noise_h(p * 2.13 + 7.7) + 0.15 * noise_h(p * 4.31 + 3.1); }
+// Noise too fine to be seen from here becomes its average, or it would flicker
+float fine_h(float2 p) { float w = max(fwidth(p.x), fwidth(p.y)); return lerp(noise_h(p), 0.5, saturate(w * 1.5 - 0.25)); }
+#endif
+"""
+
+# rgb and roughness, from P (metres), V (the vertex colour) and R (a number of each tree's own)
+GROUND = """
+float big = rough_h(P.xy / 38), mid = rough_h(P.xy / 7 + 19), small = fine_h(P.xy / 0.9), blade = fine_h(P.xy / 0.16);
+float3 grass = lerp(float3(0.062, 0.125, 0.028), float3(0.135, 0.175, 0.055), smoothstep(0.3, 0.75, big));
+grass = lerp(grass, float3(0.17, 0.165, 0.07), 0.45 * smoothstep(0.58, 0.8, mid));
+grass *= 0.72 + 0.3 * small + 0.26 * blade;
+float3 floor_ = lerp(float3(0.075, 0.052, 0.026), float3(0.04, 0.058, 0.018), smoothstep(0.35, 0.65, mid));
+floor_ *= 0.6 + 0.5 * small + 0.3 * blade;
+float wood = smoothstep(0.35, 0.65, V.r + 0.5 * (mid - 0.5));
+return float4(lerp(grass, floor_, wood), 0.92);
+"""
+ROAD = """
+float patch = rough_h(P.xy / 9), grit = fine_h(P.xy / 0.07), wear = fine_h(P.xy / 0.8);
+return float4(float3(0.052, 0.053, 0.056) * (0.75 + 0.45 * patch) * (0.8 + 0.2 * wear + 0.2 * grit), 0.82);
+"""
+TRACK = """
+float patch = rough_h(P.xy / 4), stone = fine_h(P.xy / 0.11), mud = fine_h(P.xy / 0.6);
+return float4(lerp(float3(0.20, 0.15, 0.09), float3(0.33, 0.27, 0.18), patch) * (0.65 + 0.35 * mud + 0.3 * stone), 0.95);
+"""
+WATER = """
+return float4(lerp(float3(0.012, 0.03, 0.03), float3(0.03, 0.045, 0.03), rough_h(P.xy / 25)), 0.09);
+"""
+LEAVES = """
+float3 young = float3(0.10, 0.17, 0.028), old = float3(0.038, 0.085, 0.022), warm = float3(0.125, 0.125, 0.03);
+float3 c = lerp(old, young, saturate(0.65 * R + 0.5 * V.r - 0.1));
+c = lerp(c, warm, 0.6 * smoothstep(0.8, 1.0, frac(R * 7.31)));
+return float4(c * (0.35 + 0.8 * V.g), 0.75);
+"""
+BARK = """
+float ridge = fine_h(float2(P.x * 9 + P.y * 9, P.z * 1.3));
+return float4(float3(0.085, 0.066, 0.048) * (0.55 + 0.7 * ridge), 0.95);
+"""
+BUILDING = """
+float stain = rough_h(float2(P.x + P.y, P.z + P.x * 0.6 - P.y * 0.6) / 3.5), grain = fine_h(float2(P.x + P.y, P.z * 2 + P.x - P.y) / 0.25);
+return float4(C * (0.8 + 0.28 * stain) * (0.88 + 0.24 * grain), 0.88);
+"""
+RIPPLES = """
+float2 q = P.xy / 1.7; float e = 0.12, t = T * 0.35, w = saturate(1.3 - 2 * max(fwidth(q.x), fwidth(q.y)));
+float a = noise_h(q + t) + 0.5 * noise_h(q * 2.7 - t), x = noise_h(q + t + float2(e, 0)) + 0.5 * noise_h((q + float2(e, 0)) * 2.7 - t), y = noise_h(q + t + float2(0, e)) + 0.5 * noise_h((q + float2(0, e)) * 2.7 - t);
+return normalize(float3((a - x) * 0.35 * w, (a - y) * 0.35 * w, 1));
+"""
+
+
+def fresh(name):
+    path = FOLDER + "/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.EditorAssetLibrary.delete_asset(path)
+    return path
+
+
+def node(m, kind, **values):
+    n = lib.create_material_expression(m, kind)
+    for k, v in values.items():
+        n.set_editor_property(k, v)
+    return n
+
+
+def code(m, text, out, sources):
+    inputs = []
+    for name in sources:
+        i = unreal.CustomInput()
+        i.set_editor_property("input_name", name)
+        inputs.append(i)
+    c = node(m, unreal.MaterialExpressionCustom, code=text.strip(), output_type=out, preamble=NOISE, inputs=inputs)
+    for name, n in sources.items():
+        assert lib.connect_material_expressions(n, "", c, name), name
+    return c
+
+
+def material(name, text, extra=(), usage=(), **settings):
+    path = fresh(name)
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    for k, v in settings.items():
+        m.set_editor_property(k, v)
+    # Metres as plain numbers: the place is only 2 km wide, so they are exact enough
+    where = node(m, unreal.MaterialExpressionWorldPosition)
+    metres = node(m, unreal.MaterialExpressionDivide, const_b=100.0)
+    lib.connect_material_expressions(where, "", metres, "A")
+    plain = node(m, unreal.MaterialExpressionTruncateLWC)
+    lib.connect_material_expressions(metres, "", plain, "")
+    sources = {"P": plain}
+    if "V" in extra:
+        sources["V"] = node(m, unreal.MaterialExpressionVertexColor)
+    if "R" in extra:
+        sources["R"] = node(m, unreal.MaterialExpressionPerInstanceRandom)
+    if "C" in extra:
+        sources["C"] = node(m, unreal.MaterialExpressionVectorParameter, parameter_name="Color", default_value=unreal.LinearColor(0.4, 0.33, 0.27, 1))
+    c = code(m, text, unreal.CustomMaterialOutputType.CMOT_FLOAT4, sources)
+    rgb = node(m, unreal.MaterialExpressionComponentMask, r=True, g=True, b=True, a=False)
+    rough = node(m, unreal.MaterialExpressionComponentMask, r=False, g=False, b=False, a=True)
+    for n in (rgb, rough):
+        lib.connect_material_expressions(c, "", n, "")
+    lib.connect_material_property(rgb, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    lib.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    if name == "Water":
+        t = node(m, unreal.MaterialExpressionTime)
+        lib.connect_material_property(code(m, RIPPLES, unreal.CustomMaterialOutputType.CMOT_FLOAT3, {"P": plain, "T": t}), "", unreal.MaterialProperty.MP_NORMAL)
+    elif name == "Leaves":
+        lib.connect_material_property(rgb, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    if name != "Water":
+        lib.connect_material_property(node(m, unreal.MaterialExpressionConstant, r=0.2), "", unreal.MaterialProperty.MP_SPECULAR)
+    for u in usage:
+        lib.set_material_usage(m, u)
+    for problem in lib.recompile_material(m) or []:
+        unreal.log_error("%s: %s" % (name, problem))
+    unreal.EditorAssetLibrary.save_asset(path)
+    return m
+
+
+# ----- Trees -----
+
+def add(a, b, k=1.0): return (a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k)
+def dot(a, b): return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+def cross(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+def unit(a):
+    n = math.sqrt(dot(a, a)) or 1
+    return (a[0] / n, a[1] / n, a[2] / n)
+
+
+class Shape:
+    def __init__(self):
+        self.points, self.normals, self.colours, self.corners = [], [], [], []
+
+    def triangle(self, points, normals, colour):
+        """Unreal shows it from the side where the corners go clockwise; turned round where needed."""
+        a, b, c = points
+        if dot(cross(add(b, a, -1), add(c, a, -1)), normals[0]) > 0:
+            points, normals = (a, c, b), (normals[0], normals[2], normals[1])
+        n = len(self.points)
+        self.points += points
+        self.normals += normals
+        self.colours += [colour] * 3
+        self.corners.append((n, n + 1, n + 2))
+
+    def limb(self, a, b, ra, rb, sides=7):
+        along = unit(add(b, a, -1))
+        x = unit(cross(along, (0, 0, 1) if abs(along[2]) < 0.9 else (1, 0, 0)))
+        y = cross(along, x)
+        ring = [add(tuple(v * math.cos(i * 2 * math.pi / sides) for v in x), y, math.sin(i * 2 * math.pi / sides)) for i in range(sides)]
+        for i in range(sides):
+            p, q = ring[i], ring[(i + 1) % sides]
+            self.triangle((add(a, p, ra), add(a, q, ra), add(b, q, rb)), (p, q, q), (0.5, 0.5, 0.5, 1))
+            self.triangle((add(a, p, ra), add(b, q, rb), add(b, p, rb)), (p, q, p), (0.5, 0.5, 0.5, 1))
+
+    def buffers(self):
+        b = unreal.GeometryScriptSimpleMeshBuffers()
+        b.set_editor_property("vertices", [unreal.Vector(*p) for p in self.points])
+        b.set_editor_property("normals", [unreal.Vector(*p) for p in self.normals])
+        b.set_editor_property("uv0", [unreal.Vector2D(p[0] / 100, p[2] / 100) for p in self.points])
+        b.set_editor_property("vertex_colors", [unreal.LinearColor(*c) for c in self.colours])
+        b.set_editor_property("triangles", [unreal.IntVector(*t) for t in self.corners])
+        return b
+
+
+def tree(seed):
+    """A crown of leafy lumps that fills the same egg as the old plain one, on a trunk with a few boughs."""
+    r = random.Random(seed)
+    leaves, bark = Shape(), Shape()
+    middle, high = 0.6 * HEIGHT, 0.4 * HEIGHT
+    lumps = []
+    for i in range(19):
+        # evenly round the egg, a little shaken; the first is its heart
+        z = 1 - 2 * (i - 0.5) / 18 if i else 0
+        a = i * 2.39996 + r.uniform(-0.4, 0.4)
+        w = math.sqrt(max(0, 1 - z * z))
+        size = r.uniform(0.33, 0.47) if i else 0.62
+        out = (1.0 - size) * r.uniform(0.92, 1.08) if i else 0
+        lumps.append(((math.cos(a) * w * out * CROWN, math.sin(a) * w * out * CROWN, middle + z * out * high), size * CROWN, size * high * r.uniform(0.62, 0.8), r.random()))
+
+    def inside(p, but):
+        return any(k != but and ((p[0] - c[0]) / s) ** 2 + ((p[1] - c[1]) / s) ** 2 + ((p[2] - c[2]) / h) ** 2 < 0.72 for k, (c, s, h, _) in enumerate(lumps))
+
+    for k, (c, s, h, tint) in enumerate(lumps):
+        # A dark core, so that the sky doesn't shine through everywhere
+        rows, sides = 5, 8
+        def core(i, j):
+            t, a = math.pi * i / rows, 2 * math.pi * j / sides
+            n = (math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), math.cos(t))
+            return (c[0] + n[0] * s * 0.8, c[1] + n[1] * s * 0.8, c[2] + n[2] * h * 0.8), n
+        for i in range(rows):
+            for j in range(sides):
+                (p, n), (q, m), (u, o), (v, w) = core(i, j), core(i, j + 1), core(i + 1, j + 1), core(i + 1, j)
+                if i:
+                    leaves.triangle((p, q, u), (n, m, o), (tint, 0.12, 0, 1))
+                if i < rows - 1:
+                    leaves.triangle((p, u, v), (n, o, w), (tint, 0.12, 0, 1))
+        for _ in range(int(150 * (s / CROWN / 0.4) ** 2)):
+            z, a = r.uniform(-0.85, 1), r.uniform(0, 2 * math.pi)
+            w = math.sqrt(1 - z * z)
+            n = (w * math.cos(a), w * math.sin(a), z)
+            depth = r.uniform(0.84, 1.06)
+            p = (c[0] + n[0] * s * depth, c[1] + n[1] * s * depth, c[2] + n[2] * h * depth)
+            if inside(p, k):
+                continue
+            # A spray of four leaves (each as big as a small bunch), lying roughly on the lump and lit as part of the crown
+            whole = unit((p[0] / CROWN, p[1] / CROWN, (p[2] - middle) / high))
+            face = unit(add(unit(add(n, whole, 0.8)), (r.gauss(0, 0.35), r.gauss(0, 0.35), r.gauss(0, 0.35))))
+            x = unit(cross(face, (r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1))))
+            y = cross(face, x)
+            light = max(0.15, min(1, 0.45 + 0.4 * whole[2] + 0.9 * (depth - 0.92) + r.uniform(-0.14, 0.14)))
+            colour = (min(1, max(0, 0.6 * tint + 0.4 * r.random())), light, 0, 1)
+            for leaf in range(4):
+                t = leaf * math.pi / 2 + r.uniform(-0.5, 0.5)
+                d = add(tuple(v * math.cos(t) for v in x), y, math.sin(t))
+                e = cross(face, d)
+                long, wide = r.uniform(26, 42), r.uniform(9, 14)
+                tip = add(add(p, d, long), face, r.uniform(-12, 4))
+                leaves.triangle((add(p, d, 2), add(add(p, d, long * 0.45), e, wide), tip), (face,) * 3, colour)
+                leaves.triangle((add(p, d, 2), tip, add(add(p, d, long * 0.45), e, -wide)), (face,) * 3, colour)
+    top = (r.uniform(-20, 20), r.uniform(-20, 20), middle)
+    bark.limb((0, 0, -60), (0, 0, 60), 30, 21, 9)
+    bark.limb((0, 0, 60), top, 21, 9, 9)
+    for c, s, h, _ in lumps[1:]:
+        if c[2] < middle + 0.35 * high:
+            start = tuple(v * r.uniform(0.35, 0.8) for v in top)
+            bark.limb(start, c, 7, 3, 5)
+    return leaves, bark
+
+
+def save_tree(number, materials):
+    leaves, bark = tree(100 + number)
+    mesh = unreal.new_object(unreal.DynamicMesh)
+    for i, shape in enumerate((leaves, bark)):
+        unreal.GeometryScript_MeshEdits.append_buffers_to_mesh(mesh, shape.buffers(), i)
+    path = fresh("Tree%d" % number)
+    o = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
+    nanite = unreal.MeshNaniteSettings()
+    nanite.set_editor_property("enabled", True)
+    nanite.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
+    for k, v in {"enable_recompute_normals": False, "enable_recompute_tangents": False, "enable_nanite": True, "nanite_settings": nanite, "enable_collision": False}.items():
+        o.set_editor_property(k, v)
+    made = unreal.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(mesh, path, o)
+    asset = unreal.EditorAssetLibrary.load_asset(path)
+    asset.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=m, material_slot_name=n) for m, n in zip(materials, ("Leaves", "Bark"))])
+    unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
+    unreal.log("LOOK tree %d: %d triangles, %s" % (number, len(leaves.corners) + len(bark.corners), asset.get_bounding_box()))
+
+
+U = unreal.MaterialUsage
+material("Ground", GROUND, "V")
+material("Road", ROAD)
+material("Track", TRACK)
+material("Water", WATER)
+material("Building", BUILDING, "C")
+both = (U.MATUSAGE_INSTANCED_STATIC_MESHES, U.MATUSAGE_NANITE)
+leaf = material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+wood = material("Bark", BARK, "", both)
+for k in range(KINDS):
+    save_tree(k, (leaf, wood))
+unreal.log("LOOK done")

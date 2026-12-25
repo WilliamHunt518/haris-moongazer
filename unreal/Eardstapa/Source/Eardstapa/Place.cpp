@@ -42,11 +42,28 @@ UMaterialInterface* APlace::Coloured(const FLinearColor& Colour)
 	return Material;
 }
 
-UInstancedStaticMeshComponent* APlace::Instances(const TCHAR* Shape, const FLinearColor& Colour, bool bBlocksView)
+UMaterialInterface* APlace::Look(const FString& Name, const FLinearColor& Colour)
+{
+	const bool bBuilding = Name == TEXT("wall") || Name == TEXT("roof");
+	const FString File = bBuilding ? TEXT("Building") : Name.Left(1).ToUpper() + Name.Mid(1);
+	UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Look/%s.%s"), *File, *File), nullptr, LOAD_NoWarn);
+	if (!Made)
+	{
+		return Coloured(Colour);
+	}
+	if (!bBuilding)
+	{
+		return Made;
+	}
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Made, this);
+	Material->SetVectorParameterValue(TEXT("Color"), Colour);
+	return Material;
+}
+
+UInstancedStaticMeshComponent* APlace::Instances(UStaticMesh* Shape, bool bBlocksView)
 {
 	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this);
-	Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
-	Component->SetMaterial(0, Coloured(Colour));
+	Component->SetStaticMesh(Shape);
 	Component->SetCollisionEnabled(bBlocksView ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 	Component->SetupAttachment(RootComponent);
 	Component->RegisterComponent();
@@ -79,6 +96,22 @@ bool APlace::Load(const FString& File, FString& Why)
 	TArray<FTree> Trees;
 	ReadRaw(In, Trees, TreeCount);
 
+	// Where the ground is woodland: under the crowns, and between those that nearly touch. From 0 to 1 at each post
+	TArray<float> Wood;
+	Wood.SetNumZeroed(Heights.Num());
+	for (const FTree& T : Trees)
+	{
+		const double Reach = (T.Crown + 450) / Step, C = (T.X - Edge) / Step, R = (T.Y - Edge) / Step;
+		for (int32 I = FMath::Max(0, FMath::CeilToInt32(R - Reach)); I <= FMath::Min<int32>(Side - 1, FMath::FloorToInt32(R + Reach)); ++I)
+		{
+			for (int32 J = FMath::Max(0, FMath::CeilToInt32(C - Reach)); J <= FMath::Min<int32>(Side - 1, FMath::FloorToInt32(C + Reach)); ++J)
+			{
+				float& Here = Wood[I * Side + J];
+				Here = FMath::Min(1.f, Here + 0.5f * static_cast<float>(1 - FMath::Square(FMath::Min(1.0, FVector2D(J - C, I - R).Size() / Reach))));
+			}
+		}
+	}
+
 	uint32 Sections = 0;
 	In << Sections;
 	for (uint32 S = 0; S < Sections && !In.IsError(); ++S)
@@ -106,10 +139,22 @@ bool APlace::Load(const FString& File, FString& Why)
 			Vertices.Add(FVector(Points[I]));
 			Normals.Add(FVector(Facing[I]));
 		}
+		const FString What(NameLength, reinterpret_cast<const ANSICHAR*>(Name.GetData()));
+		TArray<FLinearColor> Woodiness;
+		if (What == TEXT("ground"))
+		{
+			Woodiness.Reserve(Points.Num());
+			for (const FVector3f& Point : Points)
+			{
+				const int32 J = FMath::Clamp(FMath::RoundToInt32((Point.X - Edge) / Step), 0, static_cast<int32>(Side) - 1);
+				const int32 I = FMath::Clamp(FMath::RoundToInt32((Point.Y - Edge) / Step), 0, static_cast<int32>(Side) - 1);
+				Woodiness.Add(FLinearColor(Wood[I * Side + J], 0, 0));
+			}
+		}
 		// Only buildings can hide a target from the camera, apart from trees
-		const bool bBlocksView = NameLength == 4 && (FMemory::Memcmp(Name.GetData(), "wall", 4) == 0 || FMemory::Memcmp(Name.GetData(), "roof", 4) == 0);
-		Mesh->CreateMeshSection_LinearColor(static_cast<int32>(S), Vertices, Corners, Normals, TArray<FVector2D>(), TArray<FLinearColor>(), TArray<FProcMeshTangent>(), bBlocksView);
-		Mesh->SetMaterial(static_cast<int32>(S), Coloured(Colour));
+		const bool bBlocksView = What == TEXT("wall") || What == TEXT("roof");
+		Mesh->CreateMeshSection_LinearColor(static_cast<int32>(S), Vertices, Corners, Normals, TArray<FVector2D>(), Woodiness, TArray<FProcMeshTangent>(), bBlocksView, false);
+		Mesh->SetMaterial(static_cast<int32>(S), Look(What, Colour));
 	}
 	if (In.IsError() || Side < 2)
 	{
@@ -120,15 +165,45 @@ bool APlace::Load(const FString& File, FString& Why)
 	}
 	Posts = static_cast<int32>(Side);
 
+	// The trees of Tools/make_look.py, stretched to the height and crown of each. Which one, and which way round, is by chance
+	TArray<UStaticMesh*> Kinds;
+	for (int32 Kind = 0; Kind < 4; ++Kind)
+	{
+		if (UStaticMesh* Made = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Look/Tree%d.Tree%d"), Kind, Kind), nullptr, LOAD_NoWarn))
+		{
+			Kinds.Add(Made);
+		}
+	}
+	TArray<TArray<FTransform>> Leafy;
+	Leafy.SetNum(Kinds.Num());
+	FRandomStream Chance(1);
 	// The engine's shapes are 100 cm across, with the middle at 0
 	TArray<FTransform> Crowns, Trunks;
 	for (const FTree& T : Trees)
 	{
+		if (!Kinds.IsEmpty())
+		{
+			const int32 Kind = Chance.RandHelper(Kinds.Num());
+			Leafy[Kind].Add(FTransform(FRotator(0, Chance.FRandRange(0.f, 360.f), 0), FVector(T.X, T.Y, T.Ground), FVector(T.Crown / 350, T.Crown / 350, T.Height / 1500)));
+		}
 		Crowns.Add(FTransform(FRotator::ZeroRotator, FVector(T.X, T.Y, T.Ground + T.Height * 0.6), FVector(T.Crown / 50, T.Crown / 50, T.Height * 0.8 / 100)));
 		Trunks.Add(FTransform(FRotator::ZeroRotator, FVector(T.X, T.Y, T.Ground + T.Height * 0.15), FVector(0.004 * T.Height / 20, 0.004 * T.Height / 20, T.Height * 0.4 / 100)));
 	}
-	Instances(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FLinearColor(0.035f, 0.09f, 0.02f), true)->AddInstances(Crowns, false);
-	Instances(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FLinearColor(0.08f, 0.05f, 0.03f), false)->AddInstances(Trunks, false);
+	// The plain crowns still decide what a tree hides from the camera, whether they are drawn or not
+	UInstancedStaticMeshComponent* Plain = Instances(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")), true);
+	Plain->SetMaterial(0, Coloured(FLinearColor(0.035f, 0.09f, 0.02f)));
+	Plain->SetVisibility(Kinds.IsEmpty());
+	Plain->AddInstances(Crowns, false);
+	for (int32 Kind = 0; Kind < Kinds.Num(); ++Kind)
+	{
+		Instances(Kinds[Kind], false)->AddInstances(Leafy[Kind], false);
+	}
+	if (Kinds.IsEmpty())
+	{
+		UInstancedStaticMeshComponent* Stems = Instances(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")), false);
+		Stems->SetMaterial(0, Coloured(FLinearColor(0.08f, 0.05f, 0.03f)));
+		Stems->AddInstances(Trunks, false);
+	}
 	return true;
 }
 
@@ -141,7 +216,7 @@ void APlace::MakeFlat(double Lat, double Lng)
 	const TArray<FVector> Normals = { FVector::UpVector, FVector::UpVector, FVector::UpVector, FVector::UpVector };
 	const TArray<int32> Corners = { 0, 2, 1, 0, 3, 2 };
 	Mesh->CreateMeshSection_LinearColor(0, Vertices, Corners, Normals, TArray<FVector2D>(), TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
-	Mesh->SetMaterial(0, Coloured(FLinearColor(0.09f, 0.17f, 0.05f)));
+	Mesh->SetMaterial(0, Look(TEXT("ground"), FLinearColor(0.09f, 0.17f, 0.05f)));
 }
 
 FVector APlace::Locate(double Lat, double Lng, double Height) const
