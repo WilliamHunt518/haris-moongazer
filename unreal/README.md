@@ -131,6 +131,42 @@ In `chase` and `cockpit` the page puts green brackets round wingmen. On the lapt
 
 `Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit.
 
+## Labelled pictures for detectors
+
+Eardstapa can make a set of pictures to train or test a detector with, without HARIS and without a window:
+
+```
+"C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%CD%\unreal\Eardstapa\Eardstapa.uproject" -game -windowed -RenderOffscreen -ResX=320 -ResY=180 -Dataset=500 -DatasetSeed=1
+```
+
+Each picture is from a drone at a random spot of the place, 20 to 120 m up, its camera tilted somewhere between 45 degrees and straight down. Up to six orange blocks, 2 m wide, lie on open ground, at the edge of trees or beside buildings; about one picture in ten has none. It has the same camera faults as a scan.
+
+| Option | |
+|---|---|
+| `-Dataset=500` | How many pictures |
+| `-DatasetOut=<folder>` | Where; otherwise `local-data/datasets/<place>-<seed>`, which git leaves out. It never writes over a set |
+| `-DatasetSeed=1` | The same seed gives the same spots, targets and labels |
+| `-DatasetPlace=Common` | Any place in `local-data/world` |
+| `-DatasetWidth=1280 -DatasetHeight=720` | Size in pixels |
+| `-Hour=13 -Fog=0 -Rain=0 -Cloud=0` | The conditions of every picture |
+| `-DatasetWeather` | Instead, a random hour from 5 to 21, fog, rain and cloud, new for every ten pictures |
+| `-Thermal` | Thermal pictures |
+
+`annotations.json` is in COCO's format, with one category, `target`. Beside each picture a JSON file has more: the camera's position, heading, tilt and field of view, the conditions, and for every target in the picture:
+
+- `box`: left, top, width and height in pixels, of the whole block, also where something hides it; `seen_box` only of what is in sight
+- `visible`: how much of its top is in sight, from 0 to 1, and `through_fog` as for scans
+- `shadow`: how much of it the sun doesn't reach, and `in_shadow` for more than half. Not there when the sun is down; through thick cloud there is hardly a shadow to see
+- `distance` in metres, `where` it lies (`open`, `trees` or `building`), `lat` and `lng`
+
+`annotations.json` leaves out targets of which less than a tenth is in sight, or less than 5% gets through the fog. Targets in the dark stay in.
+
+On the laptop, 500 pictures took 10 seconds (49 a second), or 19 seconds with `-DatasetWeather`, after some 20 seconds of starting. In 500 clear pictures, the orange pixels found in each box agreed with `visible` (correlation 0.86). They are drawings: a detector trained on them alone will not do as well on real pictures, and the targets are plain blocks.
+
+| | | |
+|---|---|---|
+| ![](../docs/images/eardstapa/dataset-clear.jpg) | ![](../docs/images/eardstapa/dataset-rain.jpg) | ![](../docs/images/eardstapa/dataset-fog.jpg) |
+
 ## Where a flight model would go
 
 HARIS moves the vehicles, and Eardstapa only shows it. What it adds for the eye, leaning into bends and how fast the rotors turn, is all in `FAttitude` (`Attitude.h`): it takes the speed and turn rate each frame and gives back a lean and a rotor speed. Everything else asks it.

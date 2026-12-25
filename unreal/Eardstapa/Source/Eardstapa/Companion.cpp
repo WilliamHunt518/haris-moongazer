@@ -36,8 +36,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogHaris, Log, All);
 
 namespace
 {
-	constexpr float FieldOfView = 70;   // degrees, across: as in tools/world/test_companion.py
-	constexpr double MarkerMetres = 2;  // a target is a plain block until it is decided what targets look like
 	constexpr double NewsEvery = 0.1;   // seconds
 
 	void OpenEyes(FPostProcessSettings& Settings)
@@ -76,6 +74,8 @@ void ACompanion::BeginPlay()
 	Places = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../local-data/world"));
 	FParse::Value(FCommandLine::Get(), TEXT("Places="), Places);
 	bThermal = FParse::Param(FCommandLine::Get(), TEXT("Thermal"));
+	int32 Pictures = 0;
+	bAlone = FParse::Value(FCommandLine::Get(), TEXT("Dataset="), Pictures) && Pictures > 0;
 	MakeLight();
 }
 
@@ -330,6 +330,10 @@ void ACompanion::Connect()
 void ACompanion::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bAlone)
+	{
+		return; // ADataset does the rest, without HARIS
+	}
 	if (AViewer* Viewer = Cast<AViewer>(UGameplayStatics::GetPlayerPawn(this, 0)))
 	{
 		Viewer->Look(DeltaSeconds, Vehicles, Place);
@@ -479,18 +483,8 @@ void ACompanion::ReadWorld(const TSharedPtr<FJsonObject>& World)
 		const TSharedPtr<FJsonObject> Target = Value->AsObject();
 		bool bReal = false; // not every kind of target says
 		Target->TryGetBoolField(TEXT("real"), bReal);
-		AActor* Marker = GetWorld()->SpawnActor<AActor>();
-		UStaticMeshComponent* Block = NewObject<UStaticMeshComponent>(Marker);
-		Block->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
-		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")), Marker);
-		Material->SetVectorParameterValue(TEXT("Color"), bReal ? FLinearColor(0.85f, 0.2f, 0.02f) : FLinearColor(0.3f, 0.3f, 0.3f));
-		Block->SetMaterial(0, Material);
-		Block->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Block->SetCustomDepthStencilValue(APlace::Target);
-		Marker->SetRootComponent(Block);
-		Block->RegisterComponent();
+		AActor* Marker = MakeMarker(bReal);
 		Marker->SetActorLocation(Place->Locate(Target->GetNumberField(TEXT("lat")), Target->GetNumberField(TEXT("lng")), 0.15));
-		Marker->SetActorScale3D(FVector(MarkerMetres, MarkerMetres, 0.3));
 		Markers.Add(Marker);
 	}
 	if (Trails)
@@ -505,6 +499,22 @@ void ACompanion::ReadWorld(const TSharedPtr<FJsonObject>& World)
 		Trails->Draw(*Paths, *Place);
 	}
 	Say(FString::Printf(TEXT("%s: %d targets"), *World->GetStringField(TEXT("name")), Markers.Num()));
+}
+
+AActor* ACompanion::MakeMarker(bool bReal)
+{
+	AActor* Marker = GetWorld()->SpawnActor<AActor>();
+	UStaticMeshComponent* Block = NewObject<UStaticMeshComponent>(Marker);
+	Block->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")), Marker);
+	Material->SetVectorParameterValue(TEXT("Color"), bReal ? FLinearColor(0.85f, 0.2f, 0.02f) : FLinearColor(0.3f, 0.3f, 0.3f));
+	Block->SetMaterial(0, Material);
+	Block->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Block->SetCustomDepthStencilValue(APlace::Target);
+	Marker->SetRootComponent(Block);
+	Block->RegisterComponent();
+	Marker->SetActorScale3D(FVector(MarkerMetres, MarkerMetres, 0.3));
+	return Marker;
 }
 
 // ----- Pictures -----

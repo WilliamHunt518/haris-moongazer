@@ -31,7 +31,12 @@ class ACompanion : public AActor
 {
 	GENERATED_BODY()
 
+	friend class ADataset; // which takes pictures with the same place, light and camera
+
 public:
+	static constexpr float FieldOfView = 70;   // degrees, across: as in tools/world/test_companion.py
+	static constexpr double MarkerMetres = 2;  // a target is a plain block until it is decided what targets look like
+
 	ACompanion();
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -43,6 +48,7 @@ private:
 	void Ask(const FString& Verb, const FString& Path, const FString& Body, FAnswer Answer);
 	void Connect();
 	void ReadWorld(const TSharedPtr<FJsonObject>& World);
+	AActor* MakeMarker(bool bReal);
 	void ReadUpdate(const TSharedPtr<FJsonObject>& Update);
 	void ReadCameras(const TSharedPtr<FJsonObject>& Update);
 	void WorkCameras();
@@ -105,6 +111,7 @@ private:
 	FString PlaceName;
 	bool bThermal = false;  // every picture, not only those of the cameras that HARIS wants so
 	bool bHeatShown = false;
+	bool bAlone = false;    // no HARIS: a set of pictures is being made
 	int32 Mission = -1;
 	int32 TargetCount = -1;
 	bool bAsking = false;   // one request for news at a time

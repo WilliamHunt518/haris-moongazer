@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "ProceduralMeshComponent.h"
 #include "Serialization/MemoryReader.h"
 
@@ -119,14 +120,14 @@ bool APlace::Load(const FString& File, FString& Why)
 	struct FTree { float X, Y, Ground, Height, Crown; };
 	uint32 TreeCount = 0;
 	In << TreeCount;
-	TArray<FTree> Trees;
-	ReadRaw(In, Trees, TreeCount);
+	TArray<FTree> Grown;
+	ReadRaw(In, Grown, TreeCount);
 
 	// Where the ground is woodland: under the crowns, and between those that nearly touch. From 0 to 1 at each post
-	TArray<float> Wood;
 	Wood.SetNumZeroed(Heights.Num());
-	for (const FTree& T : Trees)
+	for (const FTree& T : Grown)
 	{
+		Trees.Add(FVector(T.X, T.Y, T.Crown));
 		const double Reach = (T.Crown + 450) / Step, C = (T.X - Edge) / Step, R = (T.Y - Edge) / Step;
 		for (int32 I = FMath::Max(0, FMath::CeilToInt32(R - Reach)); I <= FMath::Min<int32>(Side - 1, FMath::FloorToInt32(R + Reach)); ++I)
 		{
@@ -190,6 +191,14 @@ bool APlace::Load(const FString& File, FString& Why)
 				Tints.Add(FLinearColor(Wood[I * Side + J], 0, 0));
 			}
 		}
+		if (What == TEXT("wall"))
+		{
+			Walls.Append(Vertices);
+		}
+		if (What == TEXT("roof") || What == TEXT("water"))
+		{
+			Cover(Vertices, Corners);
+		}
 		UProceduralMeshComponent* On = Part(What);
 		On->CreateMeshSection_LinearColor(static_cast<int32>(S), Vertices, Corners, Normals, Along, Tints, TArray<FProcMeshTangent>(), bBuilding, false);
 		On->SetMaterial(static_cast<int32>(S), Look(What, Colour));
@@ -221,7 +230,7 @@ bool APlace::Load(const FString& File, FString& Why)
 	FRandomStream Chance(1);
 	// The engine's shapes are 100 cm across, with the middle at 0
 	TArray<FTransform> Crowns, Trunks;
-	for (const FTree& T : Trees)
+	for (const FTree& T : Grown)
 	{
 		if (!Kinds.IsEmpty())
 		{
@@ -272,6 +281,84 @@ void APlace::Whereabouts(const FVector& At, double& Lat, double& Lng, double& He
 	Lng = CentreLng + At.X / (MetresPerDegree * FMath::Cos(FMath::DegreesToRadians(CentreLat)) * 100);
 	Lat = CentreLat - At.Y / (MetresPerDegree * 100);
 	Height = (At.Z - GroundAt(At.X, At.Y)) / 100;
+}
+
+void APlace::Cover(const TArray<FVector>& Vertices, const TArray<int32>& Corners)
+{
+	const int32 Side = FMath::CeilToInt32(-2 * Edge / 100);
+	if (Covered.IsEmpty())
+	{
+		Covered.Init(false, Side * Side);
+	}
+	for (int32 I = 0; I + 2 < Corners.Num(); I += 3)
+	{
+		// Seen from above, in metres from the north-west corner
+		FVector2D P[3];
+		for (int32 K = 0; K < 3; ++K)
+		{
+			P[K] = (FVector2D(Vertices[Corners[I + K]]) - FVector2D(Edge)) / 100;
+		}
+		const double Area = FVector2D::CrossProduct(P[1] - P[0], P[2] - P[0]);
+		if (FMath::Abs(Area) < 1e-6)
+		{
+			continue;
+		}
+		const int32 Top = FMath::Max(0, FMath::FloorToInt32(FMath::Min3(P[0].Y, P[1].Y, P[2].Y))), Bottom = FMath::Min(Side - 1, FMath::FloorToInt32(FMath::Max3(P[0].Y, P[1].Y, P[2].Y)));
+		const int32 Left = FMath::Max(0, FMath::FloorToInt32(FMath::Min3(P[0].X, P[1].X, P[2].X))), Right = FMath::Min(Side - 1, FMath::FloorToInt32(FMath::Max3(P[0].X, P[1].X, P[2].X)));
+		for (int32 R = Top; R <= Bottom; ++R)
+		{
+			for (int32 C = Left; C <= Right; ++C)
+			{
+				const FVector2D At(C + 0.5, R + 0.5);
+				const double U = FVector2D::CrossProduct(P[1] - P[0], At - P[0]) / Area, V = FVector2D::CrossProduct(P[2] - P[1], At - P[1]) / Area;
+				if (U >= 0 && V >= 0 && U + V <= 1)
+				{
+					Covered[R * Side + C] = true;
+				}
+			}
+		}
+	}
+}
+
+bool APlace::IsCovered(double X, double Y) const
+{
+	const int32 Side = FMath::CeilToInt32(-2 * Edge / 100), C = FMath::FloorToInt32((X - Edge) / 100), R = FMath::FloorToInt32((Y - Edge) / 100);
+	return !Covered.IsEmpty() && C >= 0 && R >= 0 && C < Side && R < Side && Covered[R * Side + C];
+}
+
+double APlace::WoodAt(double X, double Y) const
+{
+	const int32 J = FMath::Clamp(FMath::RoundToInt32((X - Edge) / Step), 0, Posts - 1), I = FMath::Clamp(FMath::RoundToInt32((Y - Edge) / Step), 0, Posts - 1);
+	return Wood[I * Posts + J];
+}
+
+bool APlace::IsReady() const
+{
+	for (const TCHAR* What : { TEXT("wall"), TEXT("roof") })
+	{
+		const TObjectPtr<UProceduralMeshComponent>* On = Parts.Find(What);
+		if (On && (!(*On)->ProcMeshBodySetup || (*On)->ProcMeshBodySetup->TriMeshGeometries.IsEmpty()))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+const FVector* APlace::Nearest(const TArray<FVector>& Of, const FVector2D& To) const
+{
+	const FVector* Best = nullptr;
+	double Least = UE_BIG_NUMBER;
+	for (const FVector& One : Of)
+	{
+		const double Far = FVector2D::DistSquared(FVector2D(One), To);
+		if (Far < Least)
+		{
+			Least = Far;
+			Best = &One;
+		}
+	}
+	return Best;
 }
 
 double APlace::GroundAt(double X, double Y) const

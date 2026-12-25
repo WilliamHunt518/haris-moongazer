@@ -45,7 +45,20 @@ public:
 	/** Height of the ground in centimetres, on the triangles it is drawn with. */
 	double GroundAt(double X, double Y) const;
 
+	/** For ADataset: how far the place goes from its centre to each side, how much wood there is at a point (0 to 1), whether
+	    water or a building is there, and whether the buildings can be hit by a line yet. */
+	double Reach() const { return -Edge; }
+	double WoodAt(double X, double Y) const;
+	bool IsCovered(double X, double Y) const;
+	bool IsReady() const;
+
+	/** Trunks, with the radius of the crown as Z, and corners of walls. */
+	TArray<FVector> Trees, Walls;
+	const FVector* Nearest(const TArray<FVector>& Of, const FVector2D& To) const;
+
 private:
+	void Cover(const TArray<FVector>& Vertices, const TArray<int32>& Corners);
+
 	/** From Content/Look, which Tools/make_look.py makes; without it, the engine's plain material in this colour. */
 	UMaterialInterface* Look(const FString& Name, const FLinearColor& Colour);
 	UMaterialInterface* Coloured(const FLinearColor& Colour);
@@ -67,4 +80,6 @@ private:
 	float Step = 0;        // centimetres between them
 	float Edge = 0;        // X and Y of the first one, in the north-west corner
 	TArray<float> Heights; // row by row, to the south
+	TArray<float> Wood;    // likewise
+	TBitArray<> Covered;   // by water or a building, for each square metre
 };
