@@ -60,26 +60,26 @@ with mock.patch.object(list_ports, "comports", lambda: [plugged_in]):
     if drone is not None:
         run("-c", OPEN, port)
         check("without the block, the pretend drone can be written to", written() == b"touched")
-    check("and is seen", ds.flight_controllers()[0] == {"1": port}, ds.flight_controllers())
+    check("without the block, the pretend drone is seen as plugged in", ds.flight_controllers()[0] == {"1": port}, ds.flight_controllers())
 
     no_real_drones.block()
-    check("with it, nothing is seen", not any(ds.flight_controllers()), ds.flight_controllers())
+    check("with the block, no drone is seen as plugged in", not any(ds.flight_controllers()), ds.flight_controllers())
     ports = fleet.Ports(SimpleNamespace(fake_ports=None, data=tempfile.mkdtemp()))
     ports.look()
-    check("nor by the Drones page's helper", not ports.now, ports.now)
+    check("with the block, the Drones page's helper sees no ports", not ports.now, ports.now)
     try:
         ds.Board(port)
         said = "opened"
     except Exception as e:
         said = str(e)
-    check("and the port isn't opened", "never touch a real drone" in said, said)
+    check("with the block, the set-up code can't open the port", "never touch a real drone" in said, said)
 
 for what, command in (("a program that opens it itself", ("-c", OPEN, port)),
                       ("the set-up program, told to write", (HERE / "drone_setup.py", "--connect", port, "--data", tempfile.mkdtemp())),
                       ("a program started by another", ("-c", "import subprocess, sys; subprocess.run([sys.executable, '-c', *sys.argv[1:]])", OPEN, port))):
     said = run(*command)
-    check("nor by " + what, "never touch a real drone" in said, said[-600:])
-check("nothing has reached the drone", written() == b"")
+    check("with the block, the port can't be opened by " + what, "never touch a real drone" in said, said[-600:])
+check("with the block, nothing has reached the pretend drone", written() == b"")
 
 with tempfile.TemporaryDirectory() as other:
     (Path(other) / "sitecustomize.py").write_text("print('the other one')")
