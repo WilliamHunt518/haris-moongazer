@@ -4,6 +4,7 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ImageUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Base64.h"
 #include "Modules/ModuleManager.h"
 #include "Place.h"
@@ -87,9 +88,19 @@ void ALiveCamera::Want(double TiltDown, int32 Width, int32 Height)
 	});
 }
 
-void ALiveCamera::Expose(float Bias)
+void ALiveCamera::Expose(float InBias, double InDark)
 {
-	Lens->PostProcessSettings.AutoExposureBias = Bias;
+	Bias = InBias;
+	Dark = InDark;
+}
+
+void ALiveCamera::Fit(const FOptics& InOptics, UMaterialInterface* Made)
+{
+	Optics = InOptics;
+	if (Made && !Sensor)
+	{
+		Sensor = UMaterialInstanceDynamic::Create(Made, this);
+	}
 }
 
 void ALiveCamera::Heat(UMaterialInterface* Picture, UMaterialInterface* Dry)
@@ -104,6 +115,11 @@ void ALiveCamera::Heat(UMaterialInterface* Picture, UMaterialInterface* Dry)
 			Settings.AddBlendable(Dry, 1);
 		}
 	}
+	if (Sensor)
+	{
+		Settings.AddBlendable(Sensor, 1);
+	}
+	bThermal = Picture != nullptr;
 }
 
 bool ALiveCamera::IsSmall() const
@@ -113,10 +129,10 @@ bool ALiveCamera::IsSmall() const
 
 bool ALiveCamera::IsThermal() const
 {
-	return !Lens->PostProcessSettings.WeightedBlendables.Array.IsEmpty();
+	return bThermal;
 }
 
-void ALiveCamera::Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, bool& bFrameTaken, TFunctionRef<void(const FString& Body)> Send)
+void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, bool& bFrameTaken, TFunctionRef<void(const FString& Body)> Send)
 {
 	if (!Film || !Vehicle)
 	{
@@ -136,7 +152,25 @@ void ALiveCamera::Work(AActor* Vehicle, const TMap<FString, TObjectPtr<AVehicle>
 		// In step with the clock, but without hurrying to catch up after a delay
 		Next = FMath::Max(Next + Every, Now);
 		Lens->SetWorldLocationAndRotation(Vehicle->GetActorLocation(), FRotator(-Tilt, Vehicle->GetActorRotation().Yaw, 0));
-		Lens->HiddenActors = { Vehicle };
+		Lens->HiddenActors = { const_cast<AVehicle*>(Vehicle) };
+		// The camera sees that its last picture was too light or too dark, and makes up for some of it, but not at once
+		const float Light = Desk->Light;
+		if (bThermal || Light < 0)
+		{
+			Opened = 0;
+		}
+		else
+		{
+			const double Outside = 2.2 * FMath::Log2(FMath::Max(0.02, Light) / 0.45) - Opened;
+			const double Wanted = FMath::Clamp(-Outside, -1.5, 1.5) * 0.7 * Optics.Exposure;
+			Opened = FMath::Lerp(Wanted, Opened, FMath::Exp(-FMath::Clamp(Now - Drew, 0.0, 0.5) / 0.6));
+		}
+		Drew = Now;
+		Lens->PostProcessSettings.AutoExposureBias = Bias + Opened;
+		if (Sensor)
+		{
+			Optics.Put(Sensor, Lens->GetComponentRotation(), Vehicle->Going(), Vehicle->Swinging(), bThermal ? 0.2 : Dark, FieldOfView, static_cast<double>(Film->SizeX) / Film->SizeY, FMath::Fmod(Now, 100.0) * 60);
+		}
 		Lens->CaptureSceneDeferred();
 		double Lat, Lng, Height;
 		Place.Whereabouts(Vehicle->GetActorLocation(), Lat, Lng, Height);
@@ -248,10 +282,13 @@ void ALiveCamera::Fetch()
 		}
 		Async(EAsyncExecution::ThreadPool, [Mine, Width, Height, Where = MoveTemp(Where), Pixels = MoveTemp(Pixels)]() mutable
 		{
+			int64 Sum = 0;
 			for (FColor& Pixel : Pixels)
 			{
 				Pixel.A = 255;
+				Sum += Pixel.G;
 			}
+			Mine->Light = Sum / 255.f / Pixels.Num();
 			TArray64<uint8> Jpeg;
 			if (FImageUtils::CompressImage(Jpeg, TEXT("jpg"), FImageView(Pixels.GetData(), Width, Height), Quality))
 			{

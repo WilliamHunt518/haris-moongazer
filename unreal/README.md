@@ -110,6 +110,14 @@ With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 a s
 
 With one thermal live camera on, a typical frame was 57 a second, the average 50 and the slowest 1% 35. It costs nothing while no thermal camera is on.
 
+## Like a real camera
+
+Scans and live views have some of the faults of a small camera: noise that grows in the dark, blur when the drone moves or turns, dark corners, slightly bent lines, and in live views an exposure that takes a moment to settle. The window has none of them. A scenario sets each from 0 to 1 with its [`camera` block](../docs/companion.md#light-and-weather); `-Noise=`, `-Blur=`, `-Distortion=`, `-Vignette=` and `-Exposure=` (0.5) do the same for a scenario that says nothing.
+
+At night drones show a red light on the left, a green one on the right and a white one behind. The L key on the flying page puts a searchlight under the drone.
+
+![Flying at night with the searchlight on](../docs/images/eardstapa/night-searchlight.jpg)
+
 ## Windermere
 
 The second place, for `SeaAirLand/Windermere.json`: the lake at Bowness with Belle Isle, 40 to 179 m above the sea, with 17,143 trees and 639,668 triangles. Lakes are level: the middle of the heights measured within their outline, cut off at the edge of the place.

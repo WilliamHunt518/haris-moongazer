@@ -128,6 +128,11 @@ void ACompanion::MakeLight()
 	{
 		Heat = UMaterialInstanceDynamic::Create(Made, this);
 	}
+	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Sensor.Sensor"), nullptr, LOAD_NoWarn))
+	{
+		Sensor = UMaterialInstanceDynamic::Create(Made, this);
+		Camera->PostProcessSettings.AddBlendable(Sensor, 1);
+	}
 	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Clouds.Clouds"), nullptr, LOAD_NoWarn))
 	{
 		Clouds = UMaterialInstanceDynamic::Create(Made, this);
@@ -199,6 +204,10 @@ void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
 	// same numbers come out darker there
 	const float Bias = Heat && bThermal ? 0 : FMath::Clamp((12 - Up) / 18, 0.0, 1.0) * 1.8 + 0.3 * Cloud; // heat needs no light
 	Camera->PostProcessSettings.AutoExposureBias = Bias;
+	Dark = FMath::Clamp((12 - Up) / 18, 0.0, 1.0);
+	SunWay = -Rays.Vector();
+	const TSharedPtr<FJsonObject>* Block = nullptr;
+	Optics = FOptics::Read(World && World->TryGetObjectField(TEXT("camera"), Block) ? Block : nullptr);
 	Eyes->Settings.AutoExposureBias = 1.2f + Bias;
 	Eyes->Settings.WeightedBlendables.Array.Empty();
 	if (Rain && Wet > 0 && !(Heat && bThermal))
@@ -484,6 +493,7 @@ void ACompanion::ReadWorld(const TSharedPtr<FJsonObject>& World)
 void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 {
 	TSet<FString> Wanted;
+	TMap<FString, double> Lit;
 	const TArray<TSharedPtr<FJsonValue>>* List = nullptr; // an older HARIS doesn't send it
 	if (Update->TryGetArrayField(TEXT("cameras"), List))
 	{
@@ -500,10 +510,22 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 			FString Mode; // an older HARIS doesn't send it
 			Wish->TryGetStringField(TEXT("mode"), Mode);
 			const bool bHeat = Heat && Mode == TEXT("thermal") && !bThermal; // when every picture is, this one is without asking
+			Live->Fit(Optics, Sensor ? Sensor->Parent : nullptr);
 			Live->Heat(bHeat ? Heat : nullptr, Dry);
-			Live->Expose(bHeat ? 0 : Camera->PostProcessSettings.AutoExposureBias);
+			Live->Expose(bHeat ? 0 : Camera->PostProcessSettings.AutoExposureBias, Dark);
+			bool bLight = false; // nor this
+			Wish->TryGetBoolField(TEXT("light"), bLight);
+			if (bLight)
+			{
+				Lit.Add(Agent, FMath::Clamp(Wish->GetNumberField(TEXT("tilt")), 35.0, 90.0)); // where the camera looks, but always downwards
+			}
 			Live->Want(Wish->GetNumberField(TEXT("tilt")), Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
 		}
+	}
+	for (const auto& [Id, Vehicle] : Vehicles)
+	{
+		Vehicle->SetSearchlight(Lit.FindRef(Id));
+		Vehicle->SetNight(Dark > 0.5);
 	}
 	for (auto It = Cameras.CreateIterator(); It; ++It)
 	{
@@ -587,6 +609,38 @@ void ACompanion::DropCameras()
 	Cameras.Empty();
 }
 
+bool ACompanion::Photograph(const FVector& Eye, const FRotator& Way, AActor* Own, const FVector& Going, double Turning, int32 Width, int32 Height, float Seed, TArray<FColor>& Pixels)
+{
+	if (!Film || Film->SizeX != Width || Film->SizeY != Height)
+	{
+		Film = NewObject<UTextureRenderTarget2D>(this);
+		Film->InitCustomFormat(Width, Height, PF_B8G8R8A8, false);
+	}
+	Camera->TextureTarget = Film;
+	Camera->SetWorldLocationAndRotation(Eye, Way);
+	Camera->HiddenActors.Empty();
+	if (Own)
+	{
+		Camera->HiddenActors.Add(Own);
+	}
+	if (Sensor)
+	{
+		Optics.Put(Sensor, Way, Going, Turning, bThermal ? 0.2 : Dark, FieldOfView, static_cast<double>(Width) / Height, Seed);
+	}
+	Camera->bCameraCutThisFrame = true; // nothing of the picture before
+	Camera->CaptureScene();
+	if (!Film->GameThread_GetRenderTargetResource()->ReadPixels(Pixels))
+	{
+		Say(TEXT("Couldn't read the picture back"), true);
+		return false;
+	}
+	for (FColor& Pixel : Pixels)
+	{
+		Pixel.A = 255;
+	}
+	return true;
+}
+
 void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 {
 	const bool bHigh = Scan->GetStringField(TEXT("detail")) == TEXT("high");
@@ -594,28 +648,11 @@ void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 	const FVector Eye = Place->Locate(Scan->GetNumberField(TEXT("lat")), Scan->GetNumberField(TEXT("lng")), Scan->GetNumberField(TEXT("height")));
 	// Straight down, the top of the picture being the way the drone points
 	const FRotator Down(-90, Scan->GetNumberField(TEXT("heading")) - 90, 0);
-
-	UTextureRenderTarget2D* Film = NewObject<UTextureRenderTarget2D>(this);
-	Film->InitCustomFormat(Width, Height, PF_B8G8R8A8, false);
-	Camera->TextureTarget = Film;
-	Camera->SetWorldLocationAndRotation(Eye, Down);
-	Camera->HiddenActors.Empty();
-	const FString Agent = Scan->GetStringField(TEXT("agent"));
-	if (const TObjectPtr<AVehicle>* Own = Vehicles.Find(Agent))
-	{
-		Camera->HiddenActors.Add(Own->Get());
-	}
-	Camera->bCameraCutThisFrame = true; // nothing of the scan before
-	Camera->CaptureScene();
 	TArray<FColor> Pixels;
-	if (!Film->GameThread_GetRenderTargetResource()->ReadPixels(Pixels))
+	const TObjectPtr<AVehicle>* Own = Vehicles.Find(Scan->GetStringField(TEXT("agent")));
+	if (!Photograph(Eye, Down, Own ? Own->Get() : nullptr, Own ? (*Own)->Going() : FVector::ZeroVector, Own ? (*Own)->Swinging() : 0, Width, Height, FMath::FRand() * 6000, Pixels))
 	{
-		Say(TEXT("Couldn't read the picture back"), true); // HARIS shows the scenario's own image after 10 seconds
-		return;
-	}
-	for (FColor& Pixel : Pixels)
-	{
-		Pixel.A = 255;
+		return; // HARIS shows the scenario's own image after 10 seconds
 	}
 	TArray64<uint8> Jpeg;
 	FImageUtils::CompressImage(Jpeg, TEXT("jpg"), FImageView(Pixels.GetData(), Width, Height), 90);
@@ -638,7 +675,8 @@ void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 		{
 			continue;
 		}
-		const double U = 0.5 + P.Y / P.X / Wide / 2, V = 0.5 - P.Z / P.X / Tall / 2;
+		const FVector2D Seen = Optics.Through(FVector2D(0.5 + P.Y / P.X / Wide / 2, 0.5 - P.Z / P.X / Tall / 2), Wide / Tall);
+		const double U = Seen.X, V = Seen.Y;
 		Left = FMath::Min(Left, U);
 		Right = FMath::Max(Right, U);
 		Top = FMath::Min(Top, V);

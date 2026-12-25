@@ -151,6 +151,29 @@ return pow(g, 2.0) * 0.55;    // for the exposure that ACompanion gives thermal 
 """
 
 
+# A real camera's picture: Optics.cpp has the numbers. O is the lens (tangent of half the field, aspect, bend, vignette), M and W how
+# far the camera moves (cm) and turns (radians) while the shutter is open, ahead, right and up, G noise, darkness and seed
+SENSOR = """
+float2 at = GetViewportUV(Parameters), c = at - 0.5, a = float2(O.y, 1);
+float r2 = dot(c * a, c * a) / dot(0.5 * a, 0.5 * a);
+float2 s = 0.5 + c * (1 + O.z * r2) / (1 + O.z);
+float z = clamp(SceneTextureLookup(ViewportUVToSceneTextureUV(s, PPI_SceneDepth), PPI_SceneDepth, false).r, 50, 1e6); // the sky has no end
+float2 ray = float2(s.x - 0.5, 0.5 - s.y) * 2 * O.x / float2(1, O.y);
+float3 p = float3(z, z * ray.x, z * ray.y), q = -(M + cross(W, p));
+float2 step = (q.yz - ray * q.x) / z * float2(1, -O.y) / (2 * O.x);
+float2 pixel = floor(at * View.ViewSizeAndInvSize.xy);
+float2 seed = pixel + frac(G.z * float2(0.7548, 0.5698)) * 977;
+float jitter = hash_h(seed + 31) - 0.5;
+float3 sum = 0;
+for (int i = 0; i < 8; i++) sum += SceneTextureLookup(ViewportUVToSceneTextureUV(saturate(s + step * ((i + 0.5 + jitter) / 8 - 0.5)), PPI_PostProcessInput0), PPI_PostProcessInput0, true).rgb;
+float3 rgb = sum / 8 * lerp(1, 1 / ((1 + 0.6 * r2) * (1 + 0.6 * r2)), O.w);
+#define BELL_H(o) (hash_h(seed + o) + hash_h(seed * 1.37 + o + 5) + hash_h(seed * 0.71 + o + 11) - 1.5) * 2
+float3 grain = BELL_H(0) * 0.75 + float3(BELL_H(101), BELL_H(211), BELL_H(307)) * 0.6;
+rgb += grain * G.x * lerp(0.03, 0.085, G.y) * (1.2 - 0.7 * dot(rgb, float3(0.3, 0.6, 0.1)));
+return saturate(rgb) + saturate(C.rgb + Z.r) * 1e-6;     // so that both are there to be looked up
+"""
+
+
 def fresh(name):
     path = FOLDER + "/" + name
     if unreal.EditorAssetLibrary.does_asset_exist(path):
@@ -280,6 +303,26 @@ def heat():
                   F=node(m, e.MaterialExpressionScalarParameter, parameter_name="Fog", default_value=0.0))
     lib.connect_material_property(code(m, HEAT, e.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", e.MaterialProperty.MP_EMISSIVE_COLOR)
     finish(m, "Heat")
+
+
+def sensor():
+    """The last thing drawn, after the rain."""
+    fresh("Sensor")
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("Sensor", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    m.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
+    m.set_editor_property("blendable_priority", 10)
+    e = unreal
+    inputs = {k: node(m, e.MaterialExpressionSceneTexture, scene_texture_id=v) for k, v in {"C": e.SceneTextureId.PPI_POST_PROCESS_INPUT0, "Z": e.SceneTextureId.PPI_SCENE_DEPTH}.items()}
+    for k, name, value in (("O", "Lens", (0.7, 1.78, 0, 0)), ("M", "Moved", (0, 0, 0, 0)), ("W", "Turned", (0, 0, 0, 0)), ("G", "Grain", (0, 0, 0, 0))):
+        n = node(m, e.MaterialExpressionVectorParameter, parameter_name=name, default_value=e.LinearColor(*value))
+        if k == "O":                                # the plain output of a vector parameter has only three of its numbers
+            whole = node(m, e.MaterialExpressionAppendVector)
+            assert lib.connect_material_expressions(n, "", whole, "A") and lib.connect_material_expressions(n, "A", whole, "B")
+            n = whole
+        inputs[k] = n
+    lib.connect_material_property(code(m, SENSOR, e.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", e.MaterialProperty.MP_EMISSIVE_COLOR)
+    finish(m, "Sensor")
 
 
 # ----- Trees -----
@@ -429,6 +472,7 @@ ALL = {
     "Lamp": lamp,
     "Rotor": lambda: lamp("Rotor", 0.3),
     "Heat": heat,
+    "Sensor": sensor,
     "Leaves": lambda: material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE),
     "Bark": lambda: material("Bark", BARK, "", both),
     "Clouds": lambda: weather("Clouds", CLOUDS, {"S": (unreal.MaterialExpressionSkyAtmosphereViewLuminance, {}), "D": (unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, {})},

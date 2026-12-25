@@ -1,5 +1,7 @@
 #include "Vehicle.h"
 
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -83,7 +85,26 @@ void AVehicle::Shape(const FString& Kind)
 			// What it stands on
 			Rod(FVector(0, Side * 0.09, -0.05), FVector(0, Side * 0.17, -0.27), 0.02, Grey);
 			Rod(FVector(-0.18, Side * 0.17, -0.27), FVector(0.18, Side * 0.17, -0.27), 0.02, Grey);
+			// Far too bright for so small a thing, so that they are seen from afar, as real ones are
+			const FLinearColor Red(1, 0.02f, 0.01f), Green(0.02f, 1, 0.15f);
+			const FVector Front(0.32, Side * 0.32, -0.01);
+			UStaticMeshComponent* Lamp = Part(Ball, Front, FVector(0.07), FLinearColor::White);
+			Glow(Lamp, TEXT("Lamp"), (Side < 0 ? Red : Green) * 60);
+			UPointLightComponent* Shine = NewObject<UPointLightComponent>(this);
+			Shine->SetupAttachment(RootComponent);
+			Shine->SetRelativeLocation(Front * 100 + FVector(0, 0, -4));
+			Shine->SetIntensityUnits(ELightUnits::Candelas);
+			Shine->SetIntensity(0.6f);
+			Shine->SetAttenuationRadius(300);
+			Shine->SetLightColor(Side < 0 ? Red : Green);
+			Shine->SetCastShadows(false);
+			Shine->RegisterComponent();
+			Lights.Append({ Lamp, Shine });
 		}
+		UStaticMeshComponent* Tail = Part(Ball, FVector(-0.24, 0, 0.02), FVector(0.06), FLinearColor::White);
+		Glow(Tail, TEXT("Lamp"), FLinearColor(40, 40, 40));
+		Lights.Add(Tail);
+		SetNight(false);
 	}
 	else if (Kind == TEXT("water"))
 	{
@@ -116,6 +137,37 @@ void AVehicle::Shape(const FString& Kind)
 	}
 }
 
+void AVehicle::SetNight(bool bNight)
+{
+	for (USceneComponent* Light : Lights)
+	{
+		Light->SetVisibility(bNight);
+	}
+}
+
+void AVehicle::SetSearchlight(double Down)
+{
+	if (Down > 0 && !Searchlight)
+	{
+		Searchlight = NewObject<USpotLightComponent>(this);
+		Searchlight->SetupAttachment(RootComponent);
+		Searchlight->SetRelativeLocation(FVector(17, 0, -30));
+		Searchlight->SetIntensityUnits(ELightUnits::Candelas);
+		Searchlight->SetIntensity(6000);
+		Searchlight->SetAttenuationRadius(25000);
+		Searchlight->SetInnerConeAngle(7);
+		Searchlight->SetOuterConeAngle(14);
+		Searchlight->SetSourceRadius(4);
+		Searchlight->SetLightColor(FLinearColor(1, 0.96f, 0.88f));
+		Searchlight->RegisterComponent();
+	}
+	if (Searchlight)
+	{
+		Searchlight->SetVisibility(Down > 0);
+		Searchlight->SetRelativeRotation(FRotator(-Down, 0, 0));
+	}
+}
+
 void AVehicle::MoveTo(const FVector& Where, double Yaw)
 {
 	Goal = Where;
@@ -136,8 +188,14 @@ void AVehicle::Tick(float DeltaSeconds)
 	// At an even speed: slowing down towards each new place would make it jerk ten times a second
 	const double Yaw = GetActorRotation().Yaw, Left = FMath::FindDeltaAngleDegrees(Yaw, GoalYaw), Turn = Turning * DeltaSeconds;
 	const double Step = Speed * DeltaSeconds;
-	const FVector To = Goal - GetActorLocation();
+	const FVector To = Goal - GetActorLocation(), Was = GetActorLocation();
 	SetActorLocationAndRotation(To.Size() <= Step ? Goal : GetActorLocation() + To.GetSafeNormal() * Step, FRotator(0, Yaw + FMath::Clamp(Left, -Turn, Turn), 0));
+	if (DeltaSeconds > 0)
+	{
+		const double Fresh = FMath::Min(1.0, DeltaSeconds / 0.1); // without the small jumps of each news
+		Pace = FMath::Lerp(Pace, (GetActorLocation() - Was) / DeltaSeconds, Fresh);
+		Swing = FMath::Lerp(Swing, FMath::FindDeltaAngleDegrees(Yaw, GetActorRotation().Yaw) / DeltaSeconds, Fresh);
+	}
 	for (int32 I = 0; I < Blades.Num(); ++I)
 	{
 		Blades[I]->AddRelativeRotation(FRotator(0, (I < 2 ? Spin : -Spin) * DeltaSeconds, 0));

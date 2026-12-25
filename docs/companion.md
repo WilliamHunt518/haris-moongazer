@@ -101,7 +101,7 @@ A `camera` key says how much like a real camera the companion's pictures should 
 "camera": { "noise": 0.3, "blur": 0.2, "distortion": 0.1, "vignette": 0.2 }
 ```
 
-Without it the companion uses its own mild values.
+Without it, or for a part that is left out, the companion uses its own mild values: in Eardstapa 0.3 for noise, 0.5 for blur, 0.1 for distortion and 0.3 for vignette. Noise and blur grow in the dark. All four at 0 give the clean picture. They change scans and live views, not Eardstapa's own window. Boxes of detections follow the distortion.
 
 ## Log
 

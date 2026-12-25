@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interfaces/IHttpRequest.h"
+#include "Optics.h"
 #include "Companion.generated.h"
 
 class ALiveCamera;
@@ -16,6 +17,7 @@ class UPostProcessComponent;
 class USceneCaptureComponent2D;
 class USkyAtmosphereComponent;
 class UStaticMeshComponent;
+class UTextureRenderTarget2D;
 
 /**
  * Connects to HARIS (docs/companion.md), shows where every vehicle is, answers each scan with a picture, and sends the
@@ -44,6 +46,8 @@ private:
 	void ReadCameras(const TSharedPtr<FJsonObject>& Update);
 	void WorkCameras();
 	void DropCameras();
+	/** From this place and way, as the camera of a drone that is Going and Turning so (cm/s, degrees/s) has it. Own isn't in it. */
+	bool Photograph(const FVector& Eye, const FRotator& Way, AActor* Own, const FVector& Going, double Turning, int32 Width, int32 Height, float Seed, TArray<FColor>& Pixels);
 	void TakeScan(const TSharedPtr<FJsonObject>& Scan);
 	void MakeLight();
 	void SetWeather(const TSharedPtr<FJsonObject>& World, double Lat);
@@ -83,6 +87,14 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> Dry; // the same with no rain, for a camera that doesn't see it
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> Heat; // the picture of a thermal camera
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Sensor; // the faults of a real one
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2D> Film;     // of the last scan
+
+	FOptics Optics;
+	double Dark = 0;        // from 0 by day to 1 at night
+	FVector SunWay = FVector::UpVector; // the way to it
 
 	FString Haris;
 	FString Places;
