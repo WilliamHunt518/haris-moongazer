@@ -42,4 +42,16 @@ void Glow(UStaticMeshComponent* On, const TCHAR* Material, const FLinearColor& C
 		On->SetMaterial(0, Mine);
 	}
 }
+
+void DimRotors(const AActor& Of, double Dark)
+{
+	Of.ForEachComponent<UStaticMeshComponent>(false, [Dark](UStaticMeshComponent* Part)
+	{
+		UMaterialInstanceDynamic* Mine = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+		if (Mine && Mine->Parent && Mine->Parent->GetFName() == TEXT("Rotor"))
+		{
+			Mine->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.018f, 0.018f, 0.02f) * static_cast<float>(FMath::Lerp(1.0, 0.06, Dark)));
+		}
+	});
+}
 }

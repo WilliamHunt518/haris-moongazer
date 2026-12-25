@@ -18,7 +18,8 @@ void FAttitude::Follow(const FVector& Going, double Yaw, double Swinging, double
 	// What pushes it to the right in a bend
 	const double Bend = Now.X * FMath::DegreesToRadians(Swinging);
 	double WantPitch = 0, WantRoll = 0;
-	if (Kind == Air)
+	const bool bFlies = Kind == Air || Kind == Helicopter;
+	if (bFlies)
 	{
 		// It leans the way it is pushed: against the air, which grows with its speed, and to gain speed
 		WantPitch = -FMath::RadiansToDegrees(FMath::Atan((0.17 * Now.X + 0.6 * Gain.X) / Gravity));
@@ -34,8 +35,8 @@ void FAttitude::Follow(const FVector& Going, double Yaw, double Swinging, double
 		WantPitch = 0.8 * Gain.X; // a truck sits back when it starts, and leans out of a bend
 		WantRoll = -0.8 * Bend;
 	}
-	const double Most = Kind == Air ? 22 : 6, Keep = FMath::Exp(-Seconds / 0.25);
+	const double Most = Kind == Air ? 22 : Kind == Helicopter ? 16 : 6, Keep = FMath::Exp(-Seconds / (Kind == Helicopter ? 0.5 : 0.25)); // a heavy one takes its time
 	Pitch = FMath::Lerp(FMath::Clamp(WantPitch, -Most, Most), Pitch, Keep);
 	Roll = FMath::Lerp(FMath::Clamp(WantRoll, -Most, Most), Roll, Keep);
-	Rotors = Kind == Air ? Hover * FMath::Clamp(1 + 0.05 * Now.Z + 0.01 * (FMath::Abs(Pitch) + FMath::Abs(Roll)), 0.7, 1.5) : 0;
+	Rotors = bFlies ? (Kind == Helicopter ? 0.55 : 1) * Hover * FMath::Clamp(1 + 0.05 * Now.Z + 0.01 * (FMath::Abs(Pitch) + FMath::Abs(Roll)), 0.7, 1.5) : 0;
 }

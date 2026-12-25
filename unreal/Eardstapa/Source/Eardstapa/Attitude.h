@@ -11,7 +11,7 @@
 class FAttitude
 {
 public:
-	enum EKind { Air, Ground, Water };
+	enum EKind { Air, Ground, Water, Helicopter };
 
 	void Be(EKind InKind) { Kind = InKind; }
 

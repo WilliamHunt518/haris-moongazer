@@ -42,11 +42,36 @@ UStaticMeshComponent* AVehicle::Rod(const FVector& From, const FVector& To, doub
 	return Component;
 }
 
-void AVehicle::Shape(const FString& Kind)
+void AVehicle::Shape(const FString& Kind, const FString& Model)
 {
-	What = Kind == TEXT("air") ? FAttitude::Air : Kind == TEXT("water") ? FAttitude::Water : FAttitude::Ground;
+	if (Built == Kind + Model)
+	{
+		return;
+	}
+	Built = Kind + Model;
+	TArray<USceneComponent*> Old;
+	Body->GetChildrenComponents(true, Old);
+	for (USceneComponent* One : Old)
+	{
+		One->DestroyComponent();
+	}
+	Blades.Empty();
+	Lights.Empty();
+	Rotors = Helicopter::FTurning();
+	Marker = nullptr;
+	if (Searchlight)
+	{
+		Searchlight->DestroyComponent();
+		Searchlight = nullptr;
+	}
+	What = Kind == TEXT("air") ? (Model == TEXT("helicopter") ? FAttitude::Helicopter : FAttitude::Air) : Kind == TEXT("water") ? FAttitude::Water : FAttitude::Ground;
 	Attitude.Be(What);
-	if (What == FAttitude::Air)
+	if (What == FAttitude::Helicopter)
+	{
+		Helicopter::Outside(Body, Rotors, Lights);
+		SetNight(bDark);
+	}
+	else if (What == FAttitude::Air)
 	{
 		// About the size of an M300
 		const FLinearColor Orange(0.9f, 0.3f, 0.03f), Grey(0.12f, 0.12f, 0.13f);
@@ -91,7 +116,7 @@ void AVehicle::Shape(const FString& Kind)
 		UStaticMeshComponent* Tail = Part(Ball, FVector(-0.24, 0, 0.02), FVector(0.06), FLinearColor::White);
 		Glow(Tail, TEXT("Lamp"), FLinearColor(40, 40, 40));
 		Lights.Add(Tail);
-		SetNight(false);
+		SetNight(bDark);
 	}
 	else if (What == FAttitude::Water)
 	{
@@ -124,8 +149,23 @@ void AVehicle::Shape(const FString& Kind)
 	}
 }
 
+void AVehicle::SetWingman(bool bIs)
+{
+	if (bIs && !Marker && What == FAttitude::Air)
+	{
+		Marker = Part(Ball, FVector(-0.08, 0, 0.16), FVector(0.09), FLinearColor::White);
+		Glow(Marker, TEXT("Lamp"), FLinearColor(0.6f, 9, 1.8f));
+	}
+	if (Marker)
+	{
+		Marker->SetVisibility(bIs);
+	}
+}
+
 void AVehicle::SetNight(bool bNight)
 {
+	bDark = bNight;
+	Parts::DimRotors(*this, bNight);
 	for (USceneComponent* Light : Lights)
 	{
 		Light->SetVisibility(bNight);
@@ -138,7 +178,7 @@ void AVehicle::SetSearchlight(double Down)
 	{
 		Searchlight = NewObject<USpotLightComponent>(this);
 		Searchlight->SetupAttachment(RootComponent);
-		Searchlight->SetRelativeLocation(FVector(17, 0, -30));
+		Searchlight->SetRelativeLocation(What == FAttitude::Helicopter ? Helicopter::Camera * 100 : FVector(17, 0, -30));
 		Searchlight->SetIntensityUnits(ELightUnits::Candelas);
 		Searchlight->SetIntensity(6000);
 		Searchlight->SetAttenuationRadius(25000);
@@ -189,6 +229,10 @@ void AVehicle::Tick(float DeltaSeconds)
 		Swing = FMath::Lerp(Swing, FMath::FindDeltaAngleDegrees(Yaw, GetActorRotation().Yaw) / DeltaSeconds, Fresh);
 		Attitude.Follow(Pace, GetActorRotation().Yaw, Swing, DeltaSeconds);
 		Body->SetRelativeRotation(Attitude.Lean());
+	}
+	for (int32 I = 0; I < Rotors.Parts.Num(); ++I)
+	{
+		Rotors.Parts[I]->AddLocalRotation(FRotator(0, -Rotors.Fast[I] * Attitude.Spin() * DeltaSeconds, 0));
 	}
 	for (int32 I = 0; I < Blades.Num(); ++I)
 	{

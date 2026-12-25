@@ -79,7 +79,7 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 	}
 	const bool bAboard = Vehicle && View > 0, bInside = bAboard && FSeat::Named(Views[View]) == EView::Cockpit;
 	Player->HiddenActors.Empty();
-	if (Cockpit && !bInside)
+	if (Cockpit && (!bInside || Cockpit->Kind() != (*Vehicle)->Kind()))
 	{
 		Cockpit->Destroy();
 		Cockpit = nullptr;
@@ -110,6 +110,10 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 		if (Cockpit)
 		{
 			Cockpit->SetActorLocationAndRotation(Eye, Seat.Cabin);
+			if (Place)
+			{
+				Cockpit->Show(**Vehicle, Vehicles, *Place, 0);
+			}
 		}
 		if (Player->PlayerCameraManager)
 		{

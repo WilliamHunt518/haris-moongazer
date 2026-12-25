@@ -15,6 +15,9 @@ namespace Parts
 	UStaticMeshComponent* Add(USceneComponent* Under, int32 Kind, const TCHAR* Shape, const FVector& At, const FVector& Metres, const FLinearColor& Colour, const FRotator& Turn = FRotator::ZeroRotator);
 	UStaticMeshComponent* Rod(USceneComponent* Under, int32 Kind, const FVector& From, const FVector& To, double Thick, const FLinearColor& Colour);
 
+	/** The blur of rotors has a brightness of its own, which must go down with the light outside (Dark from 0 to 1). */
+	void DimRotors(const AActor& Of, double Dark);
+
 	/** Gives it a material from Content/Look instead: Lamp shines, and one can see through Rotor. */
 	void Glow(UStaticMeshComponent* On, const TCHAR* Material, const FLinearColor& Colour);
 }

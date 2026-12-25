@@ -405,8 +405,13 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		if (!Vehicle)
 		{
 			Vehicle = GetWorld()->SpawnActor<AVehicle>();
-			Vehicle->Shape(V->GetStringField(TEXT("kind")));
 		}
+		FString Model; // only the one that is flown by hand may have it, and only its wingmen are
+		bool bWingman = false;
+		V->TryGetStringField(TEXT("model"), Model);
+		V->TryGetBoolField(TEXT("wingman"), bWingman);
+		Vehicle->Shape(V->GetStringField(TEXT("kind")), Model);
+		Vehicle->SetWingman(bWingman);
 		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height"))), V->GetNumberField(TEXT("heading")) - 90);
 	}
 	for (auto It = Vehicles.CreateIterator(); It; ++It)
@@ -562,7 +567,10 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 	for (const auto& [Id, Vehicle] : Vehicles)
 	{
 		Vehicle->SetSearchlight(Lit.FindRef(Id));
-		Vehicle->SetNight(Dark > 0.5);
+		if (Vehicle->IsNight() != Dark > 0.5)
+		{
+			Vehicle->SetNight(Dark > 0.5);
+		}
 	}
 	for (auto It = Cameras.CreateIterator(); It; ++It)
 	{

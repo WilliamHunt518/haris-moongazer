@@ -26,7 +26,7 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	const double Tilt = Now.Tilt;
 	const FVector At = Vehicle.GetActorLocation();
 	const double Points = Vehicle.GetActorRotation().Yaw;
-	const bool bAir = Vehicle.Kind() == FAttitude::Air;
+	const bool bAir = Vehicle.Kind() == FAttitude::Air, bHelicopter = Vehicle.Kind() == FAttitude::Helicopter;
 	Field = 70;
 	Near = 0;
 	bOwnShown = false;
@@ -42,14 +42,14 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 		// The head turns in the cockpit, which stays as it is
 		const double Side = FMath::Clamp(FRotator::NormalizeAxis(Now.Pan), -120.0, 120.0);
 		Way = (FRotator(0.8 * Cabin.Pitch, Points, 0.8 * Cabin.Roll).Quaternion() * FRotator(-2 - (Tilt - 25), Side, 0).Quaternion()).Rotator();
-		Eye = At + FRotator(0, Points, 0).RotateVector(bAir ? FVector(0, 0, 35) : Vehicle.Kind() == FAttitude::Water ? FVector(40, 0, 190) : FVector(200, -40, 200));
+		Eye = At + FRotator(0, Points, 0).RotateVector(bHelicopter ? Helicopter::Eye * 100 : bAir ? FVector(0, 0, 35) : Vehicle.Kind() == FAttitude::Water ? FVector(40, 0, 190) : FVector(200, -40, 200));
 		Field = 90;
-		Near = 450;
+		Near = bHelicopter ? 560 : 450;
 	}
 	else if (View == EView::Chase)
 	{
 		// Gliding after it, and round it when it turns
-		const double Full = bAir ? 500 : 1300;
+		const double Full = bAir ? 500 : bHelicopter ? 2000 : 1300;
 		if (!bFollowing || FVector::Dist(Behind, At) > 5000)
 		{
 			Behind = At;
@@ -76,12 +76,12 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 			Eye.Z = FMath::Max(Eye.Z, Place->GroundAt(Eye.X, Eye.Y) + 50);
 		}
 		Way = (Behind + FVector(0, 0, 0.12 * Rope) - Eye).Rotation();
-		Near = Full + (bAir ? 150 : 500);
+		Near = Full + (bAir ? 150 : bHelicopter ? 800 : 500);
 		bOwnShown = true;
 	}
 	else
 	{
-		Eye = At;
+		Eye = bHelicopter ? At + FRotator(0, Points, 0).RotateVector(Helicopter::Camera * 100) : At;
 		// The one that looks down can look up to 50 degrees ahead of that
 		Way = FRotator(View == EView::Down ? -90 + 2 * FMath::Clamp(25 - Tilt, 0.0, 25.0) : -Tilt, Points + Now.Pan, 0);
 	}
