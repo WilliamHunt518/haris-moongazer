@@ -107,7 +107,7 @@ On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowe
 | Flying the helicopter, from its cockpit or from behind | 63 | 46 to 48 |
 | [Camera wall](#the-camera-wall) with 4 vehicles | 68 | 51 |
 | Camera wall with 9 vehicles | 55 to 57 | 44 to 47 |
-| Camera wall with 9 vehicles, one of them flown by hand | 50 | 45 |
+| Camera wall with 9 vehicles, one of them flown by hand | 50 to 52 | 42 to 45 |
 
 A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 ms. The flying page shows what the camera saw about 0.25 s before. After a drag with the mouse the picture starts to turn in 0.2 s and is there in 0.32 s. On a poor video link it is 0.7 s behind.
 
@@ -221,7 +221,7 @@ With `SwarmPilot_Helicopter.json`, the vehicle that you fly by hand is a crewed 
 
 The dials work. From the right: speed in m/s (once round is 30), height above the ground in metres (once round is 100), and heading, with a needle that points north. On the left is a map with a green dot for each wingman: ahead is up, the ring is 25 m away, and a wingman further off than about 40 m stays at the edge. Drag down to look at the panel.
 
-Each wingman has a small green light on its back. In thermal pictures the engine, the exhausts and the rotor head are warm. Only the look changes: HARIS moves the helicopter just as it moves a drone. It is not solid either, so it never hides a target from a scan. Nobody is drawn in the seats.
+Each wingman has a small green light on its back. In thermal pictures the engine, the exhausts and the rotor head are warm. Only the look changes: HARIS moves the helicopter just as it moves a drone. It is not solid either: when a scan works out which targets can be seen, the helicopter is never in the way. Nobody is drawn in the seats.
 
 ## The camera wall
 
@@ -233,7 +233,7 @@ Each wingman has a small green light on its back. In thermal pictures the engine
 |---|---|---|
 | 1 | 960 x 540 | 20 times a second |
 | 4 or 9 | 480 x 270 | 5 times a second |
-| 9, one of them flown by hand | 480 x 270, and 960 x 540 for the one that is flown | 3.8 times a second; the pilot still gets 20, of which the wall shows about 6 |
+| 9, one of them flown by hand | 480 x 270, and 960 x 540 for the one that is flown | About 4 times a second; the pilot still gets 20, of which the wall shows about 6 |
 
 Eardstapa draws at most one camera in each frame of its window. So all the cameras together can't have more pictures a second than the window has frames, about 50 on this laptop. The one that is flown goes first, and the others share what is left evenly.
 
