@@ -155,4 +155,29 @@ class CompanionControllerTest {
         assertEquals(45.0, a.getAltitude());
         assertEquals(45.0, CompanionController.height(a));
     }
+
+    @Test
+    void aLiveViewIsAskedForOnlyWhileSomebodyLooks() throws Exception {
+        assertEquals(0, companion.watch("UAV-1", 30), "no companion, no camera");
+        String token = (String) companion.connect(HELLO).get("token");
+        assertTrue(list(companion.update(token).get("cameras")).isEmpty());
+        assertEquals(404, status(() -> companion.frame(token, "UAV-1", Map.of("picture", PNG))));
+
+        assertEquals(0, companion.watch("UAV-1", 30));
+        Map<?, ?> view = (Map<?, ?>) list(companion.update(token).get("cameras")).get(0);
+        assertEquals("UAV-1", view.get("agent"));
+        assertEquals(30.0, view.get("tilt"));
+        assertNull(companion.newestFrame("UAV-1"));
+        assertEquals(400, status(() -> companion.frame(token, "UAV-1", Map.of("picture", "AAAA"))));
+        companion.frame(token, "UAV-1", Map.of("picture", PNG));
+        companion.frame(token, "UAV-1", Map.of("picture", PNG));
+        assertEquals(2, companion.watch("UAV-1", 30));
+        assertEquals("image/png", companion.newestFrame("UAV-1")[0]);
+
+        // The page stops asking: the frame goes stale, and the companion is told to stop
+        clock += CompanionController.CAMERA_MS;
+        assertNull(companion.newestFrame("UAV-1"));
+        assertTrue(list(companion.update(token).get("cameras")).isEmpty());
+        assertEquals(404, status(() -> companion.frame(token, "UAV-1", Map.of("picture", PNG))));
+    }
 }

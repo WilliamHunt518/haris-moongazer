@@ -202,6 +202,9 @@ public class HandFlightController extends AbstractController {
         m.put("wingmen", f.wing.stream().map(w -> Map.of("id", w.agent.getId(), "off", w.off)).toList());
         m.put("shape", f.shape);
         m.put("swarm", swarm(f));
+        // A 3D companion, if there is one, is asked for this drone's view for as long as the page keeps flying it
+        int frame = simulator.getCompanionController().watch(a.getId(), number(body.get("tilt"), 25, 0, 89));
+        if (frame > 0) m.put("camera", frame);
         return m;
     }
 

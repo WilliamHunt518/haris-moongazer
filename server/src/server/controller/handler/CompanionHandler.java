@@ -20,6 +20,7 @@ import java.util.Map;
  *   <li>{@code GET /companion/world}, {@code GET /companion/update} the mission, for the companion only</li>
  *   <li>{@code POST /companion/scans/<id>} a scan's picture</li>
  *   <li>{@code GET /companion/pictures/<id>} and {@code .../<id>/about} the picture and its boxes, for the browser</li>
+ *   <li>{@code POST /companion/cameras/<agent>} a frame of a live view, and {@code GET} the newest one, for the browser</li>
  *   <li>{@code DELETE /companion} disconnect</li>
  * </ul>
  * All refused in the online demo.
@@ -42,7 +43,11 @@ public class CompanionHandler extends RestHandler {
             else if (p.length == 1 && p[0].equals("world")) sendJson(resp, 200, companion().world(token));
             else if (p.length == 1 && p[0].equals("update")) sendJson(resp, 200, companion().update(token));
             else if (p.length == 2 && p[0].equals("pictures")) sendPicture(resp, p[1]);
-            else if (p.length == 3 && p[0].equals("pictures") && p[2].equals("about")) {
+            else if (p.length == 2 && p[0].equals("cameras")) {
+                Object[] frame = companion().newestFrame(p[1]);
+                if (frame == null) resp.sendError(404, "No picture from that camera");
+                else send(resp, (String) frame[0], (byte[]) frame[1]);
+            } else if (p.length == 3 && p[0].equals("pictures") && p[2].equals("about")) {
                 Map<String, Object> about = companion().about(p[1]);
                 if (about == null) sendJson(resp, 404, Map.of("error", "No such picture"));
                 else sendJson(resp, 200, about);
@@ -67,6 +72,12 @@ public class CompanionHandler extends RestHandler {
                     throw new Refused(413, "The picture is over 8 MB");
                 companion().deliver(req.getHeaders().get(TOKEN), p[1], body(req));
                 resp.sendOkay();
+            } else if (p.length == 2 && p[0].equals("cameras")) {
+                String length = req.getHeaders().get("Content-Length");
+                if (length != null && Long.parseLong(length.trim()) > CompanionController.MAX_FRAME_BYTES * 3L / 2)
+                    throw new Refused(413, "The frame is over 1 MB");
+                companion().frame(req.getHeaders().get(TOKEN), p[1], body(req));
+                resp.sendOkay();
             } else throw new UnregisteredPathException("No method for handling POST request on " + req.getPath());
         } catch (Refused e) {
             sendJson(resp, e.status, Map.of("error", e.getMessage()));
@@ -90,7 +101,12 @@ public class CompanionHandler extends RestHandler {
             resp.sendError(404, "No such picture");
             return;
         }
-        resp.getHeaders().add("Content-Type", companion().pictureType(id));
+        send(resp, companion().pictureType(id), b);
+    }
+
+    private static void send(Response resp, String type, byte[] b) throws IOException {
+        resp.getHeaders().add("Content-Type", type);
+        resp.getHeaders().add("Cache-Control", "no-store");
         resp.sendHeaders(200, b.length, -1, null, null, null);
         resp.sendBody(new ByteArrayInputStream(b), b.length, null);
     }

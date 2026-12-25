@@ -91,6 +91,16 @@ def follow(haris, name, delay=0.0, ignore=0, say=print, stop=lambda: False):
                 world = haris.call("GET", "/companion/world")
                 mission = (now["mission"], now["targets"])
                 say("World:", world.get("name"), "with", len(world["targets"]), "targets,", len(now["vehicles"]), "vehicles")
+            for view in now.get("cameras", []):
+                # One frame per round is plenty to show that live views work: the drone as if it were scanning the spot below it
+                v = next((v for v in now["vehicles"] if v["id"] == view["agent"]), None)
+                if v:
+                    picture, _ = draw({**v, "detail": "low", "targetAt": {"lat": v["lat"], "lng": v["lng"]}}, False)
+                    try:
+                        haris.call("POST", "/companion/cameras/" + view["agent"], {"picture": base64.b64encode(picture).decode()})
+                    except urllib.error.HTTPError as e:
+                        if e.code != 404:
+                            raise
             for scan in now["scans"]:
                 if scan["id"] in done:
                     continue

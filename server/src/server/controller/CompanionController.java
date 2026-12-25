@@ -37,6 +37,7 @@ public class CompanionController extends AbstractController {
     /** How long a scan that is due waits for its picture, counted from when the picture was asked for. */
     static final long PICTURE_WAIT_MS = 10000;
     public static final int MAX_PICTURE_BYTES = 8 * 1024 * 1024;
+    public static final int MAX_FRAME_BYTES = 1024 * 1024;
     private static final int MAX_PICTURES = 200;
     private static final String PATH = "companion/pictures/";
 
@@ -60,7 +61,21 @@ public class CompanionController extends AbstractController {
         List<Map<String, Object>> detections = Collections.emptyList();
     }
 
+    /** A live view from a vehicle, wanted for as long as somebody keeps asking for it. */
+    private static final class Camera {
+        double tilt;
+        long wanted, taken;
+        int frames;
+        byte[] picture;
+        String type;
+    }
+
+    /** A live view is asked of the companion for this long after the page last wanted it, and a frame is fresh this long. */
+    static final long CAMERA_MS = 2000;
+    private static final int CAMERA_WIDTH = 960, CAMERA_HEIGHT = 540;
+
     private final Map<String, Scan> scans = new LinkedHashMap<>();
+    private final Map<String, Camera> cameras = new LinkedHashMap<>();
     private String token, name;
     private long lastSeen;
     private int nextScan = 1;     // never starts again, so a browser can't show an earlier mission's picture
@@ -82,6 +97,7 @@ public class CompanionController extends AbstractController {
     /** A new or cleared mission: the companion reads the world again, and pictures of the old one go. */
     public synchronized void reset() {
         scans.clear();
+        cameras.clear();
         mission++;
     }
 
@@ -151,6 +167,10 @@ public class CompanionController extends AbstractController {
             m.put("mission", mission);
             for (Scan s : scans.values())
                 if (s.picture == null && now() - s.asked < PICTURE_WAIT_MS) wanted.add(s.request);
+            cameras.values().removeIf(c -> now() - c.wanted >= CAMERA_MS);
+            List<Map<String, Object>> views = new ArrayList<>();
+            cameras.forEach((agent, c) -> views.add(Map.of("agent", agent, "tilt", c.tilt, "width", CAMERA_WIDTH, "height", CAMERA_HEIGHT)));
+            m.put("cameras", views);
         }
         m.put("time", state.getTime());
         m.put("speed", state.getSimSpeed());
@@ -234,6 +254,46 @@ public class CompanionController extends AbstractController {
         LOGGER.info(String.format("%s; CMPSCN; Companion took a scan (id, target, agent, detail, height, takenAt, visible, detections); %s; %s; %s; %s; %s; %s; %s; %s;",
                 simulator.getState().getTime(), s.id, s.target, s.agent, s.request.get("detail"), s.request.get("height"),
                 s.request.get("time"), visible, s.detections.size()));
+    }
+
+    /**
+     * Somebody is looking through this vehicle's camera: called several times a second for as long as they are.
+     *
+     * @param tilt degrees below level
+     * @return the number of the newest frame, or 0 when there is no companion or its frames have stopped
+     */
+    public synchronized int watch(String agent, double tilt) {
+        if (!isConnected()) return 0;
+        Camera c = cameras.computeIfAbsent(agent, a -> new Camera());
+        c.tilt = tilt;
+        c.wanted = now();
+        return c.picture != null && now() - c.taken < CAMERA_MS ? c.frames : 0;
+    }
+
+    /** A frame of a live view: {picture: base64 JPEG or PNG}. Only the newest is kept. */
+    public synchronized void frame(String t, String agent, Map<?, ?> body) throws Refused {
+        check(t);
+        Camera c = cameras.get(agent);
+        if (c == null || now() - c.wanted >= CAMERA_MS) throw new Refused(404, "Nobody is looking through that camera");
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(String.valueOf(body.get("picture")));
+        } catch (IllegalArgumentException e) {
+            throw new Refused(400, "The picture must be base64");
+        }
+        String type = typeOf(bytes);
+        if (type == null) throw new Refused(400, "The picture must be a JPEG or a PNG");
+        if (bytes.length > MAX_FRAME_BYTES) throw new Refused(413, "The frame is over 1 MB");
+        c.picture = bytes;
+        c.type = type;
+        c.taken = now();
+        c.frames++;
+    }
+
+    /** @return {type, bytes} of the newest frame, or null when there is none that is fresh */
+    public synchronized Object[] newestFrame(String agent) {
+        Camera c = cameras.get(agent);
+        return c == null || c.picture == null || now() - c.taken >= CAMERA_MS ? null : new Object[]{c.type, c.picture};
     }
 
     /** Whether a scan that is due should wait a little longer for its picture. */

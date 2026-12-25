@@ -49,9 +49,11 @@ HTTP and JSON, version 1. Refused in the online demo.
 | GET | `/companion/world` | | What to build: `mission`, `name`, `centre`, `hub`, `terrain` (a file under `server/web/`, see [Ground vehicles and boats](terrain.md)) and `targets` (`id`, `lat`, `lng`, `real`). |
 | GET | `/companion/update` | | What moves. Ask 10 or more times a second. |
 | POST | `/companion/scans/<id>` | `{picture, visible, detections}` | A scan's picture: a JPEG or PNG in base64, at most 8 MB. |
+| POST | `/companion/cameras/<agent>` | `{picture}` | A frame of a live view: a JPEG or PNG in base64, at most 1 MB. **404** when nobody is looking through that camera any more. |
 | DELETE | `/companion` | | Disconnect. |
 | GET | `/companion` | | For anyone: `{protocol, connected, name}`. |
 | GET | `/companion/pictures/<id>`, `/companion/pictures/<id>/about` | | For the browser: the picture, and its drone, height, time and detections. |
+| GET | `/companion/cameras/<agent>` | | For the browser: the newest frame of a live view. |
 
 An update:
 
@@ -66,6 +68,16 @@ An update:
 - `kind` is `air`, `ground` or `water`. `heading` is in degrees, clockwise from north.
 - A scan is listed until its picture arrives or its 10 seconds are up. Take it from the position in the scan, not from where the drone is by then.
 - **401** means that HARIS restarted or another companion took over: connect again.
+
+### Live views
+
+While somebody [flies a drone by hand](hand-flight.md), an update also lists the view they need:
+
+```json
+"cameras": [ { "agent": "UAV-2", "tilt": 25, "width": 960, "height": 540 } ]
+```
+
+`tilt` is in degrees below level, and the camera looks the way the drone points. Send frames to `/companion/cameras/<agent>` as fast as they can be made, one at a time, up to about 20 a second. HARIS keeps only the newest. The view stays in the list for 2 seconds after the page last asked, and the page goes back to its own sketch when no frame has come for 2 seconds. An older HARIS sends no `cameras`.
 
 `detections` are boxes as in View Scans: `{label, score, box: [x, y, w, h]}`, from 0 to 1 with the origin at the top left. `visible` is how much of the target can be seen, from 0 to 1.
 

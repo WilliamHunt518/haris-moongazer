@@ -223,8 +223,9 @@ App.Flight.Pilot.prototype = {
         var self = this;
         if (this.waiting && Date.now() - this.waiting < 1000) return;       // one at a time, so that none arrives late
         this.waiting = Date.now();
-        App.Flight.post("stick", _.extend({token: this.token}, this.sticks())).then(function (r) {
+        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt}, this.sticks())).then(function (r) {
             self.waiting = 0;
+            self.companion(r.camera);
             r.at = performance.now();
             self.server = r;
             self.$el.removeClass("is-lost");
@@ -235,6 +236,35 @@ App.Flight.Pilot.prototype = {
             if (status === 410) { App.Flight.close(); App.Flight.say(self.id + ": " + why); }
             else self.$el.addClass("is-lost");
         });
+    },
+
+    /** A 3D companion's view of this drone takes the sketch's place for as long as its frames keep coming. */
+    companion: function (frame) {
+        if (this.feed) return;
+        var self = this, live = this.live || (this.live = {canvas: $("<canvas class='mg-fly-live'>").hide().appendTo(this.$el.find(".mg-fly-feed"))[0], image: new Image()});
+        if (!!frame !== !!live.on) {
+            live.on = !!frame;
+            $(live.canvas).toggle(live.on);
+            var source = this.$el.find(".mg-fly-source");
+            if (live.on) { live.before = source.html(); source.text("Live from the 3D companion"); } else source.html(live.before);
+        }
+        if (!frame || live.loading || frame === live.shown) return;
+        live.loading = true;
+        live.image.onload = function () {
+            live.loading = false;
+            live.shown = frame;
+            if (live.canvas.width !== live.image.naturalWidth) { live.canvas.width = live.image.naturalWidth; live.canvas.height = live.image.naturalHeight; }
+            live.canvas.getContext("2d").drawImage(live.image, 0, 0);
+            if (!self.stopped && live.on) self.next();
+        };
+        live.image.onerror = function () { live.loading = false; };
+        live.image.src = "companion/cameras/" + encodeURIComponent(this.id) + "?n=" + frame;
+    },
+    /** Frames come faster than answers to the sticks: fetch the next as soon as one is shown. */
+    next: function () {
+        var live = this.live;
+        live.loading = true;
+        live.image.src = "companion/cameras/" + encodeURIComponent(this.id) + "?t=" + Date.now();
     },
 
     // ----- What is shown -----
