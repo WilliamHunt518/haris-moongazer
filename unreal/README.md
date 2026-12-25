@@ -229,7 +229,7 @@ Each wingman has a small green light on its back. In thermal pictures the engine
 
 ## Driving a boat or a truck
 
-In `SwarmPilot_Boat.json`, on Windermere, take `UAV-10` to drive a rescue boat or `UAV-11` to drive a pickup (see [Hand flight](../docs/hand-flight.md#boats-and-ground-vehicles)). Their wingmen are drones, 30 m up. Boats and trucks that nobody drives look as before.
+In `SwarmPilot_Boat.json`, on Windermere, take `BOAT-10` to drive a rescue boat or `UGV-11` to drive a pickup (see [Hand flight](../docs/hand-flight.md#boats-and-ground-vehicles)). Their wingmen are drones, 30 m up. Boats and trucks that nobody drives look as before.
 
 | | |
 |---|---|

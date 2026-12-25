@@ -1124,8 +1124,9 @@ public class Simulator {
                         //agent = agentController.addVirtualCommunicatingAgent(lat, lng, random);
                         agent = agentController.addVirtualAgent(lat, lng, 0);
                     } else {
-                        // Neither programmed or communication-required
-                        agent = agentController.addVirtualAgent(lat, lng, 0);
+                        // Neither programmed or communication-required. One on water or on the ground is named as those are
+                        Movement how = Movement.parse(GsonUtils.getValue(agentJSon, "movement"));
+                        agent = agentController.addVirtualAgent(lat, lng, 0, how == Movement.WATER ? "BOAT-" : how == Movement.GROUND ? "UGV-" : null);
                     }
                     Double battery = GsonUtils.getValue(agentJSon, "battery");
                     if(battery != null) {

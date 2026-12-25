@@ -1,6 +1,6 @@
 {
   "gameId": "Boat and drones: Lake Windermere",
-  "gameDescription": "Drones, boats and trucks search around Windermere. Click the rescue boat or the truck that waits at the jetty and press <b>Fly</b> to drive it yourself, with up to three drones overhead as wingmen, while HARIS carries on with the others. <b>Hand back</b> returns it.",
+  "gameDescription": "Drones, boats and trucks search around Windermere. Click BOAT-10 or UGV-11 and press <b>Fly</b> to drive it yourself, with up to three drones overhead as wingmen, while HARIS carries on with the others. <b>Hand back</b> returns it.",
   "comment": "Driving a boat or a ground vehicle by hand (docs/hand-flight.md): the two vehicles without \"programmed\" can be taken. The rest is SeaAirLand/Windermere.json.",
   "hub": {
     "lat": 54.363996,
@@ -130,12 +130,14 @@
     {
       "lat": 54.363491,
       "lng": -2.9232,
-      "movement": "water"
+      "movement": "water",
+      "mkr": "BoatMarker"
     },
     {
       "lat": 54.364151,
       "lng": -2.917782,
-      "movement": "ground"
+      "movement": "ground",
+      "mkr": "TruckMarker"
     }
   ],
   "hazards": [
