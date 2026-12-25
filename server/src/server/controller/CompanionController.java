@@ -67,7 +67,7 @@ public class CompanionController extends AbstractController {
         long wanted, taken;
         int frames;
         byte[] picture;
-        String type;
+        String type, from;
     }
 
     /** A live view is asked of the companion for this long after the page last wanted it, and a frame is fresh this long. */
@@ -287,14 +287,19 @@ public class CompanionController extends AbstractController {
         if (bytes.length > MAX_FRAME_BYTES) throw new Refused(413, "The frame is over 1 MB");
         c.picture = bytes;
         c.type = type;
+        // Where the frame was drawn from, which is a little behind where the drone is by now: the page draws its labels from this
+        String[] keys = {"lat", "lng", "height", "heading", "tilt"};
+        StringBuilder from = new StringBuilder();
+        for (String k : keys) if (body.get(k) instanceof Number n && Double.isFinite(n.doubleValue())) from.append(from.isEmpty() ? "" : ",").append(n.doubleValue());
+        c.from = from.toString().split(",").length == keys.length ? from.toString() : null;
         c.taken = now();
         c.frames++;
     }
 
-    /** @return {type, bytes} of the newest frame, or null when there is none that is fresh */
+    /** @return {type, bytes, "lat,lng,height,heading,tilt" or null} of the newest frame, or null when there is none that is fresh */
     public synchronized Object[] newestFrame(String agent) {
         Camera c = cameras.get(agent);
-        return c == null || c.picture == null || now() - c.taken >= CAMERA_MS ? null : new Object[]{c.type, c.picture};
+        return c == null || c.picture == null || now() - c.taken >= CAMERA_MS ? null : new Object[]{c.type, c.picture, c.from};
     }
 
     /** Whether a scan that is due should wait a little longer for its picture. */

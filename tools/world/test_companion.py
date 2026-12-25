@@ -97,7 +97,8 @@ def follow(haris, name, delay=0.0, ignore=0, say=print, stop=lambda: False):
                 if v:
                     picture, _ = draw({**v, "detail": "low", "targetAt": {"lat": v["lat"], "lng": v["lng"]}}, False)
                     try:
-                        haris.call("POST", "/companion/cameras/" + view["agent"], {"picture": base64.b64encode(picture).decode()})
+                        haris.call("POST", "/companion/cameras/" + view["agent"], {"picture": base64.b64encode(picture).decode(), "lat": v["lat"], "lng": v["lng"], "height": v["height"],
+                                                                                       "heading": v["heading"], "tilt": view["tilt"]})
                     except urllib.error.HTTPError as e:
                         if e.code != 404:
                             raise

@@ -248,23 +248,24 @@ App.Flight.Pilot.prototype = {
             var source = this.$el.find(".mg-fly-source");
             if (live.on) { live.before = source.html(); source.text("Live from the 3D companion"); } else source.html(live.before);
         }
-        if (!frame || live.loading || frame === live.shown) return;
-        live.loading = true;
-        live.image.onload = function () {
-            live.loading = false;
-            live.shown = frame;
-            if (live.canvas.width !== live.image.naturalWidth) { live.canvas.width = live.image.naturalWidth; live.canvas.height = live.image.naturalHeight; }
-            live.canvas.getContext("2d").drawImage(live.image, 0, 0);
-            if (!self.stopped && live.on) self.next();
-        };
-        live.image.onerror = function () { live.loading = false; };
-        live.image.src = "companion/cameras/" + encodeURIComponent(this.id) + "?n=" + frame;
+        if (frame && !live.loading) this.next();
     },
     /** Frames come faster than answers to the sticks: fetch the next as soon as one is shown. */
     next: function () {
-        var live = this.live;
+        var self = this, live = this.live, view;
         live.loading = true;
-        live.image.src = "companion/cameras/" + encodeURIComponent(this.id) + "?t=" + Date.now();
+        fetch("companion/cameras/" + encodeURIComponent(this.id), {cache: "no-store"}).then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            // Where the companion drew this frame from: lat, lng, height, heading, tilt
+            view = (r.headers.get("X-Companion-View") || "").split(",").map(Number);
+            return r.blob();
+        }).then(function (b) { return createImageBitmap(b); }).then(function (image) {
+            if (live.canvas.width !== image.width) { live.canvas.width = image.width; live.canvas.height = image.height; }
+            live.canvas.getContext("2d").drawImage(image, 0, 0);
+            if (image.close) image.close();
+            live.view = view.length === 5 && view.every(isFinite) ? view : null;
+            if (!self.stopped && live.on) self.next(); else live.loading = false;
+        }).catch(function () { live.loading = false; });
     },
 
     // ----- What is shown -----
@@ -295,7 +296,11 @@ App.Flight.Pilot.prototype = {
         s.x += (want.x - s.x) * k; s.y += (want.y - s.y) * k; s.z += (want.z - s.z) * k; s.heading += turn * k;
         var others = this.others(1 - Math.exp(-dt * 4));
         if (this.camera) {
-            var eye = {x: s.x, y: s.y, z: s.z, heading: s.heading, tilt: this.tilt}, live = this.live && this.live.on && this.live.canvas;
+            var eye = {x: s.x, y: s.y, z: s.z, heading: s.heading, tilt: this.tilt}, live = this.live && this.live.on && this.live.canvas, v = live && this.live.view;
+            if (v) {        // the labels go where the picture was drawn from, which is a little behind the drone
+                var at = App.SketchCamera.prototype.metres.call({centre: this.centre()}, v[0], v[1]);
+                eye = {x: at[0], y: at[1], z: v[2], heading: v[3], tilt: v[4]};
+            }
             // Under a live picture the sketch can't be seen, and drawing it would slow the picture down
             if (live) this.camera.look(eye, live.width / live.height); else this.camera.draw(eye, others);
             this.names(others);
