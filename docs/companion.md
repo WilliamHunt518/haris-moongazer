@@ -68,6 +68,7 @@ An update:
 - `kind` is `air`, `ground` or `water`. `heading` is in degrees, clockwise from north.
 - A scan is listed until its picture arrives or its 10 seconds are up. Take it from the position in the scan, not from where the drone is by then.
 - **401** means that HARIS restarted or another companion took over: connect again.
+- `"recorded": true`, in the world too, means that somebody is watching a [recorded flight](recorded-flights.md): the vehicles are that flight's, `time`, `speed` and `running` are the replay's, and there are no scans. A companion needs to do nothing about it.
 
 ### Live views
 
