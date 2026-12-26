@@ -78,7 +78,7 @@ public class DeepScanTask extends Task {
                         hasAnyAgentArrived = true;
                     } else if (agent.getCoordinate().getDistance(targetToScan) < 3 && !scannedAgents.contains(agent)) {
                         // Arrived at this one
-                        scannedAgents.add(agent);
+                        scanned(agent);
                     }
                 } catch (Exception e) {
                     System.out.println("Error in step of DeepScanTask: " + e.getMessage());
@@ -96,7 +96,7 @@ public class DeepScanTask extends Task {
                 if (agent.isFinalDestinationReached()) {
                     agent.setWorking(true);
                 } else if (agent.isCurrentDestinationReached()) {
-                    scannedAgents.add(agent);
+                    scanned(agent);
                 } else {
                     agent.step(false);
                 }
@@ -131,6 +131,14 @@ public class DeepScanTask extends Task {
             //}
         }
         return false;
+    }
+
+    /** The drone is over the target: this is when its picture is taken, though it is only seen back at the hub. */
+    private void scanned(Agent agent) {
+        scannedAgents.add(agent);
+        if (agent.getCoordinate().getDistance(targetToScan) > 10) return;     // a waypoint on the way there
+        Simulator.instance.getCompanionController().drone(agent,
+                Simulator.instance.getTargetController().getTargetAt(targetToScan), true);
     }
 
     public Coordinate getTargetToScan() {

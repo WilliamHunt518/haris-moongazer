@@ -26,11 +26,13 @@ public class AgentProgrammed extends Agent {
     protected transient Sensor sensor;
     protected transient TaskController taskController;
     protected transient ProgrammerHandler programmerHandler;
+    private final transient String policyType;
     // Where the agent started; boats go back here rather than to the hub, which is on land
     private final transient Coordinate spawn;
 
     public AgentProgrammed(String id, Coordinate position, Sensor sensor, String policyType) {
         super(id, position, true);
+        this.policyType = policyType;
         this.programmerHandler = new ProgrammerHandler(this, policyType);
         this.sensor = sensor;
         this.spawn = position.clone();
@@ -42,6 +44,7 @@ public class AgentProgrammed extends Agent {
 
     public AgentProgrammed(String id, Coordinate position, Sensor sensor, Random random, TaskController taskController, String policyType) {
         super(id, position, true);
+        this.policyType = policyType;
         this.random = random;
         this.sensor = sensor;
         this.taskController = taskController;
@@ -51,6 +54,11 @@ public class AgentProgrammed extends Agent {
         speed = 4.0;
         heading = 90.0;
         altitude = 0;
+    }
+
+    /** The scenario's "policy" for this agent, e.g. UseCasePolicy for a ground team. */
+    public String getPolicyType() {
+        return policyType;
     }
 
     /***

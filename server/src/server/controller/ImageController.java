@@ -119,7 +119,8 @@ public class ImageController extends AbstractController {
      * @param scheduledImage
      */
     private void addImage(ScheduledImage scheduledImage) {
-        addImage(scheduledImage.getId(), scheduledImage.fileName, scheduledImage.isDeep);
+        String taken = simulator.getCompanionController().pictureFor(scheduledImage.getId(), scheduledImage.isDeep);
+        addImage(scheduledImage.getId(), taken != null ? taken : scheduledImage.fileName, scheduledImage.isDeep);
     }
 
     /**
@@ -131,7 +132,9 @@ public class ImageController extends AbstractController {
         double currentTime = simulator.getState().getTime();
         double keyToRemove = -1;
         for (var entry : scheduledImages.entrySet()) {
-            if (currentTime > entry.getKey()) {
+            // A companion's picture that is on its way holds back its own scan only
+            ScheduledImage due = entry.getValue();
+            if (currentTime > entry.getKey() && !simulator.getCompanionController().isWaitingFor(due.getId(), due.isDeep)) {
                 keyToRemove = entry.getKey();
                 break;
             }

@@ -57,6 +57,10 @@ public class Simulator {
     private final ImageController imageController;
     private final ScoutingController scoutingController;
     private final FeedController feedController;
+    private final CompanionController companionController;
+    private final HandFlightController handFlightController;
+    private final server.controller.FlightRecorder flightRecorder;
+    private final server.controller.ReplayController replayController;
     private final server.vehicles.VehicleGateway vehicleGateway;
     private final server.vehicles.FieldMission fieldMission;
     private final EpisodeController episodeController;
@@ -110,6 +114,10 @@ public class Simulator {
         imageController = new ImageController(this);
         scoutingController = new ScoutingController(this);
         feedController = new FeedController(this);
+        companionController = new CompanionController(this);
+        handFlightController = new HandFlightController(this);
+        flightRecorder = new server.controller.FlightRecorder(this);
+        replayController = new server.controller.ReplayController(this);
         vehicleGateway = new server.vehicles.VehicleGateway(this);
         fieldMission = new server.vehicles.FieldMission(this);
         episodeController = new EpisodeController(this);
@@ -278,6 +286,8 @@ public class Simulator {
                 // Real vehicles: link checks and their commands follow the allocation (server.vehicles)
                 vehicleGateway.tick();
                 vehicleGateway.allocateForLateHandover();
+                handFlightController.tick();
+                flightRecorder.tick();
 
 
                 if (state.getAllocationStyle().equals("dynamic")) {
@@ -307,7 +317,9 @@ public class Simulator {
                     } else {
                         synchronized (state.getAgents()) {
                             for (Agent agent : state.getAgents()) {
-                                if (agent instanceof AgentVirtual av) {
+                                if (agent instanceof AgentVirtual av && handFlightController.isFlying(av)) {
+                                    av.step(false);
+                                } else if (agent instanceof AgentVirtual av) {
                                     if (agentController.modelFailure(av)) {
                                         //modeller.failRecord(agent.getId(), agent.getAllocatedTaskId());
                                     }
@@ -598,6 +610,9 @@ public class Simulator {
 
         LOGGER.info(String.format("%s; SVRST; Server temporarily reset ", getState().getTime()));
         imageController.reset();
+        companionController.reset();
+        flightRecorder.finish();
+        handFlightController.configure(null);
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -692,6 +707,9 @@ public class Simulator {
 
         LOGGER.info(String.format("%s; SVRST; Server reset ", getState().getTime()));
         imageController.reset();
+        companionController.reset();
+        flightRecorder.finish();
+        handFlightController.configure(null);
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -724,6 +742,8 @@ public class Simulator {
             modelCaller.resetLogger(fileHandler);
             scoutingController.resetLogger(fileHandler);
             feedController.resetLogger(fileHandler);
+            companionController.resetLogger(fileHandler);
+            handFlightController.resetLogger(fileHandler);
             vehicleGateway.resetLogger(fileHandler);
             episodeController.resetLogger(fileHandler);
             stratTacController.resetLogger(fileHandler);
@@ -1058,6 +1078,27 @@ public class Simulator {
                 }
             }
 
+            // Metres above the ground for simulated drones (1 to 120); read before the agents, which take it on
+            if (GsonUtils.getValue(obj, "flyingHeight") instanceof Double h) {
+                state.setFlyingHeight(Math.max(1, Math.min(120, h)));
+            }
+
+            // What a 3D companion draws: the hour of the day, and fog, rain and cloud from 0 to 1. The mission itself is not changed
+            if (GsonUtils.getValue(obj, "conditions") instanceof Map<?, ?> c) {
+                Map<String, Double> conditions = new LinkedHashMap<>();
+                if (c.get("hour") instanceof Double h) conditions.put("hour", Math.max(0, Math.min(24, h)));
+                for (String k : new String[]{"fog", "rain", "cloud"})
+                    if (c.get(k) instanceof Double v) conditions.put(k, Math.max(0, Math.min(1, v)));
+                state.setConditions(conditions);
+            }
+            // And how much like a real camera its pictures look, each from 0 (perfect) to 1
+            if (GsonUtils.getValue(obj, "camera") instanceof Map<?, ?> c) {
+                Map<String, Double> look = new LinkedHashMap<>();
+                for (String k : new String[]{"noise", "blur", "distortion", "vignette"})
+                    if (c.get(k) instanceof Double v) look.put(k, Math.max(0, Math.min(1, v)));
+                state.setCameraLook(look);
+            }
+
             boolean containsProgrammed = false;
             List<Object> agentsJson = GsonUtils.getValue(obj, "agents");
             if (agentsJson != null) {
@@ -1083,8 +1124,12 @@ public class Simulator {
                         //agent = agentController.addVirtualCommunicatingAgent(lat, lng, random);
                         agent = agentController.addVirtualAgent(lat, lng, 0);
                     } else {
-                        // Neither programmed or communication-required
-                        agent = agentController.addVirtualAgent(lat, lng, 0);
+                        // Neither programmed or communication-required. One on water or on the ground is named as those are
+                        Movement how = Movement.parse(GsonUtils.getValue(agentJSon, "movement"));
+                        Object asked = GsonUtils.getValue(agentJSon, "model");
+                        String model = asked != null && java.util.List.of("helicopter", "jet", "jet-drone").contains(String.valueOf(asked)) ? String.valueOf(asked) : null;
+                        agent = agentController.addVirtualAgent(lat, lng, 0, how == Movement.WATER ? "BOAT-" : how == Movement.GROUND ? "UGV-" : "helicopter".equals(model) ? "HELI-" : "jet".equals(model) ? "JET-" : "jet-drone".equals(model) ? "UCAV-" : null);
+                        agent.setCraft(how == Movement.AIR ? model : null);
                     }
                     Double battery = GsonUtils.getValue(agentJSon, "battery");
                     if(battery != null) {
@@ -1223,6 +1268,8 @@ public class Simulator {
             }
 
             this.state.setGameSpeed((int) BASE_TICK_RATE);
+            handFlightController.configure(GsonUtils.getValue(obj, "handFlight"));
+            companionController.loaded();
 
             return true;
         } catch (IOException e) {
@@ -1348,6 +1395,22 @@ public class Simulator {
 
     public server.vehicles.VehicleGateway getVehicleGateway() {
         return vehicleGateway;
+    }
+
+    public HandFlightController getHandFlightController() {
+        return handFlightController;
+    }
+
+    public server.controller.FlightRecorder getFlightRecorder() {
+        return flightRecorder;
+    }
+
+    public server.controller.ReplayController getReplayController() {
+        return replayController;
+    }
+
+    public CompanionController getCompanionController() {
+        return companionController;
     }
 
     public FeedController getFeedController() {

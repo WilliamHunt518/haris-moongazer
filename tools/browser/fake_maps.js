@@ -162,6 +162,7 @@
     var maps = {
         LatLng: LatLng, LatLngBounds: LatLngBounds, Point: Point, Size: Size, Map: Map, MVCObject: MVCObject, MVCArray: MVCArray, OverlayView: OverlayView, event: event,
         Polyline: class extends Path {}, Polygon: class extends Path {}, Marker: class extends MVCObject {},
+        Data: class extends MVCObject { loadGeoJson() {} setStyle() {} },
         Circle: class extends MVCObject { getBounds() { return new LatLngBounds(this.get("center"), this.get("center")); } },
         geometry: {spherical: {
             computeDistanceBetween: metres,

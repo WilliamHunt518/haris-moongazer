@@ -272,6 +272,7 @@ var MapAgentController = {
              this.updateClickedAgent(null);
          else
              this.updateClickedAgent(agent);
+         App.Flight.offer(this.state, this.views.clickedAgent ? agent : null);
          MapAgentController.updateAllAgentMarkerIcons(false);
     },
     onAgentMarkerRightClick: function (marker) {

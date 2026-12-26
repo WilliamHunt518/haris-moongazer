@@ -1,0 +1,59 @@
+/* Flying one drone by hand: app/flight/flight.js */
+#mg-fly-offer { position: fixed; z-index: 900; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 12px 22px; border: 0; border-radius: 999px;
+    background: var(--mg-orange); color: #17262f; font: 600 16px var(--mg-font); box-shadow: var(--mg-shadow-lg); cursor: pointer; }
+#mg-fly-offer:hover { background: var(--mg-orange-300); }
+
+.mg-fly { position: fixed; inset: 0; z-index: 2000; background: #0d2a40; color: #fff; font: 14px var(--mg-font); overflow: hidden; user-select: none; -webkit-user-select: none; }
+.mg-fly-cam, .mg-fly-feed, .mg-fly-names { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mg-fly-feed, .mg-fly-names { pointer-events: none; }
+.mg-fly-feed > * { width: 100%; height: 100%; object-fit: cover; }
+.mg-fly-names span { position: absolute; transform: translate(-50%, -100%); padding: 1px 6px; border-radius: 4px; background: rgba(13, 42, 64, .75); font-size: 12px; white-space: nowrap; }
+.mg-fly-names i { position: absolute; width: 30px; height: 30px; transform: translate(-50%, -50%);
+    --c: linear-gradient(#8fe05a, #8fe05a); background: var(--c) 0 0/8px 2px, var(--c) 0 0/2px 8px, var(--c) 100% 0/8px 2px, var(--c) 100% 0/2px 8px, var(--c) 0 100%/8px 2px, var(--c) 0 100%/2px 8px, var(--c) 100% 100%/8px 2px, var(--c) 100% 100%/2px 8px; background-repeat: no-repeat; }
+.mg-fly-names i + span { margin-top: -10px; }
+.mg-fly-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: rgba(13, 42, 64, .9); }
+.mg-fly-top b { font-size: 17px; }
+.mg-fly-source { flex: 1; color: #c5d6e2; }
+.mg-fly-source small { display: block; color: #9db3c2; font-size: 11px; }
+.mg-fly-back { min-height: 44px; padding: 0 18px; border: 0; border-radius: var(--mg-radius-sm); background: var(--mg-orange); color: #17262f; font: 600 15px var(--mg-font); cursor: pointer; }
+.mg-fly-back:hover { background: var(--mg-orange-300); }
+.mg-fly-back kbd { font: 12px var(--mg-mono); opacity: .75; }
+.mg-fly-cross { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; border: 2px solid rgba(255, 255, 255, .8); border-radius: 50%; pointer-events: none; }
+.mg-fly-hud, .mg-fly-swarm { position: absolute; margin: 0; padding: 12px 14px; border-radius: var(--mg-radius); background: rgba(13, 42, 64, .9); }
+.mg-fly-hud { left: 16px; top: 84px; display: grid; grid-template-columns: auto auto; gap: 4px 14px; }
+.mg-fly-hud dt { color: #c5d6e2; }
+.mg-fly-hud dd { margin: 0; min-width: 72px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mg-fly-swarm { right: 16px; top: 84px; width: 240px; }
+.mg-fly-swarm h3 { margin: 0 0 8px; font: 600 14px var(--mg-font); color: #fff; }
+.mg-fly-swarm p { margin: 8px 0 0; line-height: 1.4; color: #e8f1f7; }
+.mg-fly-map { display: block; width: 100%; height: 200px; border-radius: var(--mg-radius-sm); background: rgba(255, 255, 255, .08); cursor: pointer; }
+.mg-fly-wing { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.mg-fly-wing button { min-width: 30px; min-height: 32px; margin: 0 1px; border: 0; border-radius: var(--mg-radius-sm); background: rgba(255, 255, 255, .14); color: #fff; font: 600 13px var(--mg-font); cursor: pointer; }
+.mg-fly-wing button.is-on { background: #8fe05a; color: #17262f; }
+.mg-fly-wing .mg-fly-shape { flex: 1 0 100%; margin: 0; }
+.mg-fly-headup { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; fill: none; stroke: #7dff9a; stroke-width: 1.5; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .8)); }
+.mg-fly.is-cockpit .mg-fly-headup { display: block; }
+.mg-fly.is-cockpit .mg-fly-hud, .mg-fly.is-cockpit .mg-fly-cross, .mg-fly.is-chase .mg-fly-cross { display: none; }
+.mg-fly-headup text { fill: #7dff9a; stroke: none; font: 13px var(--mg-font); }
+.mg-fly-headup text.big { font-size: 22px; font-weight: 600; }
+.mg-fly-headup rect { fill: rgba(0, 0, 0, .35); }
+.mg-fly-wingviews { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.mg-fly-wingviews figure { margin: 0; position: relative; width: 240px; border: 2px solid rgba(13, 42, 64, .9); border-radius: 6px; overflow: hidden; background: #0d2a40; }
+.mg-fly-wingviews canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.mg-fly-wingviews figcaption { position: absolute; left: 0; bottom: 0; padding: 1px 6px; background: rgba(13, 42, 64, .8); font-size: 12px; }
+.mg-fly-help { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(13, 42, 64, .9); white-space: nowrap; }
+.mg-fly.is-lost::after { content: "No contact with HARIS. The drone hovers."; position: absolute; left: 50%; top: 84px; transform: translateX(-50%); padding: 10px 16px; border-radius: var(--mg-radius-sm); background: var(--mg-red); font-weight: 600; }
+
+.mg-fly-pads { display: none; position: absolute; left: 16px; right: 16px; bottom: 16px; justify-content: space-between; pointer-events: none; }
+.mg-fly-pad { display: grid; grid-template: "x u y" 56px "l m r" 56px "z d w" 56px / 56px 56px 56px; pointer-events: auto; touch-action: none; }
+.mg-fly-pad button { border: 0; border-radius: var(--mg-radius); margin: 2px; background: rgba(13, 42, 64, .7); color: #fff; font-size: 20px; touch-action: none; }
+.mg-fly-pad button:active { background: var(--mg-orange); }
+.mg-fly-pad .up { grid-area: u; } .mg-fly-pad .down { grid-area: d; } .mg-fly-pad .left { grid-area: l; } .mg-fly-pad .right { grid-area: r; }
+@media (pointer: coarse) { .mg-fly-pads { display: flex; } .mg-fly-help { display: none; } }
+@media (max-width: 700px) { .mg-fly-source, .mg-fly-back kbd { display: none; } .mg-fly-top b { flex: 1; } .mg-fly-swarm { width: 150px; } .mg-fly-swarm h3 { display: none; } .mg-fly-map { height: 120px; } .mg-fly-swarm p { font-size: 12px; } }
+.mg-fly-wingviews small { position: absolute; right: 0; top: 0; padding: 1px 6px; background: rgba(13, 42, 64, .8); font: 10px var(--mg-mono); }
+.mg-fly-wingviews small:empty, .mg-fly-data:empty { display: none; }
+.mg-fly-data { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); padding: 2px 10px; border-radius: 6px; background: rgba(13, 42, 64, .8); font: 12px var(--mg-mono); pointer-events: none; }
+/* Under the flying view the map is not seen: the browser need not paint it */
+body.mg-flying #map_canvas { visibility: hidden; }
+.mg-fly.is-jet .mg-fly-headup { display: none; }

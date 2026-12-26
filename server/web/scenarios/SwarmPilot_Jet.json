@@ -1,0 +1,230 @@
+{
+ "gameId": "Jet and wingmen: Lake District",
+ "gameDescription": "A jet with three fast uncrewed wingmen over 20 km of the Lake District, and the usual drones below. Click the jet (JET-6) and press <b>Fly</b>: W and S are the throttle, A D or Q E bank it, R F climb. It always flies forwards.",
+ "comment": "A first fixed wing for flying by hand (docs/hand-flight.md). The hills and roads are not in the repository; build them once with: python tools/world/make_place.py Lakes --at 54.4287,-2.9613 --across 20. Without them the scenario still opens, over flat ground.",
+ "hub": {
+  "lat": 54.4287,
+  "lng": -2.9613
+ },
+ "uIOptions": [
+  {
+   "name": "monitor",
+   "default": true,
+   "toggleable": true
+  },
+  {
+   "name": "editmode",
+   "default": true,
+   "toggleable": true
+  },
+  {
+   "name": "scans",
+   "default": false,
+   "toggleable": false
+  },
+  {
+   "name": "reviewPanel",
+   "default": true,
+   "toggleable": true
+  },
+  {
+   "name": "triageButtons",
+   "default": true,
+   "toggleable": true
+  },
+  {
+   "name": "terrain",
+   "default": true,
+   "toggleable": true
+  }
+ ],
+ "terrain": {
+  "file": "terrain/places/Lakes.geojson",
+  "cellSize": 50,
+  "speeds": {
+   "road": 10,
+   "track": 4,
+   "open": 1.5,
+   "water": 6
+  }
+ },
+ "uncertaintyRadius": 20.0,
+ "timeLimitSeconds": 900,
+ "deepAllowed": false,
+ "reviewPanel": true,
+ "gameCentre": {
+  "lat": 54.42912327351734,
+  "lng": -2.9604255166300644
+ },
+ "extendedUIOptions": {
+  "predictions": true
+ },
+ "agents": [
+  {
+   "lat": 54.42854477431167,
+   "lng": -2.961493004044261
+  },
+  {
+   "lat": 54.42854477431167,
+   "lng": -2.9604095131892643
+  },
+  {
+   "lat": 54.42854477431167,
+   "lng": -2.959326022334268
+  },
+  {
+   "lat": 54.42854477431167,
+   "lng": -2.9582425314792715
+  },
+  {
+   "lat": 54.42854477431167,
+   "lng": -2.9571590406242754
+  },
+  {
+   "lat": 54.426744751312725,
+   "lng": -2.959867767761766,
+   "model": "jet"
+  },
+  {
+   "lat": 54.42624475131272,
+   "lng": -2.960734560445763,
+   "model": "jet-drone"
+  },
+  {
+   "lat": 54.42624475131272,
+   "lng": -2.959867767761766,
+   "model": "jet-drone"
+  },
+  {
+   "lat": 54.42624475131272,
+   "lng": -2.9590009750777693,
+   "model": "jet-drone"
+  },
+  {
+   "lat": 54.42854477431167,
+   "lng": -2.962576494899257,
+   "programmed": true,
+   "policy": "UseCasePolicy",
+   "movement": "ground"
+  },
+  {
+   "lat": 54.42854477431167,
+   "lng": -2.963659985754253,
+   "programmed": true,
+   "policy": "UseCasePolicy",
+   "movement": "ground"
+  }
+ ],
+ "hazards": [
+  {
+   "lat": 54.43204304557867,
+   "lng": -2.961571666580505,
+   "type": 1
+  }
+ ],
+ "targets": [
+  {
+   "lat": 54.42882732664161,
+   "lng": -2.9649813061751398,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighT6.png",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowT6.png",
+   "real": true
+  },
+  {
+   "lat": 54.43245171941082,
+   "lng": -2.968817422774388,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighT3.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowT3.png ",
+   "real": true
+  },
+  {
+   "lat": 54.434182673016274,
+   "lng": -2.958587778509725,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighNT3.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowNT3.png ",
+   "real": false
+  },
+  {
+   "lat": 54.435034603086294,
+   "lng": -2.9535659531434364,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighT2.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowT2.png ",
+   "real": true
+  },
+  {
+   "lat": 54.431410411597895,
+   "lng": -2.9625168918750164,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighT4.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowT4.png ",
+   "real": true
+  },
+  {
+   "lat": 54.43350652693182,
+   "lng": -2.964028089323205,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighT5.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowT5.png",
+   "real": true
+  },
+  {
+   "lat": 54.425878918245104,
+   "lng": -2.964841811026076,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighNT1.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowNT1.png ",
+   "real": false
+  },
+  {
+   "lat": 54.42453990043402,
+   "lng": -2.9594479985956172,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighT1.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowT1.png",
+   "real": true
+  },
+  {
+   "lat": 54.423790100439135,
+   "lng": -2.9657950278780105,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighNT2.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowNT2.png ",
+   "real": false
+  },
+  {
+   "lat": 54.421693547213,
+   "lng": -2.965190548898735,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighNT5.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowNT5.png ",
+   "real": false
+  },
+  {
+   "lat": 54.42664396621433,
+   "lng": -2.957797305998365,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighT7.png",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowT7.png",
+   "real": true
+  },
+  {
+   "lat": 54.43238411455692,
+   "lng": -2.9591798233570534,
+   "type": 1,
+   "highRes": "Complex/Complex - High Res/ComplexHighNT4.png ",
+   "lowRes": "Complex/Complex - Low Res/ComplexLowNT4.png ",
+   "real": false
+  }
+ ],
+ "simSpeed": 1.0,
+ "flyingHeight": 40,
+ "handFlight": {
+  "maxSpeed": 10,
+  "minHeight": 10,
+  "maxHeight": 120
+ }
+}

@@ -111,6 +111,14 @@ These change the temporary allocation, except `confirm`, which makes it the main
 
 Details in [Camera and video feeds](video-feeds.md).
 
+## 3D companion (`/companion`)
+
+For the program that draws the mission in 3D and takes the scan pictures; refused in the online demo. Every endpoint is in [3D companion](companion.md#protocol).
+
+## Flying by hand (`/flight`)
+
+For scenarios with a `handFlight` block. See [Flying one drone by hand](hand-flight.md#requests).
+
 ## Strategic/tactical study (`/strattac`)
 
 Available when the loaded scenario has a `strattac` block. See [HARIS Studio](studio.md).
@@ -157,6 +165,10 @@ A mission built on the spot, with no scenario file ([real vehicles](real-vehicle
 | POST | `/mission/restore` | | Load the mission saved on this computer. Returns `{tasksLeftOut}` |
 
 While such a mission runs, `POST /tasks`, `/tasks/patrol` and `/tasks/region` answer **409** with the reason for a task that is outside the fence, or in or across a no-fly area.
+
+## Places (`/places`)
+
+Building a square of 2 to 20 km for the 3D companion from a point on the map: see [Places](places.md). `GET /places` lists them and says how the newest build is doing; `POST /places` `{name, lat, lng, across}` with the header `X-HARIS-Places: 1` starts one. Only for the computer that HARIS runs on, and off in the online demo.
 
 ## Weather (`/weather`)
 

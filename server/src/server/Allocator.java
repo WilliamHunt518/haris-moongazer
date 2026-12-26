@@ -425,6 +425,8 @@ public class Allocator {
     public void confirmAllocation(Map<String, String> allocation) {
         //Copy allocation to main allocation
         Map<String, String> newMainAllocation = new HashMap<>(allocation);
+        // A drone being flown by hand takes no task until it is handed back
+        newMainAllocation.keySet().removeIf(id -> simulator.getHandFlightController().isFlying(simulator.getState().getAgent(id)));
         simulator.getState().setAllocation(newMainAllocation);
 
         //Clear agents and tasks
@@ -437,7 +439,12 @@ public class Allocator {
             }
         }
 
-        for(Task task : simulator.getState().getTasks())
+        // A copy: the mission may finish a task, and take it out of the list, while this request is still at work
+        List<Task> tasks;
+        synchronized (simulator.getState().getTasks()) {
+            tasks = new ArrayList<>(simulator.getState().getTasks());
+        }
+        for(Task task : tasks)
             if (!((task instanceof DeepScanTask) && ((DeepScanTask) task).isBeingWorked())) {
                 task.getAgents().clear();
             }

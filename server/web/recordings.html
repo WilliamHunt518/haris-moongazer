@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Recorded flights · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/recordings.css">
+</head>
+<body>
+<header class="rc-top">
+    <img src="theme/hare.svg" alt="">
+    <div>
+        <h1>Recorded flights</h1>
+        <p>Watch a flight again. Nothing here can move a drone: it only plays back where the vehicles were.</p>
+    </div>
+    <span class="rc-chip" id="rc-companion" role="status">3D view: looking…</span>
+</header>
+<main class="rc-main">
+    <aside class="rc-list" aria-label="Flights">
+        <h2>Flights on this computer</h2>
+        <div class="rc-banner" id="rc-banner" role="status" hidden></div>
+        <ul id="rc-flights"></ul>
+        <p class="rc-small">HARIS keeps every mission of more than ten seconds here by itself, and lists paths flown with the remote. They stay on this computer.</p>
+    </aside>
+    <section class="rc-player" id="rc-player" hidden>
+        <div class="rc-head">
+            <div>
+                <h2 id="rc-name"></h2>
+                <p class="rc-small" id="rc-about"></p>
+            </div>
+            <button type="button" id="rc-close">Close</button>
+        </div>
+        <canvas id="rc-plot" class="rc-plot" role="img" aria-label="Where every vehicle went, north at the top"></canvas>
+        <div class="rc-bar">
+            <button type="button" class="main" id="rc-play" aria-label="Play">Play</button>
+            <input type="range" id="rc-time" min="0" max="1" step="0.1" value="0" aria-label="Moment in the flight">
+            <output id="rc-clock">0:00 / 0:00</output>
+            <label>Speed
+                <select id="rc-speed"></select>
+            </label>
+        </div>
+        <p class="rc-small">Space plays and pauses. The left and right arrows step five seconds.</p>
+        <div class="rc-view">
+            <div class="rc-fields">
+                <label>View from
+                    <select id="rc-agent"></select>
+                </label>
+                <label>Camera
+                    <select id="rc-camera">
+                        <option value="chase">From behind</option>
+                        <option value="nose">Under the nose</option>
+                        <option value="cockpit">Cockpit</option>
+                        <option value="down">Straight down</option>
+                    </select>
+                </label>
+                <label>Picture
+                    <select id="rc-mode">
+                        <option value="ordinary">Ordinary</option>
+                        <option value="thermal">Thermal</option>
+                        <option value="night">Night vision</option>
+                    </select>
+                </label>
+                <label><input type="checkbox" id="rc-follow" checked> Follow it in the 3D window</label>
+            </div>
+            <div class="rc-frame">
+                <img id="rc-picture" alt="The 3D view from the chosen vehicle" hidden>
+                <p id="rc-nopicture"></p>
+            </div>
+        </div>
+    </section>
+    <section class="rc-player rc-empty" id="rc-none">
+        <p>Choose a flight on the left.</p>
+        <p class="rc-small">With Eardstapa running (<code>unreal\start-eardstapa.bat</code>), its window shows the flight in 3D: look around with the right mouse button, and click a vehicle or press Tab to follow it.</p>
+    </section>
+</main>
+<script src="app/recordings/recordings.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+/* The camera wall (cameras.html) */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; font: 14px/1.4 var(--mg-font); background: #0b1c2a; color: #fff; }
+button, select { font: inherit; }
+
+.cw-top { display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--mg-navy-900); }
+.cw-top img { width: 30px; height: 30px; }
+.cw-top h1 { margin: 0; flex: 1; font-size: 18px; }
+.cw-top select, .cw-top button, .cw-tile select { padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(13, 42, 64, .85); color: #fff; }
+.cw-top button { cursor: pointer; }
+.cw-chip { padding: 3px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: rgba(255, 255, 255, .14); white-space: nowrap; }
+.cw-chip.on { background: var(--mg-green); }
+.cw-note { margin: 0; padding: 10px 16px; background: var(--mg-orange-50); color: #17262f; }
+.cw-note code { font-family: var(--mg-mono); }
+
+.cw-wall { flex: 1; min-height: 0; display: grid; gap: 4px; padding: 4px; }
+.cw-wall[data-count="1"] { grid-template-columns: 1fr; }
+.cw-wall[data-count="2"], .cw-wall[data-count="4"] { grid-template-columns: 1fr 1fr; }
+.cw-wall[data-count="6"], .cw-wall[data-count="9"] { grid-template-columns: 1fr 1fr 1fr; }
+.cw-wall[data-count="12"] { grid-template-columns: repeat(4, 1fr); }
+.cw-top label { white-space: nowrap; }
+.cw-data { position: absolute; right: 0; bottom: 0; margin: 0; padding: 2px 8px; font: 12px var(--mg-mono); background: rgba(11, 28, 42, .75); border-top-left-radius: 6px; }
+@media (orientation: portrait) { .cw-wall[data-count="2"] { grid-template-columns: 1fr; } .cw-wall[data-count="6"] { grid-template-columns: 1fr 1fr; } }
+
+.cw-tile { position: relative; min-height: 0; overflow: hidden; border-radius: 6px; background: #10283a; }
+.cw-tile canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.cw-tile.is-waiting canvas { opacity: .35; }
+.cw-bar { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; background: linear-gradient(rgba(11, 28, 42, .85), rgba(11, 28, 42, 0)); opacity: .9; }
+.cw-tile:not(:hover):not(:focus-within) .cw-bar select:not(.cw-agent) { display: none; }
+.cw-wait { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 6px 10px; font-size: 13px; background: rgba(11, 28, 42, .7); }

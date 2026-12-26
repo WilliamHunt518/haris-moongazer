@@ -36,6 +36,9 @@ sourceSets {
 tasks.named('test') {
     useJUnitPlatform()
     workingDir = projectDir
+    // Tests run whole missions, some with pretend real drones: none of them is a flight to keep in local-data/flights.
+    // (ReplayControllerTest switches the recorder on again for itself, into a temporary folder)
+    environment 'HARIS_RECORD_FLIGHTS', '0'
 }
 
 tasks.withType(JavaCompile).configureEach {

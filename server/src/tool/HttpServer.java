@@ -1356,6 +1356,7 @@ public class HttpServer {
         protected OutputStream out;
         protected Headers headers;
         protected boolean discardBody;
+        protected boolean sent;
 
         /**
          * Constructs a Response whose output is written to the given stream.
@@ -1423,6 +1424,9 @@ public class HttpServer {
          */
         public Headers getHeaders() { return headers; }
 
+        /** Whether the headers of an answer have been sent already. */
+        public boolean isSent() { return sent; }
+
         /**
          * Sends the response headers with the given response status.
          * A Date header is added if it does not already exist.
@@ -1434,6 +1438,7 @@ public class HttpServer {
             if (!headers.contains("Date"))
                 headers.add("Date", formatDate(System.currentTimeMillis()));
             headers.add("Server", "Apache/2.4.1 (Unix)");
+            sent = true;
             String line = "HTTP/1.1 " + status + " " + statuses[status];
             out.write(line.getBytes("ISO8859_1"));
             out.write(CRLF);
@@ -1929,7 +1934,8 @@ public class HttpServer {
         }
         if (status == 404)
             status = handler.serve(req, resp);
-        if (status > 0)
+        // A handler that has answered must not be followed by a second answer: the client would take it for the next one's
+        if (status > 0 && !resp.isSent())
             resp.sendError(status);
     }
 

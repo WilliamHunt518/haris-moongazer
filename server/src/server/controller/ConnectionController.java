@@ -21,6 +21,7 @@ import java.util.logging.Logger;
 public class ConnectionController extends AbstractController {
 
     private HttpServer httpserver;
+    private static final PlaceBuilder PLACES = new PlaceBuilder("web");     // outlives a restart of the mission, as a build may
 
     private Logger LOGGER = Logger.getLogger(ConnectionController.class.getName());
 
@@ -85,10 +86,14 @@ public class ConnectionController extends AbstractController {
             RestHandlerFactory.registerRestHandler(new PresetHandler("/preset", this.simulator));
             RestHandlerFactory.registerRestHandler(new StratTacHandler("/strattac", this.simulator));
             RestHandlerFactory.registerRestHandler(new FeedHandler("/feeds", this.simulator));
+            RestHandlerFactory.registerRestHandler(new CompanionHandler("/companion", this.simulator));
+            RestHandlerFactory.registerRestHandler(new HandFlightHandler("/flight", this.simulator));
+            RestHandlerFactory.registerRestHandler(new ReplayHandler("/recordings", this.simulator));
             RestHandlerFactory.registerRestHandler(new VehicleHandler("/vehicles", this.simulator));
             RestHandlerFactory.registerRestHandler(new FleetHandler("/fleet", this.simulator));
             RestHandlerFactory.registerRestHandler(new MissionHandler("/mission", this.simulator));
             RestHandlerFactory.registerRestHandler(new WeatherHandler("/weather", this.simulator));
+            RestHandlerFactory.registerRestHandler(new PlaceHandler("/places", this.simulator, PLACES));
             RestHandlerFactory.registerRestHandler(new RangeHandler("/range", this.simulator));
         } catch (IOException e) {
             e.printStackTrace();
@@ -153,10 +158,14 @@ public class ConnectionController extends AbstractController {
             RestHandlerFactory.registerRestHandler(new UIHandler("/ui", this.simulator));
             RestHandlerFactory.registerRestHandler(new StratTacHandler("/strattac", this.simulator));
             RestHandlerFactory.registerRestHandler(new FeedHandler("/feeds", this.simulator));
+            RestHandlerFactory.registerRestHandler(new CompanionHandler("/companion", this.simulator));
+            RestHandlerFactory.registerRestHandler(new HandFlightHandler("/flight", this.simulator));
+            RestHandlerFactory.registerRestHandler(new ReplayHandler("/recordings", this.simulator));
             RestHandlerFactory.registerRestHandler(new VehicleHandler("/vehicles", this.simulator));
             RestHandlerFactory.registerRestHandler(new FleetHandler("/fleet", this.simulator));
             RestHandlerFactory.registerRestHandler(new MissionHandler("/mission", this.simulator));
             RestHandlerFactory.registerRestHandler(new WeatherHandler("/weather", this.simulator));
+            RestHandlerFactory.registerRestHandler(new PlaceHandler("/places", this.simulator, PLACES));
             RestHandlerFactory.registerRestHandler(new RangeHandler("/range", this.simulator));
         } catch (IOException e) {
             e.printStackTrace();

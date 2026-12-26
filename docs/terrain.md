@@ -56,6 +56,17 @@ Programmed vehicles only hear about tasks within their radio range of the hub (2
 - With `UseCasePolicy`, each vehicle takes the highest-priority casualty it can reach soonest (by planned travel time, not straight-line distance).
 - Code: `server/src/server/model/terrain/` (`TerrainMap`, `Movement`), used by `AgentProgrammed` and `ProgrammerHandler`; the map layer is `server/web/app/views/map/MapTerrainController.js`.
 
+## Hills and trees
+
+```
+pip install -r tools/world/requirements.txt
+python3 tools/world/make_world.py server/web/terrain/Common.geojson
+```
+
+This adds real ground heights and trees for the 2 km square in the middle of the terrain file. It writes `Common.heights.json` beside it, for the camera sketch in [Flying one drone by hand](hand-flight.md#the-camera), and the same place for [Eardstapa](../unreal/README.md) in `local-data/world/`. Run it again after `make_terrain.py`, which removes the link to the heights.
+
+The ground comes from the Environment Agency's laser survey, with a point every 2 m, and the trees from Meta and the World Resources Institute's map of tree heights, made from satellite pictures. Every tree top in that map becomes a tree, so single trees are approximate. Vehicles and routes take no notice of hills or trees.
+
 ## Limits
 
 - Only programmed agents (the drone programmer's policies) follow terrain; agents run by the central planner still fly.

@@ -58,6 +58,21 @@ jobs:
           path: pages
           if-no-files-found: ignore
 
+      - name: Scan missions with the 3D companion's stand-in, with a silent one, and without one
+        working-directory: .
+        run: python tools/world/check_companion.py
+
+      - name: A mission is kept and played back to the 3D companion; a real drone in the air keeps the 3D view
+        working-directory: .
+        run: python tools/world/check_replay.py
+
+      - name: Making a 3D place
+        working-directory: .
+        run: |
+          pip install numpy==2.4.0 mapbox_earcut==2.1.0
+          python tools/world/check_world.py
+          python tools/world/check_place.py
+
       - name: Smoke test (server starts, scenario loads, key placeholder is substituted)
         env:
           HARIS_MAPS_KEY: ci-placeholder-key
@@ -194,6 +209,8 @@ jobs:
         run: python tools/vehicles/check_no_real_drones.py
       - name: The adapter's rules (who flies, limits, hand-over, low battery, lost HARIS)
         run: python tools/vehicles/check_adapter.py
+      - name: A drone's own log becomes a flight to watch
+        run: python tools/vehicles/check_flight_replay.py
       - name: The test flight sheet
         run: python tools/vehicles/check_test_flight.py
       - name: What is said aloud
