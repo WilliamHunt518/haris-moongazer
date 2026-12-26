@@ -15,6 +15,9 @@ param(
     [string]$Unreal,                               # the folder of Unreal Engine 5.9, if it isn't found
     [int]$Width = 1600,
     [int]$Height = 900,
+    [int]$MaxFps = 60,                             # the window's frames a second when it is in front, 0 for no cap
+    [int]$BackFps = 30,                            # and while another program is
+    [switch]$NoView,                               # no 3D picture in the window, only the cameras: the least work
     [switch]$NoBrowser
 )
 $ErrorActionPreference = 'Stop'
@@ -149,6 +152,8 @@ if (-not $running) {
     $with = @("`"$Project`"", '-game', '-windowed', "-ResX=$Width", "-ResY=$Height", '-ForceRes', "-Haris=$Haris", "-abslog=`"$Log`"")
     if ($Follow) { $with += "-Follow=$Follow" }
     if ($Thermal) { $with += '-Thermal' }
+    $with += "-MaxFps=$MaxFps", "-BackFps=$BackFps"
+    if ($NoView) { $with += '-NoView' }
     $game = Start-Process "$Unreal\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $with -PassThru
 }
 $until = (Get-Date).AddMinutes(6)

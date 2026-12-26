@@ -25,6 +25,10 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-Distance=3` | How many metres behind it, instead of 15 |
 | `-View=cockpit` | See it from there: `around`, `chase`, `cockpit`, `nose` or `down` |
 | `-Thermal` | The window and every picture as from a thermal camera |
+| `-MaxFps=60` | The window's frames a second while it is in front; 0 for no cap |
+| `-BackFps=30` | And while another program is in front, such as the browser; 0 for as many as in front |
+| `-NoView` | No 3D picture in the window, as when it is minimised. The cameras go on |
+| `-NormalPriority` | Don't give way to other programs (Eardstapa asks for a little less than its share of the processor and the graphics card) |
 | `-Noise= -Blur= -Distortion= -Vignette= -Exposure=` | The faults of the cameras, from 0 to 1, when the scenario doesn't say ([below](#like-a-real-camera)) |
 | `-PathsInCameras` | The lines of a recorded flight show in the cameras' pictures too, not only in the window |
 | `-Film=<folder>` | Write the window as numbered pictures, 30 for each second |
@@ -94,6 +98,20 @@ Open **Build a place** on the HARIS launch page, click anywhere on the map, name
 - Scans are too dark or too light: the sun's intensity in `ACompanion::SetWeather`.
 - For frames a second, type `stat fps` in the console, opened with the key left of 1.
 
+### What the cameras cost
+
+On the laptop (RTX A2000 8 GB), Southampton Common, the window at 1600 x 900, measured on 26 December 2026 as the load of the graphics card. A large camera is 960 x 540 and a small one 480 x 270, 5 pictures a second.
+
+| | As it was, no cap | Window in front (60) | Browser in front (30) | `-NoView` |
+|---|---|---|---|---|
+| Window alone | 98%, 77 a second | 58% | 38% | |
+| + 1 large | 97%, 68 | 70% | 40% | |
+| + 1 large, 4 small | 97%, 60 | 83% | 44% | 38% |
+| + 1 large, 5 small | | 84% | 47% | |
+| + 2 large, 3 small | 97%, 56 | 94% | 54% | |
+
+The percentages are of what the card gives at that moment: it slows its clock when there is little to do. One picture takes about 6 ms of the card for a large camera and 4 to 5 ms for a small one: most of it, the shapes and the shadows, is the same however small the picture. Memory hardly changes (about 2.4 GB in all).
+
 ## How fast it is
 
 On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowest 1% is what a stutter looks like.
@@ -117,6 +135,7 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | File | |
 |---|---|
 | `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
+| `Manners.cpp` | Leaves room for the browser: the caps and the priority |
 | `LiveCamera.cpp` | The views from the vehicles: 20 pictures a second for one that is flown by hand, 5 for the small ones |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Viewer.cpp` | The mouse and keys of the window, and the help line |
