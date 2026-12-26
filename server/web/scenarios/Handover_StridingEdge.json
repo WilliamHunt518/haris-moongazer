@@ -5,9 +5,9 @@
   "comment": "Handover mission (docs/handover.md). The hidden walkers, sheep and rucksack are made up. Terrain made by tools/world/make_world.py.",
   "conditions": {
     "hour": 16.0,
-    "fog": 0.25,
+    "fog": 0.05,
     "rain": 0.0,
-    "cloud": 0.8
+    "cloud": 0.4
   },
   "hub": {
     "lat": 54.5297644,

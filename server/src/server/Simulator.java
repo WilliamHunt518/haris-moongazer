@@ -81,7 +81,7 @@ public class Simulator {
     private volatile double simSpeed = DEFAULT_SIM_SPEED;  // Simulated seconds per real second
     private final Random random;
 
-    private Thread mainLoopThread;
+    private volatile Thread mainLoopThread;
     private String lastTickError;   // Last tick exception logged, so a repeating one is logged once
     private int completedTargets = 0;
 
@@ -185,7 +185,12 @@ public class Simulator {
         }
     }
 
-    public void startSimulation() {
+    /** Starts the mission's clock. Does nothing if it is running: a second loop would make the mission run too fast. */
+    public synchronized void startSimulation() {
+        if (mainLoopThread != null && mainLoopThread.isAlive()) {
+            LOGGER.info(String.format("%s; SIMRN; Start ignored, the simulation is already running", getState().getTime()));
+            return;
+        }
         //state.setScenarioEndTime();
         //Heart beat all virtual agents to prevent time out when user is reading the description.
         for(Agent agent : this.state.getAgents())
@@ -467,7 +472,7 @@ public class Simulator {
             if (sleepTime < 0) {
                 sleepTime = 0;
             }
-        } while (sleep(sleepTime));
+        } while (sleep(sleepTime) && Thread.currentThread() == mainLoopThread);
     }
 
     /**
@@ -690,7 +695,8 @@ public class Simulator {
     public synchronized void reset(boolean interruptMain) {
         if (interruptMain && this.mainLoopThread != null) {
             this.mainLoopThread.interrupt();
-         }
+        }
+        this.mainLoopThread = null;     // the old loop stops after its tick, and a new start may begin at once
         state.reset();
         terrain = null;
         agentController.resetAgentNumbers();
@@ -1350,7 +1356,8 @@ public class Simulator {
         return terrain;
     }
 
-    public synchronized State getState() {
+    /** Not synchronized: it is one object for good, and a tick that waited here for a reset would deadlock with it. */
+    public State getState() {
         return state;
     }
 
