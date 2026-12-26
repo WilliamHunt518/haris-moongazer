@@ -9,10 +9,10 @@
 | `tools/vehicles/check_no_real_drones.py` | No check can see or open a serial port, so none can read or change a real drone | Every pull request | 5 s |
 | `tools/vehicles/check_adapter.py` | The MAVLink adapter's rules: who is flying, refused hand-overs, limits, low battery wording (ArduPilot and PX4), HARIS going silent, manual control | Every pull request | 1 s |
 | `tools/vehicles/check_test_flight.py`, `tools/vehicles/check_range.py`, `node tools/check_voice.js` | The test flight sheet, the range walk (a drone carried out of range and back), what is said aloud | Every pull request | 75 s |
-| `tools/vehicles/check_flights.py` | Twenty simulated flights, below | When drone code changes, and nightly | 9 min |
-| `tools/vehicles/check_drone_setup.py`, `tools/vehicles/check_calibration.py` | The Drones page's set-up and calibration | When drone code changes, and nightly | 1 and 9 min |
+| `tools/vehicles/check_flights.py` | Twenty simulated flights, below | When drone code changes | 9 min |
+| `tools/vehicles/check_drone_setup.py`, `tools/vehicles/check_calibration.py` | The Drones page's set-up and calibration | When drone code changes | 1 and 9 min |
 
-The nightly run needs `moongazer` to be the repository's default branch: GitHub starts scheduled runs only from there. Until then, start it from the Actions tab or by changing drone code.
+Nothing runs on a timer. The last two rows run by themselves only when a pull request changes drone code. To run them at another time, press **Run workflow** on "Simulated flights" in the Actions tab, or run them yourself as below.
 
 ## The simulated flights
 

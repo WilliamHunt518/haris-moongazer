@@ -2,7 +2,7 @@ name: Simulated flights
 
 # HARIS and the MAVLink adapter fly ArduPilot's own simulator: hand-over and take-over, lost links, limits, low battery,
 # paths and the remote's switch (docs/testing.md). About 15 minutes, so only when something that flies a drone has changed,
-# and every night. GitHub runs the nightly one only from the repository's default branch.
+# or when someone starts it by hand from the Actions tab.
 on:
   pull_request:
     paths: &drone_code
@@ -17,8 +17,6 @@ on:
   push:
     branches: [moongazer]
     paths: *drone_code
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
 concurrency:
