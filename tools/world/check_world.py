@@ -163,7 +163,7 @@ by = {s[0]: s for s in place["sections"]}
 roof, kind = by["roof"][2] / 100, by["roof"][4]
 house, second, large = (np.hypot(*(roof[:, :2] - at).T) < r for at, r in (((0, 0), 10), ((40, 0), 10), ((40, -100), 22)))
 mapped, guessed = ((np.abs(roof[:, 0] - x) < 1) & (np.abs(roof[:, 1] + 4.5) < 5) for x in (-40, -50))      # the far sides of the terrace's two houses
-check("the survey is used where it has something", about["buildings"] == {"survey": 2, "map": 1, "guess": 3}, about["buildings"])
+check("the survey is used where it has something", about["buildings"] == {"survey": 2, "map": 1, "guess": 3, "sloping": 1}, about["buildings"])
 low, high = roof[house, 2].min() - ground(0, 0) / 100, roof[house, 2].max() - ground(0, 0) / 100
 check("a measured house has its eaves and ridge where the survey saw them, tree or no tree", np.all(kind[house, 3] == 1) and abs(low - 5) < 0.6 and abs(high - 8) < 0.6, (low, high))
 top = roof[house & (roof[:, 2] > roof[house, 2].max() - 0.1)]
@@ -175,6 +175,19 @@ check("and without them, the guess", guessed.sum() >= 2 and np.all(kind[guessed,
 props = geo["features"][3]["properties"]
 check("each building's height is written for the browser", props.get("builtFrom") == "survey" and abs(props.get("builtHeight", 0) - 6.5) < 0.6, props)
 
+# A roof with four slopes, which no single ridge fits, keeps its slopes; a level one with a little on it stays flat
+at = np.arange(mw.SIZE) - b.half
+x, y = np.meshgrid(at, -at)
+first = (np.abs(x) <= 6) & (np.abs(y) <= 6)
+square = np.array([(-6, -6), (6, -6), (6, 6), (-6, 6)], float)
+lie, was = b.ground + b.base, b.surface
+b.surface = np.where(first, lie + 5 + 3 * (1 - np.maximum(np.abs(x), np.abs(y)) / 6), lie)
+hipped = b.measure(square)
+check("a measured roof with four slopes keeps its slopes", hipped["pitched"] and abs(hipped["eaves"] - 5) < 0.8 and 1.5 < hipped["rise"] < 3.5, hipped)
+b.surface = np.where(first, lie + 6 + 0.4 * ((x + y) % 2), lie)
+level = b.measure(square)
+check("and a level one is flat", not level["pitched"] and abs(level["top"] - 6.2) < 0.4, level)
+b.surface = was
 
 # ----- The same map as a place ten times as large: 20 km across -----
 with tempfile.TemporaryDirectory() as folder:

@@ -59,6 +59,7 @@ ZOOM = 15
 ROAD, TRACK = 6.0, 2.5  # metres wide
 PITCHED = 400           # square metres: larger buildings have flat roofs, unless they were measured or the map says otherwise
 MEASURED = 2500         # and with that, up to this size
+LEVEL = 1.0             # a measured roof whose heights differ by less than this many metres is flat
 PITCHED_SHAPES = {"gabled", "hipped", "half-hipped", "gambrel", "mansard", "pyramidal", "saltbox", "skillion", "round", "dome"}
 COLOURS = {"ground": (0.09, 0.17, 0.05), "road": (0.05, 0.05, 0.055), "track": (0.33, 0.25, 0.14), "water": (0.03, 0.08, 0.12),
            "wall": (0.42, 0.33, 0.26), "roof": (0.19, 0.14, 0.12)}
@@ -436,13 +437,21 @@ class Builder:
             fit = 1 - left.var() / max(h[keep].var(), 1e-6)
             if best is None or fit > best[0]:
                 best = (fit, -slope, top, d / n)
-        if best is None or best[0] < 0.35 or best[1] < 1.0:
+        if best is not None and best[0] >= 0.35 and best[1] >= 1.0 and best[2] - best[1] >= 1.8:
+            fit, rise, ridge, along = best
+            return {"source": "survey", "pitched": True, "eaves": float(ridge - rise), "rise": float(rise), "ridge": along}
+        # No single ridge fits: a flat roof, or one with hips, wings or steps. A flat roof is level. A house's roof that isn't
+        # keeps its slopes, between the heights that were seen; a large building's is more likely plant on a flat roof
+        kept = h[h <= np.percentile(h, 95)]
+        low, high = np.percentile(kept, (10, 90))
+        x, y = outline[:, 0], outline[:, 1]
+        area = abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
+        if high - low < LEVEL or area > PITCHED or low < 1.8:
             return flat
-        fit, rise, ridge, along = best
-        eaves = ridge - rise
-        if eaves < 1.8:
-            return flat
-        return {"source": "survey", "pitched": True, "eaves": float(eaves), "rise": float(rise), "ridge": along}
+        out = {"source": "survey", "pitched": True, "eaves": float(low), "rise": float(min((high - low) / 0.8, 6))}
+        if best is not None and best[1] > 0 and best[0] >= 0.1:
+            out["ridge"] = best[3]
+        return out
 
     def size(self, props, rings):
         """How high a building is and what roof it has, from the best there is: the survey, the map, or a guess.
@@ -638,6 +647,8 @@ class Builder:
         """How many buildings got their height from the survey, from the map and from a guess, and why there was no survey."""
         counts = collections.Counter(s["source"] for s in self.sizes.values())
         out = {k: counts.get(k, 0) for k in ("survey", "map", "guess")}
+        if out["survey"]:
+            out["sloping"] = sum(1 for s in self.sizes.values() if s["source"] == "survey" and s.get("pitched"))     # of the measured
         if self.no_survey:
             out["noSurvey"] = self.no_survey
         return out
