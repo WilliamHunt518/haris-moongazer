@@ -366,7 +366,7 @@ The boat floats at the lake's level and leaves foam behind it. Trucks tilt with 
 
 ## The jet
 
-`SwarmPilot_Jet.json` has a crewed jet, 12 m long, and three uncrewed ones of 8 m as its wingmen (`"model"` `jet` and `jet-drone`).
+`SwarmPilot_Jet.json` has a crewed jet, 12 m long, and three uncrewed ones of 8 m as its wingmen (`"model"` `jet` and `jet-drone`), over the Lake District. [Build that place once](../docs/hand-flight.md#a-jet); without it the ground is flat and empty.
 
 | | |
 |---|---|

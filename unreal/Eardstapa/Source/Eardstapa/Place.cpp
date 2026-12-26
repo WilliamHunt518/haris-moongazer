@@ -438,6 +438,10 @@ bool APlace::IsCovered(double X, double Y) const
 
 double APlace::WoodAt(double X, double Y) const
 {
+	if (Wood.IsEmpty())
+	{
+		return 0;    // flat ground, for a scenario without a place
+	}
 	const int32 J = FMath::Clamp(FMath::RoundToInt32((X - Edge) / Step), 0, Posts - 1), I = FMath::Clamp(FMath::RoundToInt32((Y - Edge) / Step), 0, Posts - 1);
 	return Wood[I * Posts + J];
 }

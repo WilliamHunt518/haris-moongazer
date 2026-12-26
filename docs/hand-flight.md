@@ -63,7 +63,15 @@ A vehicle you take stays what it is: a drone is flown and drawn as a drone. A sc
 
 ### A jet
 
-`"model": "jet"` on one of the scenario's `agents` places a jet (`JET-n`), and `"model": "jet-drone"` a fast uncrewed aircraft (`UCAV-n`) that only a jet takes as a wingman. A jet that you take always flies forwards, between 45 and 160 m/s: W and S are the throttle, A D or Q E bank it up to 60 degrees and it turns as that bank turns it at its speed, R and F climb and descend at up to 30 m/s, between 40 m and 3 km up. Its wingmen keep 60 m apart. This is a first, simple fixed wing, kept in `HandFlightController.jet` and `follow` for a fuller model to replace; until it is taken, and after it is handed back, the jet holds where it is. The reply to `/flight/stick` has `"aircraft": "jet"` and `"bank"`, and the companion's update has the jet's `"roll"`. Example: `SwarmPilot_Jet.json`, over a place that is too small for it until a larger one is made.
+`"model": "jet"` on one of the scenario's `agents` places a jet (`JET-n`), and `"model": "jet-drone"` a fast uncrewed aircraft (`UCAV-n`) that only a jet takes as a wingman. A jet that you take always flies forwards, between 45 and 160 m/s: W and S are the throttle, A D or Q E bank it up to 60 degrees and it turns as that bank turns it at its speed, R and F climb and descend at up to 30 m/s, between 40 m and 3 km up. Its wingmen keep 60 m apart. This is a first, simple fixed wing, kept in `HandFlightController.jet` and `follow` for a fuller model to replace; until it is taken, and after it is handed back, the jet holds where it is. The reply to `/flight/stick` has `"aircraft": "jet"` and `"bank"`, and the companion's update has the jet's `"roll"`. Example: `SwarmPilot_Jet.json`, over 20 km of the Lake District.
+
+That place is too large for the repository. Build it once, in about two minutes, from the repository's folder:
+
+```
+python tools/world/make_place.py Lakes --at 54.4287,-2.9613 --across 20
+```
+
+It needs `pip install -r tools/world/requirements.txt`. Without it the scenario still opens and the jet still flies, but over flat empty ground, and ground vehicles drive straight.
 
 ### Boats and ground vehicles
 
