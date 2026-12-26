@@ -65,7 +65,7 @@ An update:
 ```
 
 - `mission` or `targets` changed: read the world again.
-- A vehicle that somebody is flying by hand has `"piloted": true`, and its wingmen have `"wingman": true`. A vehicle that the scenario makes a helicopter has `"model": "helicopter"`, flown by hand or not; being piloted never changes what a vehicle is drawn as. A boat or ground vehicle that somebody drives has `"piloted": true` with its `kind` of `water` or `ground`.
+- A vehicle that somebody is flying by hand has `"piloted": true`, and its wingmen have `"wingman": true`. A vehicle that the scenario makes a helicopter has `"model": "helicopter"`, flown by hand or not; being piloted never changes what a vehicle is drawn as. The other models are `"jet"` and `"jet-drone"`; a jet that somebody flies also has `"roll"`, degrees with the right wing down. A boat or ground vehicle that somebody drives has `"piloted": true` with its `kind` of `water` or `ground`.
 - `kind` is `air`, `ground` or `water`. `heading` is in degrees, clockwise from north.
 - A scan is listed until its picture arrives or its 10 seconds are up. Take it from the position in the scan, not from where the drone is by then.
 - **401** means that HARIS restarted or another companion took over: connect again.
