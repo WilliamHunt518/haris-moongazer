@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/HUD.h"
 #include "GameFramework/SpectatorPawn.h"
 #include "Seat.h"
 #include "Viewer.generated.h"
@@ -30,7 +29,7 @@ public:
 	void Stay(const FString& Id);
 
 	/** The line at the bottom of the window, or nothing. */
-	FString Help() const;
+	FString Help(bool bPanels) const;
 
 private:
 	void Choose(class APlayerController& Player, const TMap<FString, TObjectPtr<AVehicle>>& Vehicles);
@@ -49,13 +48,4 @@ private:
 	bool bHelp = false;
 	bool bHint = true;     // at the start, how to get the help
 	double Began = 0;
-};
-
-UCLASS()
-class AViewerHud : public AHUD
-{
-	GENERATED_BODY()
-
-public:
-	virtual void DrawHUD() override;
 };

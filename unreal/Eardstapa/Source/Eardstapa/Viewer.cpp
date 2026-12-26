@@ -3,11 +3,10 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Cockpit.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/Canvas.h"
-#include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Panels.h"
 #include "Place.h"
 #include "Vehicle.h"
 
@@ -57,6 +56,10 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 	{
 		bHelp = !bHelp;
 		bHint = false;
+	}
+	if (APanels::AreShown(GetWorld()))
+	{
+		return; // nothing of this is seen
 	}
 	Choose(*Player, Vehicles);
 
@@ -231,29 +234,16 @@ void AViewer::Stay(const FString& Id)
 	UE_LOG(LogHarisView, Display, TEXT("HARIS asks to follow %s, following %s"), Id.IsEmpty() ? TEXT("nobody") : *Id, Follow.IsEmpty() ? TEXT("nobody") : *Follow);
 }
 
-FString AViewer::Help() const
+FString AViewer::Help(bool bPanels) const
 {
+	if (bHelp && bPanels)
+	{
+		return TEXT("Click a small picture to make it the large one   |   V look around freely   |   H hide this");
+	}
 	if (bHelp)
 	{
 		return (Follow.IsEmpty() ? FString(TEXT("W A S D move, E Q up and down, Shift faster")) : TEXT("Following ") + Follow + TEXT(", P the next view (") + Views[View] + TEXT("), F stop"))
-			+ TEXT("   |   right drag to look, wheel to zoom   |   click a vehicle or Tab to follow it   |   H hide this");
+			+ TEXT("   |   right drag to look, wheel to zoom   |   click a vehicle or Tab to follow it   |   V the cameras   |   H hide this");
 	}
 	return bHint && FPlatformTime::Seconds() - Began < 12 ? FString(TEXT("H for help")) : FString();
-}
-
-void AViewerHud::DrawHUD()
-{
-	Super::DrawHUD();
-	const AViewer* Viewer = Cast<AViewer>(GetOwningPawn());
-	const FString Line = Viewer ? Viewer->Help() : FString();
-	if (Line.IsEmpty() || !Canvas || !GEngine)
-	{
-		return;
-	}
-	UFont* Font = GEngine->GetMediumFont();
-	float Wide = 0, Tall = 0;
-	GetTextSize(Line, Wide, Tall, Font);
-	const float X = (Canvas->ClipX - Wide) / 2, Y = Canvas->ClipY - Tall - 18;
-	DrawRect(FLinearColor(0.01f, 0.03f, 0.05f, 0.65f), X - 12, Y - 5, Wide + 24, Tall + 10);
-	DrawText(Line, FLinearColor::White, X, Y, Font);
 }

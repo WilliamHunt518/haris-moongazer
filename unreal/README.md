@@ -28,6 +28,8 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-MaxFps=30` | The frames a second of the window and all else; 0 for no cap |
 | `-BackFps=` | Another number while another program is in front, such as the browser |
 | `-CameraFps=30` | The pictures a second of a large camera |
+| `-Free` | Start with the free view instead of [the cameras](#the-window) |
+| `-Shots=<folder>` | A picture of the window every 3 seconds, whatever it shows |
 | `-Minimised` | Start with the window minimised |
 | `-NoView` | No 3D picture in the window even when it can be seen. The cameras go on |
 | `-NormalPriority` | Don't give way to other programs (Eardstapa asks for a little less than its share of the processor and the graphics card) |
@@ -37,13 +39,23 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-Dataset=500` | Make labelled pictures and stop, without HARIS ([its options](#labelled-pictures-for-detectors)) |
 | `-RenderOffscreen` | Unreal's own: no window, for tests |
 
+## The window
+
+While a page of HARIS shows live cameras, the window shows the same pictures, straight from the graphics card: one large, the others beside and below it, a map, and the figures of the vehicle in the large one. That is the pilot's camera while somebody flies; click another to make it the large one. V switches to the free view, a scene of its own to look around in, and back. While no camera is wanted, the free view is there anyway.
+
+![The window with the cameras](../docs/images/eardstapa/window-panels.jpg)
+
+They come before the noise and the compression, so they are a little cleaner than on the pages.
+
 ## Keys
 
-In the Eardstapa window:
+In the Eardstapa window, those from the right mouse button on in the free view only:
 
 | | |
 |---|---|
 | H | Show or hide the keys |
+| Click on a small camera | Make it the large one |
+| V | The cameras, or the free view |
 | Right mouse button, held | Look around; round the vehicle, when following one |
 | Wheel | Move closer or away; zoom, in the views of P |
 | W A S D, E Q | Move, up and down; with Shift, faster |
@@ -114,6 +126,14 @@ On the laptop (RTX A2000 8 GB), Southampton Common, the window at 1600 x 900, me
 
 The percentages are of what the card gives at that moment: it slows its clock when there is little to do, so small ones look larger than they are. The window isn't drawn while nobody can see it, because it is minimised or lies wholly behind others. Any part of it that shows is enough to have it drawn.
 
+Those were measured with the free view in the window. [The cameras in the window](#the-window) take less, as no scene is drawn for the window itself:
+
+| | Free view | The cameras |
+|---|---|---|
+| 1 large | 45% | 39% |
+| 1 large, 4 small | 55% | 44% |
+| 2 large, 3 small | 75% | 50% |
+
 A second and a third style of the same camera, such as a small thermal picture beside the main one, come from the same drawing: they made no difference to the graphics card that could be measured (45% with none, 47 to 48% with one, two or three). Another view, or another vehicle, is a drawing of its own.
 
 The processor makes the pictures: 14 to 16 ms of one core for a large one and 4 ms for a small one. A large camera takes a little under half a core, and each small one about a thirtieth. Memory of the card hardly changes (about 2.4 GB in all).
@@ -146,7 +166,8 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Develop.cpp` | Makes the pictures of a camera: style, noise, compression, and what a weak link does to them |
 | `Mast.cpp` | The camera on a mast at the hub |
 | `Place.cpp` | Builds the place from `place.bin` |
-| `Viewer.cpp` | The mouse and keys of the window, and the help line |
+| `Panels.cpp` | The window while cameras are on: their pictures, a map and figures |
+| `Viewer.cpp` | The free view of the window: its mouse and keys, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
 | `Helicopter.cpp` | The crewed helicopter, its cockpit and the dials in it |
 | `Driven.cpp`, `Wake.cpp` | The boat and the truck that someone drives, inside and out, and the foam behind the boat |
@@ -305,11 +326,11 @@ A vehicle can have several cameras at once, each with a view and a style of its 
 
 ## The hub's camera
 
-`hub.html` on HARIS ([more](../docs/companion.md#the-hub-screen)) shows what a camera on a mast at the hub sees. `Mast.cpp` turns it to one vehicle after another, at most 60 degrees a second, and keeps each in the middle: after half a turn it is there within 3 s, and doesn't swing past. HARIS asks for a mast of 6 m. Among trees that would show leaves, so there it is pulled out until it looks over those within 25 m, to 30 m at most: 17 m on Southampton Common. Trees and buildings further off can still hide a drone.
+`hub.html` on HARIS ([more](../docs/companion.md#the-hub-screen)) shows what a camera on a mast at the hub sees. `Mast.cpp` turns it to one vehicle after another, at most 60 degrees a second, and keeps each in the middle: after half a turn it is there within 3 s, and doesn't swing past. HARIS asks for a mast of 6 m. Among trees that would show leaves, so there it is pulled out until it looks over those within 25 m, to 30 m at most: 17 m on Southampton Common. Trees and buildings further off can still hide a drone. Its lens zooms up to 30 times, and zooms out while the camera turns, so that one sees where it is going. A drone 420 to 470 m away, flown sideways, in circles and away by hand, stayed within 20 pixels of the middle at 30 times.
 
 ![The hub screen](../docs/images/eardstapa/hub-screen.jpg)
 
-With two small feeds beside it the window keeps its 30 frames a second, and the graphics card is at 47%.
+With two small feeds beside it the window keeps its 30 frames a second.
 
 ## Recorded flights
 

@@ -379,6 +379,33 @@ def sensor():
     finish(m, "Sensor")
 
 
+PANEL = """
+float4 c = Texture2DSample(F, FSampler, U);
+if (Y > 2.5) {                                 // night vision, as in Develop.cpp
+  float l = 1 - pow(1 - pow(saturate(dot(c.rgb, float3(0.3, 0.59, 0.11))), 2.2), pow(2, 1.5 * D));
+  l = min(1, pow(l, 0.8) * 1.3);
+  float2 o = (U - 0.5) * float2(16.0, 9.0);
+  float r = dot(o, o) / 84.25;
+  return pow(l * lerp(float3(0.1, 0.95, 0.2), float3(0.7, 1, 0.75), l * l * l) * (1 - 0.75 * smoothstep(0.45, 1.05, r)), 1 / 2.2);
+}
+return Y > 1.5 ? 1 - c.a : Y > 0.5 ? c.a : c.rgb;
+"""
+
+
+def panel():
+    """A picture of a live camera in the window, in a style other than the ordinary one."""
+    fresh("Panel")
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("Panel", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("material_domain", unreal.MaterialDomain.MD_UI)
+    e = unreal
+    film = node(m, e.MaterialExpressionTextureObjectParameter, parameter_name="Film", texture=e.load_asset("/Engine/EngineResources/Black"), sampler_type=e.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    inputs = {"F": film, "U": node(m, e.MaterialExpressionTextureCoordinate),
+              "Y": node(m, e.MaterialExpressionScalarParameter, parameter_name="Style", default_value=1.0),
+              "D": node(m, e.MaterialExpressionScalarParameter, parameter_name="Dark", default_value=0.0)}
+    lib.connect_material_property(code(m, PANEL, e.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", e.MaterialProperty.MP_EMISSIVE_COLOR)
+    finish(m, "Panel")
+
+
 # ----- Trees -----
 
 def add(a, b, k=1.0): return (a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k)
@@ -528,6 +555,7 @@ ALL = {
     "Foam": foam,
     "Heat": heat,
     "Sensor": sensor,
+    "Panel": panel,
     "Leaves": lambda: material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE),
     "Bark": lambda: material("Bark", BARK, "", both),
     "Clouds": lambda: weather("Clouds", CLOUDS, {"S": (unreal.MaterialExpressionSkyAtmosphereViewLuminance, {}), "D": (unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, {})},

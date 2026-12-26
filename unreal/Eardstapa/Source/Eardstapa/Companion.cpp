@@ -26,6 +26,7 @@
 #include "Misc/Parse.h"
 #include "LiveCamera.h"
 #include "Mast.h"
+#include "Panels.h"
 #include "Misc/Paths.h"
 #include "Place.h"
 #include "Serialization/JsonReader.h"
@@ -399,6 +400,7 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 	}
 
 	TSet<FString> Seen;
+	FString Pilots;
 	for (const TSharedPtr<FJsonValue>& Value : Update->GetArrayField(TEXT("vehicles")))
 	{
 		const TSharedPtr<FJsonObject> V = Value->AsObject();
@@ -415,6 +417,7 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		V->TryGetBoolField(TEXT("wingman"), bWingman);
 		bool bPiloted = false;
 		V->TryGetBoolField(TEXT("piloted"), bPiloted);
+		Pilots = bPiloted ? V->GetStringField(TEXT("id")) : Pilots;
 		const FString Kind = V->GetStringField(TEXT("kind"));
 		if (bPiloted && Kind != TEXT("air"))
 		{
@@ -425,6 +428,7 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		Vehicle->SetWingman(bWingman);
 		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height"))), V->GetNumberField(TEXT("heading")) - 90);
 	}
+	Flown = Pilots;
 	for (auto It = Vehicles.CreateIterator(); It; ++It)
 	{
 		if (!Seen.Contains(It.Key()))
@@ -690,6 +694,45 @@ void ACompanion::WorkCameras()
 		}
 		Live->Work(Vehicle ? Vehicle->Get() : nullptr, From, Vehicles, *Place, Room, Send);
 	}
+}
+
+TArray<FPane> ACompanion::Panes() const
+{
+	TArray<FPane> All;
+	for (const auto& [Name, Live] : Cameras)
+	{
+		Live->Show(OnWhat.FindRef(Name), All);
+	}
+	All.Sort([](const FPane& One, const FPane& Other) { return One.Id < Other.Id; });
+	return All;
+}
+
+void ACompanion::Inquire(bool bSeen)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (!bSeen || Token.IsEmpty() || Now < InquireAgain)
+	{
+		return;
+	}
+	InquireAgain = Now + 1;
+	Ask(TEXT("GET"), TEXT("/companion/hub"), FString(), [this](int32 Status, const TSharedPtr<FJsonObject>& Body)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (Status != 200 || !Body.IsValid() || !Body->TryGetArrayField(TEXT("vehicles"), List))
+		{
+			InquireAgain = FPlatformTime::Seconds() + 30; // an older HARIS doesn't have it
+			return;
+		}
+		Figures.Empty();
+		for (const TSharedPtr<FJsonValue>& Value : *List)
+		{
+			const TSharedPtr<FJsonObject> One = Value->AsObject();
+			FKnown& Is = Figures.Add(One->GetStringField(TEXT("id")));
+			One->TryGetNumberField(TEXT("battery"), Is.Battery);
+			One->TryGetNumberField(TEXT("distance"), Is.Distance);
+			One->TryGetNumberField(TEXT("link"), Is.Link);
+		}
+	});
 }
 
 void ACompanion::ShowHeat()

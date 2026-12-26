@@ -6,6 +6,7 @@
 #include "Optics.h"
 #include "Companion.generated.h"
 
+struct FPane;
 class ALiveCamera;
 class AMast;
 class APlace;
@@ -43,6 +44,17 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+	/** For the panels of the window: the pictures that HARIS wants now, always in the same order, and what is known. */
+	TArray<FPane> Panes() const;
+	const TMap<FString, TObjectPtr<AVehicle>>& Everybody() const { return Vehicles; }
+	const APlace* Where() const { return Place; }
+	FString AimedAt() const { return bMastUsed ? Aim : FString(); }
+	FString Pilot() const { return Flown; }
+	struct FKnown { double Battery = 0, Distance = 0, Link = 1; };
+	const FKnown* Known(const FString& Id) const { return Figures.Find(Id); }
+	/** Every frame: whether somebody sees those, which HARIS has to be asked for. */
+	void Inquire(bool bSeen);
+
 private:
 	using FAnswer = TFunction<void(int32 Status, const TSharedPtr<FJsonObject>& Body)>;
 
@@ -77,6 +89,9 @@ private:
 	TObjectPtr<AMast> Mast;                         // at the hub, once somebody has looked from it
 	FString Aim;                                    // the vehicle that its camera is to look at, or nothing
 	bool bMastUsed = false;
+	FString Flown;                                  // the vehicle that somebody flies by hand
+	TMap<FString, FKnown> Figures;
+	double InquireAgain = 0;
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> Markers;
 	UPROPERTY()

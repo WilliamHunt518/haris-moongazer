@@ -21,6 +21,9 @@ public:
 	/** Every frame. Without a target it looks slowly round. */
 	void Turn(const FVector* Target, double Seconds);
 
+	/** The most zoom with which what it turns to is in the picture yet: once there it zooms in, as somebody would who works it. */
+	double Zoom() const;
+
 	FRotator Way() const { return FRotator(Pitch.At, Yaw.At, 0); }
 
 private:
@@ -34,6 +37,7 @@ private:
 		void To(double NewGoal, double Seconds, bool bRound);
 	};
 	FAxis Yaw, Pitch;
+	bool bOnto = false; // something
 	FVector Stood = FVector::ZeroVector;
 
 	UPROPERTY()

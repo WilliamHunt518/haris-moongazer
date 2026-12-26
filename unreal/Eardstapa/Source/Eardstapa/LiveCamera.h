@@ -9,6 +9,7 @@
 #include "Seat.h"
 #include "LiveCamera.generated.h"
 
+struct FPane;
 class ACockpit;
 class AMast;
 class APlace;
@@ -53,6 +54,9 @@ public:
 
 	bool IsThermal() const;
 	bool IsSmall() const;
+
+	/** Its feeds, for the panels of the window. */
+	void Show(const FString& Agent, TArray<FPane>& To) const;
 
 	/** When its next picture is due, in seconds of real time. */
 	double Due() const { return Next; }

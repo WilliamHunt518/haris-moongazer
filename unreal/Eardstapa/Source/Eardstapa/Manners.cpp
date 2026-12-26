@@ -6,6 +6,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Panels.h"
 #include "Widgets/SWindow.h"
 
 #if PLATFORM_WINDOWS
@@ -126,7 +127,7 @@ void AManners::Tick(float DeltaSeconds)
 			}
 			bSeen = bNow;
 		}
-		Client->bDisableWorldRendering = bNoView || !bSeen;
+		Client->bDisableWorldRendering = bNoView || !bSeen || APanels::AreShown(GetWorld());
 	}
 	const int32 Wanted = FApp::HasFocus() ? Front : Back;
 	if (Wanted != Now)
