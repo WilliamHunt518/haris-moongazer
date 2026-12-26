@@ -3,6 +3,7 @@
 #include "Async/Async.h"
 #include "Cockpit.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ImageUtils.h"
 #include "Manners.h"
@@ -164,12 +165,13 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		Cockpit->Destroy();
 		Cockpit = nullptr;
 	}
-	if (View == EView::Cockpit && !Cockpit)
+	const bool bInside = View == EView::Cockpit && Vehicle->IsCrewed();
+	if (bInside && !Cockpit)
 	{
 		Cockpit = GetWorld()->SpawnActor<ACockpit>();
 		Cockpit->Fit(*Vehicle, false);
 	}
-	else if (View != EView::Cockpit && Cockpit)
+	else if (!bInside && Cockpit)
 	{
 		Cockpit->Destroy();
 		Cockpit = nullptr;
@@ -193,6 +195,14 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 			Lens->HiddenActors.Add(const_cast<AVehicle*>(Vehicle));
 		}
 		ACockpit::HideAll(GetWorld(), Lens->HiddenActors, Cockpit);
+		Lens->HiddenComponents.Empty();
+		if (View == EView::Cockpit)
+		{
+			for (UStaticMeshComponent* Blade : Vehicle->Solid())
+			{
+				Lens->HiddenComponents.Add(Blade);
+			}
+		}
 		// The camera sees that its last picture was too light or too dark, and makes up for some of it, but not at once
 		const float Light = Desk->Light;
 		if (bThermal || Light < 0)

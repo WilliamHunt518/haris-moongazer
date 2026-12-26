@@ -50,6 +50,8 @@ public:
 	double Swinging() const { return Swing; }    // degrees a second, clockwise
 	FRotator Lean() const { return Attitude.Lean(); }
 	FAttitude::EKind Kind() const { return What; }
+	/** The solid blades of a drone. Its own first-person camera leaves them out: so near, only their blur is seen. */
+	const TArray<TObjectPtr<UStaticMeshComponent>>& Solid() const { return Blades; }
 
 private:
 	/** In metres from the middle of the drone, or for the others from the ground under it; X is forwards and Y to the right. */

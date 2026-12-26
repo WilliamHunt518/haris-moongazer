@@ -2,6 +2,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Cockpit.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
@@ -77,8 +78,9 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 		View = (View + 1) % UE_ARRAY_COUNT(Views);
 		Turn = FSeat::FTurn();
 	}
-	const bool bAboard = Vehicle && View > 0, bInside = bAboard && FSeat::Named(Views[View]) == EView::Cockpit;
+	const bool bAboard = Vehicle && View > 0, bInside = bAboard && FSeat::Named(Views[View]) == EView::Cockpit && (*Vehicle)->IsCrewed();
 	Player->HiddenActors.Empty();
+	Player->HiddenPrimitiveComponents.Empty();
 	if (Cockpit && (!bInside || !Cockpit->Suits(**Vehicle)))
 	{
 		Cockpit->Destroy();
@@ -101,6 +103,13 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 		if (!Seat.bOwnShown)
 		{
 			Player->HiddenActors.Add(Vehicle->Get());
+		}
+		if (FSeat::Named(Views[View]) == EView::Cockpit)
+		{
+			for (UStaticMeshComponent* Blade : (*Vehicle)->Solid())
+			{
+				Player->HiddenPrimitiveComponents.Add(Blade);
+			}
 		}
 		if (bInside && !Cockpit)
 		{

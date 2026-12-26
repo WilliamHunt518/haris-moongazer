@@ -91,7 +91,7 @@ A camera can also have a `mode`, the style of its picture, and a `view`, where i
 | `view` | |
 |---|---|
 | `chase` | From behind and above the vehicle, which is in the picture |
-| `cockpit` | From the pilot's seat, wider than the nose camera. The page draws a head-up display over it |
+| `cockpit` | From the pilot's seat of a helicopter, a boat or a truck; on a drone, from a first-person camera on its frame, which leans with it. Wider than the nose camera. The page draws a head-up display over it |
 | `down` | Straight down. A `tilt` below 25 looks ahead of that, up to 50 degrees at 0 |
 
 With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the camera really was, and `fov` how many degrees it sees from side to side when that isn't 70. `roll` is how far the camera leans to the right, in degrees. The page's labels and horizon go by these. In every view but `nose`, a `tilt` of 25 is where the camera looks by itself. In `chase` a `pan` swings the camera round the vehicle; in `cockpit` it turns the pilot's head, by up to 120 degrees.

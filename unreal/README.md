@@ -9,7 +9,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-It draws the ground, trees, roads, water and buildings of any place on the map, at any hour, in fog, rain and cloud. You can watch from its own window, or fly a drone by hand in the browser through its live camera: from the nose, from behind, from a cockpit or straight down, in colour, thermal or night vision. It replays recorded flights, and makes labelled pictures for training detectors.
+It draws the ground, trees, roads, water and buildings of any place on the map, at any hour, in fog, rain and cloud. You can watch from its own window, or fly a drone by hand in the browser through its live camera: from the nose, from behind, through a first-person camera or a cockpit, or straight down, in colour, thermal or night vision. It replays recorded flights, and makes labelled pictures for training detectors.
 
 It needs Unreal 5.9 on the computer: there is no version yet that runs without it.
 
@@ -143,7 +143,7 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Helicopter.cpp` | The crewed helicopter, its cockpit and the dials in it |
 | `Driven.cpp`, `Wake.cpp` | The boat and the truck that someone drives, inside and out, and the foam behind the boat |
 | `Vehicle.cpp`, `Attitude.cpp`, `Parts.cpp` | A quadcopter, truck or boat, put together from plain shapes, and how it leans |
-| `Seat.cpp`, `Cockpit.cpp` | Where the eye is in each view, and the cockpit |
+| `Seat.cpp`, `Cockpit.cpp` | Where the eye is in each view, and the cockpit of a vehicle that has one |
 | `Optics.cpp` | The faults of a real camera |
 | `Trails.cpp` | The ways of a recorded flight as lines in the air |
 | `Dataset.cpp` | Labelled pictures for detectors |
@@ -219,8 +219,12 @@ The flying page can look from four places (P) and in four styles (I). The Eardst
 
 | | |
 |---|---|
-| ![](../docs/images/eardstapa/view-chase.jpg) `chase` glides after the vehicle and keeps clear of walls and trees | ![](../docs/images/eardstapa/view-cockpit-wingmen.jpg) `cockpit`, with two wingmen ahead. No real drone of this size has one |
+| ![](../docs/images/eardstapa/view-chase.jpg) `chase` glides after the vehicle and keeps clear of walls and trees | ![](../docs/images/eardstapa/view-cockpit-wingmen.jpg) `cockpit`, as it looked until 26 December: a drone now has a first-person camera there (below) |
 | ![](../docs/images/eardstapa/style-thermal-black.jpg) `thermal-black`: warm things are dark | ![](../docs/images/eardstapa/style-night.jpg) `night`: night vision, here with the searchlight on |
+
+![](../docs/images/eardstapa/drone-first-person.jpg)
+
+On a drone `cockpit` is a first-person camera on the front of its frame: there is no cockpit, the picture tips and rolls with the drone, and the blur of the front rotors is in its upper corners. The helicopter, the boat and the truck have a cockpit with frames and dials.
 
 Drag on the page's picture to turn the camera, and turn the wheel to zoom. In the cockpit that turns the pilot's head, up to 120 degrees to either side: the canopy stays where it is, the heading tape still shows which way the drone points, and the horizon goes with the head. From behind, the camera swings round the drone. The one that looks straight down can look up to 50 degrees ahead. Each view keeps the way it was turned.
 
@@ -230,7 +234,7 @@ Drag on the page's picture to turn the camera, and turn the wheel to zoom. In th
 
 In `chase` and `cockpit` the page puts green brackets round wingmen. On the laptop (RTX A2000) every place and style gives about 20 pictures and 62 to 68 frames a second, with the window at 1600 x 900.
 
-`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit.
+`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit of the helicopter, the boat and the truck.
 
 ## The helicopter
 

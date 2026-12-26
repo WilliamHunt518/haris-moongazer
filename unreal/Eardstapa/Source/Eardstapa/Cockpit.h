@@ -6,10 +6,8 @@
 #include "Helicopter.h"
 #include "Cockpit.generated.h"
 
-class UStaticMeshComponent;
-
-/** What a pilot sees of the own vehicle: a canopy's frame, the coaming along the bottom, the nose, and a drone's front rotors.
-    Its middle is the pilot's eye. No drone of this size has a pilot in it, so all of it is made up; a helicopter has a proper one. */
+/** What the pilot of a helicopter, or the driver of a boat or a truck, sees of the own vehicle: the frames, the instruments and
+    the controls. Its middle is the pilot's eye. A drone has none: its first-person camera sees the drone itself, at the edge. */
 UCLASS()
 class ACockpit : public AActor
 {
@@ -19,7 +17,7 @@ public:
 	ACockpit();
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** Once. For the window, no camera of a drone sees it; for a live camera, the window doesn't, and the other cameras must
+	/** Once, of a vehicle with a cockpit (IsCrewed). For the window, no camera of a drone sees it; for a live camera, the window doesn't, and the other cameras must
 	    leave it out themselves (HideAll). */
 	void Fit(const AVehicle& Of, bool bForWindow);
 
@@ -33,14 +31,11 @@ public:
 	static void HideAll(UWorld* World, TArray<TObjectPtr<AActor>>& Hidden, const ACockpit* But = nullptr);
 
 private:
-	FAttitude::EKind What = FAttitude::Air;
-	bool bCrewed = false;
+	FAttitude::EKind What = FAttitude::Helicopter;
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Wheel; // that the driver steers with
 	double Steered = 0;
 	Helicopter::FTurning Rotors;
 	FInstruments Instruments;
 	double Dimmed = 0;
-	UPROPERTY()
-	TArray<TObjectPtr<UStaticMeshComponent>> Blades;
 };
