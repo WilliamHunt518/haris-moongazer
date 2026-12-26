@@ -59,7 +59,7 @@ public class PatrolTask extends Task {
         }
         Agent agentToRemove = null;
         for (Agent w : workingAgents) {
-            if (!(w.getAllocatedTaskId().equals(getId()))) {
+            if (!getId().equals(w.getAllocatedTaskId())) {
                 agentToRemove = w;
                 break;
             }
