@@ -220,7 +220,7 @@ void APanels::DrawFigures(const FBox2D& At, const FPane& Pane)
 	{
 		double Lat, Lng, Height;
 		Companion->Where()->Whereabouts((*Vehicle)->GetActorLocation(), Lat, Lng, Height);
-		Figures.Add({ TEXT("SPEED"), FString::Printf(TEXT("%.1f m/s"), (*Vehicle)->Going().Size2D() / 100) });
+		Figures.Add({ TEXT("SPEED"), FString::Printf(TEXT("%.1f m/s"), (*Vehicle)->Fast()) });
 		Figures.Add({ TEXT("HEIGHT"), FString::Printf(TEXT("%.0f m"), FMath::Max(0.0, Height)) });
 		Figures.Add({ TEXT("HEADING"), FString::Printf(TEXT("%03d"), static_cast<int32>(FMath::RoundToInt(FRotator::ClampAxis((*Vehicle)->GetActorRotation().Yaw + 90)) % 360)) });
 	}

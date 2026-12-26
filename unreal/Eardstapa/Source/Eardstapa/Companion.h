@@ -10,6 +10,7 @@ struct FPane;
 class ALiveCamera;
 class AMast;
 class APlace;
+class FClock;
 class ATrails;
 class AVehicle;
 class FJsonObject;
@@ -120,6 +121,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2D> Film;     // of the last scan
 
+	bool bDoubted = false;         // the last news were left aside, as they seemed to be only half ready
+	TSharedPtr<FClock> Clock;      // which moment of the mission is shown
 	FOptics Optics;
 	double Dark = 0;        // from 0 by day to 1 at night
 	double DayHeat = 1;     // how far the day has warmed things, for a thermal picture

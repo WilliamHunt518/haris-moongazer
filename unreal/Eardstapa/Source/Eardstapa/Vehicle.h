@@ -7,6 +7,7 @@
 #include "Vehicle.generated.h"
 
 class APlace;
+class FClock;
 class AWake;
 class UStaticMeshComponent;
 
@@ -26,7 +27,14 @@ public:
 
 	/** As often as one likes: it is built anew only when it becomes something else. Model is `model` in docs/companion.md. */
 	void Shape(const FString& Kind, const FString& Model = FString());
-	void MoveTo(const FVector& Where, double Yaw);
+	/** HARIS had it there at that moment of the mission. Roll, right side down, is only known of a jet that somebody flies. */
+	void MoveTo(const FVector& Where, double Yaw, double Time, const TOptional<double>& Roll = TOptional<double>());
+
+	/** Whether it was moving, and at this later moment would be where it was: then HARIS was probably asked before it had moved it. */
+	bool WouldStop(const FVector& Where, double Time) const { return News.Num() > 1 && Time > News.Last().Time && FVector::Dist2D(Where, News.Last().At) < 1 && FVector::Dist2D(News.Last().At, News.Last(1).At) > 50; }
+
+	/** What says which moment is shown. */
+	void Keep(const TSharedPtr<FClock>& Time) { Clock = Time; }
 
 	/** Flies beside the one that somebody flies by hand: a small light on its back shows it. */
 	void SetWingman(bool bIs);
@@ -47,6 +55,8 @@ public:
 	void SetSearchlight(double Down);
 
 	FVector Going() const { return Pace; }       // centimetres a second
+	/** Over the ground, in metres a second of the mission's time, which may run a little slower than ours. */
+	double Fast() const { return News.Num() > 1 ? FVector::Dist2D(News[0].At, News[1].At) / 100 / FMath::Max(0.01, News[1].Time - News[0].Time) : 0; }
 	double Swinging() const { return Swing; }    // degrees a second, clockwise
 	FRotator Lean() const { return Attitude.Lean(); }
 	FAttitude::EKind Kind() const { return What; }
@@ -83,10 +93,8 @@ private:
 	FAttitude::EKind What = FAttitude::Ground;
 	FVector Pace = FVector::ZeroVector;
 	double Swing = 0;
-	FVector Goal = FVector::ZeroVector;
-	double GoalYaw = 0;
+	struct FNews { double Time; FVector At; double Yaw; TOptional<double> Roll; double Came; };
+	TArray<FNews> News; // from the one that is shown on
+	TSharedPtr<FClock> Clock;
 	double Usual = 0;   // how far it goes from one news to the next, in centimetres
-	double Speed = 0;   // centimetres a second, and degrees a second, until the next news
-	double Turning = 0;
-	bool bPlaced = false;
 };

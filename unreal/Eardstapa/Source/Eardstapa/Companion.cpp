@@ -2,6 +2,7 @@
 
 #include "Cockpit.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Clock.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -399,6 +400,28 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		return;
 	}
 
+	if (!Clock)
+	{
+		Clock = MakeShared<FClock>();
+	}
+	double Time = 0, Rate = 1;
+	Update->TryGetNumberField(TEXT("time"), Time);
+	Update->TryGetNumberField(TEXT("speed"), Rate);
+	// A new time with something still where it was: a moment later the rest will be there too. If not, it did stop
+	bool bHalf = false;
+	for (const TSharedPtr<FJsonValue>& Value : Update->GetArrayField(TEXT("vehicles")))
+	{
+		const TSharedPtr<FJsonObject> V = Value->AsObject();
+		const TObjectPtr<AVehicle>* Known = Vehicles.Find(V->GetStringField(TEXT("id")));
+		bHalf |= Known && (*Known)->WouldStop(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), 0), Time);
+	}
+	bDoubted = bHalf && !bDoubted;
+	if (bDoubted)
+	{
+		ReadCameras(Update);
+		return;
+	}
+	Clock->News(Time, Rate);
 	TSet<FString> Seen;
 	FString Pilots;
 	for (const TSharedPtr<FJsonValue>& Value : Update->GetArrayField(TEXT("vehicles")))
@@ -426,7 +449,10 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		Vehicle->Shape(Kind, Model);
 		Vehicle->Stand(Place);
 		Vehicle->SetWingman(bWingman);
-		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height"))), V->GetNumberField(TEXT("heading")) - 90);
+		Vehicle->Keep(Clock);
+		double Roll = 0;
+		const bool bRoll = V->TryGetNumberField(TEXT("roll"), Roll);
+		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height")), Vehicle->Kind() == FAttitude::Jet), V->GetNumberField(TEXT("heading")) - 90, Time, bRoll ? TOptional<double>(Roll) : TOptional<double>());
 	}
 	Flown = Pilots;
 	for (auto It = Vehicles.CreateIterator(); It; ++It)

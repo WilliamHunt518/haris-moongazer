@@ -169,6 +169,8 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Panels.cpp` | The window while cameras are on: their pictures, a map and figures |
 | `Viewer.cpp` | The free view of the window: its mouse and keys, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
+| `Jet.cpp` | The crewed jet, its cockpit and head-up display, and its uncrewed wingman |
+| `Clock.cpp` | Which moment is shown, so that vehicles move evenly between the news from HARIS |
 | `Helicopter.cpp` | The crewed helicopter, its cockpit and the dials in it |
 | `Driven.cpp`, `Wake.cpp` | The boat and the truck that someone drives, inside and out, and the foam behind the boat |
 | `Vehicle.cpp`, `Attitude.cpp`, `Parts.cpp` | A quadcopter, truck or boat, put together from plain shapes, and how it leans |
@@ -285,7 +287,7 @@ Drag on the page's picture to turn the camera, and turn the wheel to zoom. In th
 | ![](../docs/images/eardstapa/view-cockpit-look-right.jpg) Looking across at a wingman | ![](../docs/images/eardstapa/view-zoom.jpg) Zoomed in 8 times on a drone 211 m away |
 
 In `chase` and `cockpit` the page puts green brackets round wingmen. 
-`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit of the helicopter, the boat and the truck.
+`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit of the helicopter, the jet, the boat and the truck.
 
 ## The helicopter
 
@@ -313,6 +315,23 @@ In `SwarmPilot_Boat.json`, on Windermere, take `BOAT-10` to drive a rescue boat 
 The panel is the helicopter's without the height: wingmen, heading and speed, where once round is 15 m/s. Drag up to see the drones overhead, through the truck's glass roof, and down for the wheel, which turns as you steer. With `Places: ahead` the drones are easiest to see. In the boat scenario they start some 300 m away and need most of a minute to arrive.
 
 The boat floats at the lake's level and leaves foam behind it. Trucks tilt with the slope, driven or not. When a wall is close behind, the camera that follows climbs over it. At night the truck has headlights, and in thermal pictures the engines are the warmest part. HARIS stops the boat at the shore and the truck at houses and water, but not at trees. Nobody is drawn at the wheel.
+
+## The jet
+
+`SwarmPilot_Jet.json` has a crewed jet, 12 m long, and three uncrewed ones of 8 m as its wingmen (`"model"` `jet` and `jet-drone`).
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/jet-cockpit.jpg) From the cockpit, in a bend. Two wingmen are ahead on the right, small at over 130 m | ![](../docs/images/eardstapa/jet-chase.jpg) From behind |
+
+- **Cockpit**: the picture banks and pitches all the way with the jet. The glass over the panel shows speed (m/s), height (m above the ground) and heading, and lines at every 5 degrees that lie on the world outside: the long one is the horizon. The small ring is where the jet goes. In the panel, once round is 180 m/s and 1000 m, and the edge of the map is 200 m away.
+- **From behind**: further back than for the others, and it leans a little into a bend.
+- **Bank**: `roll` when HARIS sends it, for the jet that somebody flies. The others bank as far as their bend asks for.
+- **Heat**: the end of the engine is the hottest thing there is, with a trail of warm air behind it that only thermal pictures show.
+- **Height**: HARIS counts it from the ground right below. A jet would jump over every bump, so it is drawn at that height above the average of the 480 m around it, and never lower than 25 m above the ground.
+- **Movement**: at 160 m/s the pictures are 4.9 m apart. In 1080 of them, each step was between 4.1 and 5.5 m. Seen from the jet, its wingmen shook by less than 0.02 degrees from picture to picture, on average (root mean square).
+
+Beyond the edge of the place the ground goes on to the horizon as a plain in the place's average colour, for everything that flies.
 
 ## The camera wall
 

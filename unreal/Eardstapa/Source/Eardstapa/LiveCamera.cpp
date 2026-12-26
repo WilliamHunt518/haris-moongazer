@@ -195,7 +195,7 @@ void ALiveCamera::Sway(double Now, double Seconds)
 	}
 	const FQuat Way = Seat.Way.Quaternion();
 	const FVector Pace = (Seat.Eye - LastEye) / Seconds;
-	if (!bMoved || Pace.Size() > 15000)
+	if (!bMoved || Pace.Size() > 60000)
 	{
 		Going = Spin = FVector::ZeroVector; // it was somewhere else
 		bMoved = true;

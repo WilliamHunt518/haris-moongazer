@@ -143,8 +143,8 @@ return lerp(C.rgb, L, saturate(wet) * 0.55);
 # How bright a thermal picture is, `see` from 0 to 1, from what the scene has there: its mark and the depth of what is marked,
 # the depth of all, the normal, the colour, and the height that is looked at
 WARMTH = """
-const float2 of[11] = { float2(-6, 2), float2(6, 18), float2(14, 25), float2(9, 21.5), float2(2, 12), float2(14, 21), float2(9, 26), float2(10.5, 15), float2(33, 37), float2(32, 37), float2(20, 28) };
-int k = clamp(int(mark + 0.5), 0, 10);
+const float2 of[13] = { float2(-6, 2), float2(6, 18), float2(14, 25), float2(9, 21.5), float2(2, 12), float2(14, 21), float2(9, 26), float2(10.5, 15), float2(33, 37), float2(32, 37), float2(20, 28), float2(75, 80), float2(24, 31) };
+int k = clamp(int(mark + 0.5), 0, 12);
 // Trees aren't marked, as there are so many that drawing them twice takes too long: they are what stands before the marked
 // things, or is marked as nothing and nearer than the sky
 if (depth < 7e5 && (k == 0 || depth < marked * 0.998 - 5)) k = 7;

@@ -216,6 +216,7 @@ bool APlace::Load(const FString& File, FString& Why)
 		return false;
 	}
 	Posts = static_cast<int32>(Side);
+	Beyond();
 
 	// The trees of Tools/make_look.py, stretched to the height and crown of each. Which one, and which way round, is by chance
 	TArray<UStaticMesh*> Kinds;
@@ -258,11 +259,56 @@ bool APlace::Load(const FString& File, FString& Why)
 	return true;
 }
 
+void APlace::Beyond()
+{
+	double Sum = 0, Woods = 0;
+	for (int32 I = 0; I < Heights.Num(); ++I)
+	{
+		Sum += Heights[I];
+		Woods += Wood[I];
+	}
+	Outland = Sum / Heights.Num();
+	// Round the edge, post by post, and outwards in ever longer steps
+	const double Rows[] = { 0, 1000, 2500, 5000, 10000, 20000, 40000, 70000, 100000, 140000, 200000, 500000, 1500000, 6000000 };
+	const int32 Round = 4 * (Posts - 1);
+	TArray<FVector> Vertices, Normals;
+	TArray<FLinearColor> Tints;
+	TArray<int32> Corners;
+	for (int32 R = 0; R < UE_ARRAY_COUNT(Rows); ++R)
+	{
+		for (int32 I = 0; I <= Round; ++I)
+		{
+			const int32 Side = I / (Posts - 1) % 4, Along = I % (Posts - 1);
+			const double A = Edge + Along * Step, B = -Edge;
+			const FVector2D On = Side == 0 ? FVector2D(A, -B) : Side == 1 ? FVector2D(B, A) : Side == 2 ? FVector2D(-A, B) : FVector2D(-B, -A);
+			const FVector2D P = On * (1 + Rows[R] / B);
+			const auto High = [&](double X, double Y) { return GroundAt(X, Y); };
+			Vertices.Add(FVector(P, High(P.X, P.Y)));
+			Normals.Add(FVector(High(P.X - 500, P.Y) - High(P.X + 500, P.Y), High(P.X, P.Y - 500) - High(P.X, P.Y + 500), 1000).GetSafeNormal());
+			const int32 J = FMath::Clamp(FMath::RoundToInt32((On.X - Edge) / Step), 0, Posts - 1), K = FMath::Clamp(FMath::RoundToInt32((On.Y - Edge) / Step), 0, Posts - 1);
+			Tints.Add(FLinearColor(FMath::Lerp(Wood[K * Posts + J], static_cast<float>(Woods / Heights.Num()), FMath::Min(1.f, static_cast<float>(Rows[R] / 5000))), 0, 0));
+			if (R > 0 && I > 0)
+			{
+				const int32 N = Vertices.Num() - 1, L = N - 1, U = N - Round - 1, V = U - 1;
+				Corners.Append({ N, L, U, L, V, U });
+			}
+		}
+	}
+	UProceduralMeshComponent* On = NewObject<UProceduralMeshComponent>(this);
+	On->SetCustomDepthStencilValue(Ground);
+	On->SetCastShadow(false);
+	On->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	On->SetupAttachment(RootComponent);
+	On->RegisterComponent();
+	On->CreateMeshSection_LinearColor(0, Vertices, Corners, Normals, TArray<FVector2D>(), Tints, TArray<FProcMeshTangent>(), false);
+	On->SetMaterial(0, Look(TEXT("ground"), FLinearColor(0.09f, 0.17f, 0.05f)));
+}
+
 void APlace::MakeFlat(double Lat, double Lng)
 {
 	CentreLat = Lat;
 	CentreLng = Lng;
-	const double Half = 200000;
+	const double Half = 6000000;
 	const TArray<FVector> Vertices = { FVector(-Half, -Half, 0), FVector(Half, -Half, 0), FVector(Half, Half, 0), FVector(-Half, Half, 0) };
 	const TArray<FVector> Normals = { FVector::UpVector, FVector::UpVector, FVector::UpVector, FVector::UpVector };
 	const TArray<int32> Corners = { 0, 2, 1, 0, 3, 2 };
@@ -270,11 +316,21 @@ void APlace::MakeFlat(double Lat, double Lng)
 	Mesh->SetMaterial(0, Look(TEXT("ground"), FLinearColor(0.09f, 0.17f, 0.05f)));
 }
 
-FVector APlace::Locate(double Lat, double Lng, double Height) const
+FVector APlace::Locate(double Lat, double Lng, double Height, bool bFast) const
 {
 	const double X = (Lng - CentreLng) * MetresPerDegree * FMath::Cos(FMath::DegreesToRadians(CentreLat)) * 100;
 	const double Y = (CentreLat - Lat) * MetresPerDegree * 100;
-	return FVector(X, Y, GroundAt(X, Y) + Height * 100);
+	const double Here = GroundAt(X, Y);
+	if (!bFast)
+	{
+		return FVector(X, Y, Here + Height * 100);
+	}
+	double Mean = 0;
+	for (int32 I = 0; I < 49; ++I)
+	{
+		Mean += GroundAt(X + (I % 7 - 3) * 8000, Y + (I / 7 - 3) * 8000) / 49;
+	}
+	return FVector(X, Y, FMath::Max(Mean + Height * 100, Here + FMath::Min(Height * 100, 2500)));
 }
 
 void APlace::Whereabouts(const FVector& At, double& Lat, double& Lng, double& Height) const
@@ -367,6 +423,21 @@ double APlace::GroundAt(double X, double Y) const
 	if (Posts < 2)
 	{
 		return 0;
+	}
+	const double Out = FMath::Max(FMath::Abs(X), FMath::Abs(Y)) + Edge; // Edge is negative
+	if (Out > 0)
+	{
+		const double In = -Edge / (Out - Edge);
+		// As it is at the edge, but evened out along it, or every bump there would become a long ridge
+		const FVector2D On = FVector2D(X, Y) * In * 0.999999, Along = FMath::Abs(X) > FMath::Abs(Y) ? FVector2D(0, 1) : FVector2D(1, 0);
+		const double Most = -Edge * 0.999999, Wide = FMath::Min(0.2 * Out, 15000.0);
+		double High = 0;
+		for (int32 I = -3; I <= 3; ++I)
+		{
+			const FVector2D P = (On + Along * I * Wide / 3).ClampAxes(-Most, Most);
+			High += GroundAt(P.X, P.Y) / 7;
+		}
+		return FMath::Lerp(High, Outland, FMath::SmoothStep(0.0, 200000.0, Out));
 	}
 	double C = FMath::Clamp((X - Edge) / Step, 0.0, Posts - 1.0), R = FMath::Clamp((Y - Edge) / Step, 0.0, Posts - 1.0);
 	const int32 J = FMath::Min(static_cast<int32>(C), Posts - 2), I = FMath::Min(static_cast<int32>(R), Posts - 2);
