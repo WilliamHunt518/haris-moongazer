@@ -4,6 +4,7 @@
 #include "Dataset.h"
 #include "Engine/World.h"
 #include "Film.h"
+#include "Manners.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Viewer.h"
@@ -22,6 +23,11 @@ void AEardstapaGameMode::BeginPlay()
 	if (FParse::Value(FCommandLine::Get(), TEXT("Dataset="), Pictures) && Pictures > 0)
 	{
 		GetWorld()->SpawnActor<ADataset>()->With = Companion;
+	}
+	FString Film;
+	if (Pictures <= 0 && !FParse::Value(FCommandLine::Get(), TEXT("Film="), Film)) // those go at a pace of their own
+	{
+		GetWorld()->SpawnActor<AManners>();
 	}
 	GetWorld()->SpawnActor<AFilm>();
 }
