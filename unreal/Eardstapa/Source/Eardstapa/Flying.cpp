@@ -3,6 +3,9 @@
 #include "Companion.h"
 #include "Dom/JsonObject.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Vehicle.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHarisFlying, Log, All);
 
@@ -36,7 +39,7 @@ namespace
 	}
 }
 
-FFlying::FFlying(ACompanion* InCompanion) : Companion(InCompanion)
+FFlying::FFlying(ACompanion* InCompanion) : Companion(InCompanion), bAhead(!FParse::Param(FCommandLine::Get(), TEXT("NoPrediction")))
 {
 }
 
@@ -99,6 +102,14 @@ void FFlying::Take(const FString& Which)
 			return;
 		}
 		++This->Flight;
+		This->Limits = Handling::FLimits();
+		const TSharedPtr<FJsonObject>* Said = nullptr; // an older HARIS doesn't say
+		if (Body->TryGetObjectField(TEXT("limits"), Said))
+		{
+			(*Said)->TryGetNumberField(TEXT("maxSpeed"), This->Limits.Speed);
+			(*Said)->TryGetNumberField(TEXT("minHeight"), This->Limits.Lowest);
+			(*Said)->TryGetNumberField(TEXT("maxHeight"), This->Limits.Highest);
+		}
 		This->Vehicle = Which;
 		This->View = This->Mode = This->Second = This->Wingmen = This->Places = 0;
 		This->bLight = This->bWingViews = This->bLost = false;
@@ -112,8 +123,27 @@ void FFlying::Take(const FString& Which)
 	});
 }
 
+void FFlying::Show(const FSticks* Sticks)
+{
+	const ACompanion* Haris = Companion.Get();
+	const TObjectPtr<AVehicle>* Mine = Haris ? Haris->Everybody().Find(Vehicle) : nullptr;
+	if (!Mine || !bAhead)
+	{
+		return;
+	}
+	if (Sticks)
+	{
+		(*Mine)->Steer(*Sticks, Limits);
+	}
+	else
+	{
+		(*Mine)->LetGo();
+	}
+}
+
 void FFlying::Over()
 {
+	Show(nullptr);
 	Token.Empty();
 	Vehicle.Empty();
 	bLost = false;
@@ -315,6 +345,7 @@ void FFlying::Tick(APlayerController& Player, bool bHands, bool bOver)
 	{
 		bDragging = false;
 	}
+	Show(&Sticks);
 	// Steadily, also when nothing is held, or HARIS would think that nobody is there; and at once when something changes. One
 	// at a time, so that none arrives late
 	const double Since = Now - SentAt;
@@ -322,7 +353,7 @@ void FFlying::Tick(APlayerController& Player, bool bHands, bool bOver)
 	{
 		return;
 	}
-	if (Since >= Every || (Since >= Soonest && (bSoon || !(Sticks == Sent))))
+	if (Since >= Every || (Since >= Soonest && (bSoon || !Sticks.IsLike(Sent))))
 	{
 		Send(Sticks);
 	}

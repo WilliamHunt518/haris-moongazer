@@ -366,6 +366,11 @@ FVector APlace::Locate(double Lat, double Lng, double Height, bool bFast) const
 {
 	const double X = (Lng - CentreLng) * MetresPerDegree * FMath::Cos(FMath::DegreesToRadians(CentreLat)) * 100;
 	const double Y = (CentreLat - Lat) * MetresPerDegree * 100;
+	return Raise(X, Y, Height, bFast);
+}
+
+FVector APlace::Raise(double X, double Y, double Height, bool bFast) const
+{
 	const double Here = GroundAt(X, Y);
 	if (!bFast)
 	{

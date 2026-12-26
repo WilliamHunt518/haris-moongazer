@@ -60,7 +60,7 @@ private:
 	void DrawNote(const TArray<FString>& Lines, double X, double Y, const FLinearColor& Colour, float Scale = 1);
 	/** For tests, without anybody at the keyboard: -Fingers=5:Enter:0.1,7:W:3 presses keys, each after so many seconds and
 	 * for so long; 9:Gamepad_RightY:2:0.8 moves a stick or the mouse by so much, and 11:0.9/0.2:0 puts the mouse there. The log says
-	 * how long it takes from E to a picture that turns. */
+	 * how long it takes from E to a picture that turns or rolls. */
 	void PlayFingers(APlayerController& Player);
 	void Words(const FString& Text, double X, double Y, const FLinearColor& Colour, float Scale = 1);
 	void Chart(const APlace& Place);
@@ -93,7 +93,8 @@ private:
 	bool FindMouse(const APlayerController& Player, FVector2D& At) const;
 	FVector2D Pointer = FVector2D(-1);     // a test's mouse, as a part of the window
 	double Pressed = 0;                    // when a test began to turn, and which way the camera looked
-	double Before = 0;
+	FRotator Before = FRotator::ZeroRotator;
+	bool bBefore = false;
 	TArray<FFinger> Fingers;
 	double FingersFrom = 0;
 };

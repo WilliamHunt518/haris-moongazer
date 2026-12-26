@@ -91,7 +91,7 @@ A drone that is handed back is at its old height at once, because simulated dron
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| POST | `/flight/take` | `{id}` | `{token, id}`. **409** with the reason when it can't be flown |
-| POST | `/flight/stick` | `{token, forward, right, climb, turn}`, each -1 to 1 | Where the drone is, and the rest of the swarm. Send it several times a second, also when nothing is held. **410** once the drone is back with the swarm |
+| POST | `/flight/take` | `{id}` | `{token, id, limits}`, limits being `{maxSpeed, minHeight, maxHeight}`. **409** with the reason when it can't be flown |
+| POST | `/flight/stick` | `{token, forward, right, climb, turn}`, each -1 to 1 | Where the drone is, and the rest of the swarm. Send it several times a second, also when nothing is held. A stick counts for as long as it was held, also for part of a step of the simulation. **410** once the drone is back with the swarm |
 | POST | `/flight/wingmen` | `{token, count, shape}`, shape `v`, `line` or `ahead` | How many are flying |
 | POST | `/flight/give-back` | `{token}` | The task the drone goes back to |

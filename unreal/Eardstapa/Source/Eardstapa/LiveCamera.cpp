@@ -358,6 +358,7 @@ void ALiveCamera::Draw(double Now, const AVehicle* On, const AMast* Mast, const 
 	{
 		Lens->CaptureScene();
 	}
+	// Where it was in the picture, for what the page draws over it, also when that is a little ahead of HARIS (FForesight)
 	double Lat, Lng, Height;
 	Place.Whereabouts(Seat.Eye, Lat, Lng, Height);
 	Drawn->From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f, \"fov\": %.2f, \"roll\": %.2f"),

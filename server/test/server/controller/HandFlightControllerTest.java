@@ -113,6 +113,24 @@ class HandFlightControllerTest {
         assertNull(a.getTask());
     }
 
+    /** A tap counts for as long as it was, wherever in the tick it falls. */
+    @Test
+    void aTapTurnsItAsFarAsItWasLong() throws Exception {
+        take(a);
+        flights.step(a);
+        double heading = a.getHeading();
+        clock += 30;
+        flights.stick(token, Map.of("turn", 1.0));
+        clock += 50;
+        flights.stick(token, Map.of("turn", 0.0));
+        clock += (long) (1000 / sim.getTickRate()) - 80;
+        flights.step(a);
+        assertEquals(heading + 60 * 0.05, a.getHeading(), 0.01);
+        clock += (long) (1000 / sim.getTickRate());
+        flights.step(a);
+        assertEquals(heading + 60 * 0.05, a.getHeading(), 0.01);
+    }
+
     @Test
     void theSticksMoveItAndLettingGoStopsIt() throws Exception {
         take(a);

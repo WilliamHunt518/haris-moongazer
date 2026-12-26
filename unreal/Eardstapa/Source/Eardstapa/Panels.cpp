@@ -175,7 +175,7 @@ void APanels::PlayFingers(APlayerController& Player)
 			if (bDown && One.Key == EKeys::E)
 			{
 				Pressed = Now;
-				Before = 1000;
+				bBefore = false;
 			}
 			UE_LOG(LogTemp, Display, TEXT("Finger %s %s at %lld"), *One.Key.ToString(), bDown ? TEXT("down") : TEXT("up"), static_cast<int64>((FDateTime::UtcNow() - FDateTime(1970, 1, 1)).GetTotalMilliseconds()));
 			Player.InputKey(FInputKeyEventArgs::CreateSimulated(One.Key, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
@@ -469,8 +469,10 @@ void APanels::DrawHUD()
 				DrawHeadUp(At, Panes[Large]);
 				if (Pressed > 0)
 				{
-					Before = Before > 900 ? Panes[Large].Way.Yaw : Before;
-					if (FMath::Abs(FRotator::NormalizeAxis(Panes[Large].Way.Yaw - Before)) > 0.3)
+					Before = bBefore ? Before : Panes[Large].Way;
+					bBefore = true;
+					const FRotator Turned = (Panes[Large].Way - Before).GetNormalized();
+					if (FMath::Max(FMath::Abs(Turned.Yaw), FMath::Abs(Turned.Roll)) > 0.3)
 					{
 						UE_LOG(LogTemp, Display, TEXT("The picture turned %.0f ms after the key"), (FPlatformTime::Seconds() - Pressed) * 1000);
 						Pressed = 0;

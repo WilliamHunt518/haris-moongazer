@@ -33,6 +33,8 @@ public:
 	/** Where something is that flies Height metres above the ground at Lat, Lng. HARIS keeps a jet at its height above whatever is
 	    under it; bFast is for one, and evens out the hills, which it would jump over otherwise. */
 	FVector Locate(double Lat, double Lng, double Height, bool bFast = false) const;
+	/** The same for a point that is known in centimetres. */
+	FVector Raise(double X, double Y, double Height, bool bFast) const;
 
 	/** The other way round: the latitude, longitude and metres above the ground of a point. */
 	void Whereabouts(const FVector& At, double& Lat, double& Lng, double& Height) const;

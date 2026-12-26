@@ -76,6 +76,8 @@ public class HandFlightController extends AbstractController {
         List<Wingman> wing = new ArrayList<>();
         double wingHeading;                  // follows the drone's heading, not as fast
         double[] stick = new double[4];      // forward, right, climb (m/s), turn (deg/s)
+        double[] held = new double[4];       // the same times how many ms each was held since the last tick
+        long heldAt, tickAt;                 // ms: counted until, and the last tick
         long stickAt, startedMs;
         double startedAt, distance, nextSwarmLog, nextPathLog;
         boolean jet;
@@ -131,7 +133,7 @@ public class HandFlightController extends AbstractController {
         f.jet = "jet".equals(a.getCraft());
         f.token = UUID.randomUUID().toString();
         f.wingHeading = a.getHeading();
-        f.stickAt = f.startedMs = now();
+        f.stickAt = f.heldAt = f.tickAt = f.startedMs = now();
         f.startedAt = state.getTime();
         f.completedBefore = state.getCompletedTasks().size();
         f.nextSwarmLog = f.startedAt + SWARM_LOG_S;
@@ -140,7 +142,7 @@ public class HandFlightController extends AbstractController {
         LOGGER.info(String.format("%s; HFTAKE; Operator takes over a drone (id, task it leaves, lat, lng, height); %s; %s; %s; %s; %s;",
                 state.getTime(), id, f.taskId, a.getCoordinate().getLatitude(), a.getCoordinate().getLongitude(), a.getAltitude()));
         logSwarm("take-over");
-        return Map.of("token", f.token, "id", id);
+        return Map.of("token", f.token, "id", id, "limits", Map.of("maxSpeed", maxSpeed, "minHeight", minHeight, "maxHeight", maxHeight));
     }
 
     private static String cannotTake(Agent a) {
@@ -210,6 +212,7 @@ public class HandFlightController extends AbstractController {
         if (gap > LATE_MS && f.stickAt != f.startedMs)
             LOGGER.info(String.format("%s; HFLATE; The page's controls came late (id, ms since the last, sticks let go meanwhile); %s; %s; %s;",
                     simulator.getState().getTime(), f.agent.getId(), gap, gap > STICK_MS));
+        hold(f);
         f.stickAt = now();
         f.stick[0] = number(body.get("forward"), 0, -1, 1) * maxSpeed;
         f.stick[1] = number(body.get("right"), 0, -1, 1) * maxSpeed;
@@ -350,6 +353,27 @@ public class HandFlightController extends AbstractController {
         }
     }
 
+    /** Counts how long the sticks have been held as they are, up to now. */
+    private void hold(Flight f) {
+        long now = now(), until = Math.min(now, f.stickAt + STICK_MS);
+        for (int i = 0; i < 4; i++) f.held[i] += f.stick[i] * Math.max(0, until - f.heldAt);
+        f.heldAt = now;
+    }
+
+    /**
+     * The sticks on average since the last tick. A tick is long for a finger: with only what is held at its moment, a tap
+     * would turn the drone by a whole tick's worth or not at all.
+     */
+    private double[] held(Flight f) {
+        hold(f);
+        long time = f.heldAt - f.tickAt;
+        double[] s = new double[4];
+        for (int i = 0; i < 4; i++) s[i] = time > 0 && time < LATE_MS ? f.held[i] / time : now() - f.stickAt > STICK_MS ? 0 : f.stick[i];
+        f.held = new double[4];
+        f.tickAt = f.heldAt;
+        return s;
+    }
+
     /** Moves the drone if it is the one being flown. */
     public synchronized boolean step(AgentVirtual a) {
         Flight f = flight;
@@ -360,7 +384,7 @@ public class HandFlightController extends AbstractController {
             if (w != null) follow(f, w, dt);
             return w != null;
         }
-        double[] s = now() - f.stickAt > STICK_MS ? new double[4] : f.stick;
+        double[] s = held(f);
         if (f.jet) return jet(f, a, s, dt);
         double heading = a.getHeading() + s[3] * dt, h = Math.toRadians(heading);
         double push = Math.min(1, maxSpeed / Math.max(maxSpeed, Math.hypot(s[0], s[1])));      // a diagonal is no faster

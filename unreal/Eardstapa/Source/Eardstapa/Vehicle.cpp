@@ -213,9 +213,9 @@ void AVehicle::SetSearchlight(double Down)
 	}
 }
 
-void AVehicle::MoveTo(const FVector& Where, double Yaw, double Time, const TOptional<double>& Roll)
+void AVehicle::MoveTo(const FVector& Where, double Yaw, double Height, double Time, const TOptional<double>& Roll)
 {
-	const FNews Now{ Time, Where, Yaw, Roll, FPlatformTime::Seconds() };
+	const FNews Now{ Time, Where, Yaw, Roll, FPlatformTime::Seconds(), Height };
 	if (!News.IsEmpty() && Time == News.Last().Time && FVector::Dist(Where, News.Last().At) < 3000)
 	{
 		// HARIS may have been asked just while it was moving things. What didn't move the first time had still to be moved;
@@ -224,6 +224,10 @@ void AVehicle::MoveTo(const FVector& Where, double Yaw, double Time, const TOpti
 		if (!bMoved || Now.Came - News.Last().Came > 0.5)
 		{
 			News.Last() = Now;
+			if (Foresight)
+			{
+				Foresight->News(Told(), Time);
+			}
 		}
 		return;
 	}
@@ -237,8 +241,70 @@ void AVehicle::MoveTo(const FVector& Where, double Yaw, double Time, const TOpti
 		News.Empty();
 		Pace = FVector::ZeroVector;
 		SetActorLocationAndRotation(Where, FRotator(0, Yaw, 0));
+		True = Seen = GetActorTransform();
 	}
 	News.Add(Now);
+	if (Foresight)
+	{
+		if (bJump)
+		{
+			Foresight->Begin(What, Told(), Time, Time);
+		}
+		Foresight->News(Told(), Time);
+	}
+}
+
+FMotion AVehicle::Told() const
+{
+	FMotion Motion;
+	const FNews& Now = News.Last();
+	Motion.At = FVector2D(Now.At);
+	Motion.Height = Now.Height;
+	Motion.Yaw = Now.Yaw;
+	Motion.Bank = Now.Roll.Get(0);
+	if (News.Num() > 1)
+	{
+		const FNews& Was = News.Last(1);
+		const double Seconds = FMath::Max(0.01, Now.Time - Was.Time);
+		Motion.Going = FVector2D(Now.At - Was.At) / 100 / Seconds;
+		Motion.Climb = (Now.Height - Was.Height) / Seconds;
+	}
+	return Motion;
+}
+
+void AVehicle::Steer(const FSticks& Sticks, const Handling::FLimits& Limits)
+{
+	if (!Foresight && !News.IsEmpty() && Clock)
+	{
+		Foresight = MakeUnique<FForesight>();
+		Foresight->Begin(What, Told(), News.Last().Time, Clock->Present());
+	}
+	bSteered = Foresight.IsValid();
+	if (Foresight)
+	{
+		Foresight->Hold(Sticks, Limits);
+	}
+}
+
+void AVehicle::Beside(AVehicle* One)
+{
+	if (Leader.Get() != One)
+	{
+		if (Leader.IsValid())
+		{
+			RemoveTickPrerequisiteActor(Leader.Get());
+		}
+		Leader = One;
+		if (One)
+		{
+			AddTickPrerequisiteActor(One);
+		}
+	}
+}
+
+void AVehicle::Truly(bool bIs)
+{
+	SetActorTransform(bIs ? True : Seen);
 }
 
 void AVehicle::Tick(float DeltaSeconds)
@@ -262,6 +328,34 @@ void AVehicle::Tick(float DeltaSeconds)
 		{
 			Roll = FMath::Lerp(A.Roll.Get(B.Roll.GetValue()), B.Roll.GetValue(), Along);
 		}
+		True = GetActorTransform();
+		if (Foresight)
+		{
+			Share = FMath::Clamp(Share + (bSteered ? 1 : -1) * DeltaSeconds / 0.5, 0.0, 1.0);
+			if (!bSteered)
+			{
+				Foresight->Hold(FSticks(), Handling::FLimits());
+			}
+			const FMotion& Ahead = Foresight->Advance(Clock->Present(), DeltaSeconds, Clock->Speed());
+			const double Much = FMath::SmoothStep(0.0, 1.0, Share);
+			// A truck or a boat keeps to the ground or the water, as HARIS's height is always 0 there
+			const FVector At = Ground.IsValid() ? Ground->Raise(Ahead.At.X, Ahead.At.Y, Ahead.Height, What == FAttitude::Jet) : FVector(Ahead.At, True.GetLocation().Z);
+			const double Way = True.Rotator().Yaw;
+			SetActorLocationAndRotation(FMath::Lerp(True.GetLocation(), At, Much), FRotator(0, Way + FMath::FindDeltaAngleDegrees(Way, Ahead.Yaw) * Much, 0));
+			if (Roll.IsSet())
+			{
+				Roll = FMath::Lerp(Roll.GetValue(), Ahead.Bank, Much);
+			}
+			if (Share <= 0)
+			{
+				Foresight.Reset();
+			}
+		}
+		else if (Leader.IsValid() && Leader->Foresight)
+		{
+			SetActorLocation(True.GetLocation() + Leader->Seen.GetLocation() - Leader->True.GetLocation());
+		}
+		Seen = GetActorTransform();
 	}
 	if (DeltaSeconds > 0)
 	{

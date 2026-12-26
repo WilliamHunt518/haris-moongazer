@@ -29,6 +29,7 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-BackFps=` | Another number while another program is in front, such as the browser |
 | `-CameraFps=30` | The pictures a second of a large camera |
 | `-Without=trees` | Leaves out `ground`, `trees`, `buildings` or `roads`, to see what each costs |
+| `-NoPrediction` | When flying from the window, wait for HARIS instead of [showing the pilot's own movement at once](#from-a-key-to-the-picture) |
 | `-Free` | Start with the free view instead of [the cameras](#the-window) |
 | `-Shots=<folder>` | A picture of the window every 3 seconds, whatever it shows |
 | `-Minimised` | Start with the window minimised |
@@ -69,7 +70,23 @@ Click a vehicle on the map, or make its camera the large one, and press F or Ent
 
 A gamepad works like a drone's remote: left stick climbs and turns, right stick moves. A, B, X and Y are P, I, M and L. The shoulder buttons tilt, the cross up and down changes the number of wingmen and right their places, Menu takes and View hands back.
 
-It asks HARIS for the same as the flying page does ([how](../docs/hand-flight.md)), so the same rules hold: one flight at a time, and when somebody else has it, the window says what HARIS answers. From a key to a picture that turns takes about 0.3 s, here as on the page (12 tries here, 234 to 401 ms; 12 there, of which 9 could be measured, 231 to 366 ms). Most of that is HARIS, which moves the vehicles five times a second.
+It asks HARIS for the same as the flying page does ([how](../docs/hand-flight.md)), so the same rules hold: one flight at a time, and when somebody else has it, the window says what HARIS answers.
+
+#### From a key to the picture
+
+HARIS moves the vehicles, and its news takes about 0.3 s to come back. So the window works out from the keys, by HARIS's own rules, where the vehicle will be, and shows that at once. It compares each news from HARIS with what it showed for that moment and eases the difference away, so the two never drift apart. HARIS stays the truth.
+
+| Turn key to a picture that turns, middle of 14 tries (least to most) | At once | `-NoPrediction` |
+|---|---|---|
+| Drone | 68 ms (67 to 68) | 351 ms (268 to 468) |
+| Jet, from its cockpit, which tilts first | 102 ms (101 to 155) | 319 ms (268 to 435) |
+| Jet, from its nose, which has to turn | 301 ms (268 to 335) | 501 ms (434 to 562) |
+
+- **How far off it is:** a turning drone up to 6° for a moment, a jet at 90 m/s up to 1.3 m. Neither jumped.
+- **At a shore** only HARIS knows that a boat can't go on. The boat goes 2 to 3 m too far, once, and eases back. The height limits are known beforehand, and nothing shows there.
+- **Wingmen** are drawn as far ahead as the pilot, or the formation would look wrong. For a drone at 10 m/s that is about 3 m.
+- **Scans** and what they report come from where HARIS has everybody. A live picture reports where it was drawn from, so that the names on the flying page stay on the vehicles.
+- **Flying from the page** is as before: about 0.3 s.
 
 This has been tested only with simulated input, inside Eardstapa: `-Fingers=14:Tab:0.1,15:Enter:0.1,18:W:9` presses each key after so many seconds and for so long. `Panels.h` says how to move the mouse and the sticks.
 
@@ -196,6 +213,8 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Panels.cpp` | The window while cameras are on: their pictures, a map and figures |
 | `Flying.cpp` | Flying from the window: keys, mouse and gamepad, and what is asked of HARIS |
+| `Foresight.cpp` | Shows the pilot's own movement at once and keeps it with HARIS |
+| `Handling.cpp` | How a flown vehicle answers the sticks: HARIS's rules again |
 | `Viewer.cpp` | The free view of the window: its mouse and keys, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
 | `Jet.cpp` | The crewed jet, its cockpit and head-up display, and its uncrewed wingman |
@@ -444,9 +463,9 @@ On the laptop, 500 pictures took 10 seconds (49 a second), or 19 seconds with `-
 
 ## Where a flight model would go
 
-HARIS moves the vehicles, and Eardstapa only shows it. What it adds for the eye, leaning into bends and how fast the rotors turn, is all in `FAttitude` (`Attitude.h`): it takes the speed and turn rate each frame and gives back a lean and a rotor speed. Everything else asks it.
+HARIS moves the vehicles, and Eardstapa only shows it. `Handling.cpp` has the same rules once more, to show [the pilot's own movement at once](#from-a-key-to-the-picture). What it adds for the eye, leaning into bends and how fast the rotors turn, is all in `FAttitude` (`Attitude.h`): it takes the speed and turn rate each frame and gives back a lean and a rotor speed. Everything else asks it.
 
-- **In HARIS**, the better place, as the swarm, the page and the scans then agree: replace how `HandFlightController.java` and `AgentVirtual.java` turn sticks and tasks into movement. Send `pitch` and `roll` with each vehicle in `/companion/update`, and have `FAttitude` use them instead of its guess.
+- **In HARIS**, the better place, as the swarm, the page and the scans then agree: replace how `HandFlightController.java` and `AgentVirtual.java` turn sticks and tasks into movement. Send `pitch` and `roll` with each vehicle in `/companion/update`, and have `FAttitude` use them instead of its guess. Then put the same model into `Handling::Step`; until that is done, `FForesight` pulls what is shown back to HARIS, or use `-NoPrediction`.
 - **Here**, only for show: give `FAttitude` a fuller model with the same `Follow`, `Lean` and `Spin`. It must not move the vehicle, or scans would no longer come from where HARIS says.
 
 ## Windermere

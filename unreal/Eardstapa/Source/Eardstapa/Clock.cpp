@@ -42,6 +42,11 @@ void FClock::News(double Time, double InRate)
 	Behind = FMath::Clamp(Most(Waits, Now, 3) + 0.01, 0.03, 1.0);
 }
 
+double FClock::Present() const
+{
+	return FMath::Min(Lead + Rate * FPlatformTime::Seconds(), Last + 0.5 * Rate);
+}
+
 double FClock::Now(double Seconds)
 {
 	if (Frame != GFrameCounter)

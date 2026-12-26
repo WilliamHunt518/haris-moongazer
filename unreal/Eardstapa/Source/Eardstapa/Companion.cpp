@@ -1,5 +1,7 @@
 #include "Companion.h"
 
+#include "Misc/ScopeExit.h"
+
 #include "Cockpit.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Clock.h"
@@ -454,9 +456,14 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		Vehicle->Keep(Clock);
 		double Roll = 0;
 		const bool bRoll = V->TryGetNumberField(TEXT("roll"), Roll);
-		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height")), Vehicle->Kind() == FAttitude::Jet), V->GetNumberField(TEXT("heading")) - 90, Time, bRoll ? TOptional<double>(Roll) : TOptional<double>());
+		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height")), Vehicle->Kind() == FAttitude::Jet), V->GetNumberField(TEXT("heading")) - 90, V->GetNumberField(TEXT("height")), Time, bRoll ? TOptional<double>(Roll) : TOptional<double>());
 	}
 	Flown = Pilots;
+	const TObjectPtr<AVehicle>* Leader = Vehicles.Find(Flown);
+	for (const auto& [Id, Vehicle] : Vehicles)
+	{
+		Vehicle->Beside(Leader && Vehicle->IsWingman() ? Leader->Get() : nullptr);
+	}
 	for (auto It = Vehicles.CreateIterator(); It; ++It)
 	{
 		if (!Seen.Contains(It.Key()))
@@ -855,6 +862,23 @@ void ACompanion::TakeScan(const TSharedPtr<FJsonObject>& Scan)
 	const FRotator Down(-90, Scan->GetNumberField(TEXT("heading")) - 90, 0);
 	TArray<FColor> Pixels;
 	const TObjectPtr<AVehicle>* Own = Vehicles.Find(Scan->GetStringField(TEXT("agent")));
+	// HARIS keeps this one, so everybody has to be where HARIS has them, also somebody who is shown ahead of that
+	for (const auto& [Other, Vehicle] : Vehicles)
+	{
+		const FVector Shown = Vehicle->GetActorLocation();
+		Vehicle->Truly(true);
+		if (Other == Flown || Vehicle->IsWingman())
+		{
+			UE_LOG(LogHaris, Verbose, TEXT("For scan %s, %s is put back %.2f m to where HARIS has it"), *Scan->GetStringField(TEXT("id")), *Other, FVector::Dist(Shown, Vehicle->GetActorLocation()) / 100);
+		}
+	}
+	ON_SCOPE_EXIT
+	{
+		for (const auto& [Other, Vehicle] : Vehicles)
+		{
+			Vehicle->Truly(false);
+		}
+	};
 	if (!Photograph(Eye, Down, Own ? Own->Get() : nullptr, Own ? (*Own)->Going() : FVector::ZeroVector, Own ? (*Own)->Swinging() : 0, Width, Height, FMath::FRand() * 6000, Pixels))
 	{
 		return; // HARIS shows the scenario's own image after 10 seconds

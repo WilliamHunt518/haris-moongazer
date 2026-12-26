@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Handling.h"
 #include "InputCoreTypes.h"
 
 class ACompanion;
@@ -42,13 +43,10 @@ public:
 
 private:
 	struct FLook { double Tilt = 25, Pan = 0, Zoom = 1; };
-	struct FSticks
-	{
-		double Forward = 0, Right = 0, Climb = 0, Turn = 0;
-		bool operator==(const FSticks& O) const { return FMath::IsNearlyEqual(Forward, O.Forward, 0.02) && FMath::IsNearlyEqual(Right, O.Right, 0.02) && FMath::IsNearlyEqual(Climb, O.Climb, 0.02) && FMath::IsNearlyEqual(Turn, O.Turn, 0.02); }
-	};
 
 	void Send(const FSticks& Sticks);
+	/** The vehicle that is shown answers the sticks at once, or no longer. */
+	void Show(const FSticks* Sticks);
 	void SetWing(int32 Many, int32 Where);
 	void Turn(double Right, double Down);
 	void Over();
@@ -73,6 +71,8 @@ private:
 	bool bDragging = false;
 	double Clicked = 0;
 
+	bool bAhead = true;      // -NoPrediction
+	Handling::FLimits Limits;
 	FSticks Sent;
 	double SentAt = 0;
 	double Waiting = 0;      // since when an answer is awaited, or 0
