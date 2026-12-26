@@ -278,6 +278,9 @@ void ALiveCamera::Show(const FString& Agent, TArray<FPane>& To) const
 		Pane.Style = Feed->Wish.Style;
 		Pane.bSmall = Feed->Wish.Width <= 640;
 		Pane.Dark = Dark;
+		Pane.View = View;
+		Pane.Way = Seat.Way;
+		Pane.Field = Seat.Field;
 	}
 }
 

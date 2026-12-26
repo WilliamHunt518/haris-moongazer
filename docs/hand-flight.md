@@ -2,6 +2,8 @@
 
 In a scenario with a `handFlight` block, the operator can take one simulated drone out of the swarm, fly it with its camera view, and hand it back. HARIS carries on with the others. Up to three drones can fly along as wingmen. Try it with `SwarmPilot_Demo.json`.
 
+It can also be flown from [Eardstapa's own window](../unreal/README.md#flying-from-the-window), without the browser.
+
 Real drones have their own manual control, on the [drone screen](real-vehicles.md).
 
 ## Using it

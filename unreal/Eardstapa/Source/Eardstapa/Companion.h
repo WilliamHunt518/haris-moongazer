@@ -56,10 +56,12 @@ public:
 	/** Every frame: whether somebody sees those, which HARIS has to be asked for. */
 	void Inquire(bool bSeen);
 
-private:
+	/** Asks HARIS something; the answer comes in a later frame, with status 0 when there was none. */
 	using FAnswer = TFunction<void(int32 Status, const TSharedPtr<FJsonObject>& Body)>;
 
 	void Ask(const FString& Verb, const FString& Path, const FString& Body, FAnswer Answer);
+
+private:
 	void Connect();
 	void ReadWorld(const TSharedPtr<FJsonObject>& World);
 	AActor* MakeMarker(bool bReal);

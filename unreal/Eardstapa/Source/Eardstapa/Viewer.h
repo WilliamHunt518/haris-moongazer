@@ -30,6 +30,8 @@ public:
 
 	/** The line at the bottom of the window, or nothing. */
 	FString Help(bool bPanels) const;
+	bool IsHelping() const { return bHelp; }
+	const FString& Followed() const { return Follow; }
 
 private:
 	void Choose(class APlayerController& Player, const TMap<FString, TObjectPtr<AVehicle>>& Vehicles);

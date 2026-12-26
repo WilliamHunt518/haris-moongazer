@@ -48,13 +48,39 @@ While a page of HARIS shows live cameras, the window shows the same pictures, st
 
 They come before the noise and the compression, so they are a little cleaner than on the pages.
 
-## Keys
+### Flying from the window
 
-In the Eardstapa window, those from the right mouse button on in the free view only:
+Click a vehicle on the map, or make its camera the large one, and press F or Enter. In the free view: click the vehicle or Tab to it, then Enter. The pilot's camera becomes the large picture, with "You are flying UAV-3" above it, and with heading, horizon, speed and height over the nose and cockpit views (the jet's cockpit has its own). No browser is needed for it.
+
+![Flying from the window](../docs/images/eardstapa/window-flying.jpg)
 
 | | |
 |---|---|
-| H | Show or hide the keys |
+| W A S D, or arrows | Move (a jet: W S throttle, A D bank; a boat or truck: W S drive) |
+| Q E | Turn, bank or steer |
+| R F, or Page Up and Down | Climb and descend |
+| T G; drag, wheel, double click on the large picture | Tilt; turn the camera, zoom, look ahead again |
+| P, I, M | The next camera; the next style; the same camera in a second style |
+| L | Searchlight |
+| 0 to 3, B, C | Wingmen; the next places for them (V on the page); their cameras |
+| Click on another vehicle, Enter | Hand this one back and take that one |
+| V | The free view. The vehicle stops and hovers meanwhile |
+| Esc | Hand back |
+
+A gamepad works like a drone's remote: left stick climbs and turns, right stick moves. A, B, X and Y are P, I, M and L. The shoulder buttons tilt, the cross up and down changes the number of wingmen and right their places, Menu takes and View hands back.
+
+It asks HARIS for the same as the flying page does ([how](../docs/hand-flight.md)), so the same rules hold: one flight at a time, and when somebody else has it, the window says what HARIS answers. From a key to a picture that turns takes about 0.3 s, here as on the page (12 tries here, 234 to 401 ms; 12 there, of which 9 could be measured, 231 to 366 ms). Most of that is HARIS, which moves the vehicles five times a second.
+
+This has been tested only with simulated input, inside Eardstapa: `-Fingers=14:Tab:0.1,15:Enter:0.1,18:W:9` presses each key after so many seconds and for so long. `Panels.h` says how to move the mouse and the sticks.
+
+## Keys
+
+In the Eardstapa window while nobody flies from it, those from the right mouse button on in the free view only:
+
+| | |
+|---|---|
+| H | Show or hide the keys, also while flying |
+| F or Enter | Fly the vehicle of the large camera, or the one clicked on the map |
 | Click on a small camera | Make it the large one |
 | V | The cameras, or the free view |
 | Right mouse button, held | Look around; round the vehicle, when following one |
@@ -63,6 +89,7 @@ In the Eardstapa window, those from the right mouse button on in the free view o
 | Click, or Tab | Follow a vehicle, or the next one (Shift+Tab the one before) |
 | P | The next view of the followed vehicle: `around`, `chase`, `cockpit`, `nose`, `down` |
 | F | Stop following |
+| Enter | Fly the followed vehicle |
 
 On the flying page in the browser, those that need Eardstapa ([the others](../docs/hand-flight.md)):
 
@@ -168,6 +195,7 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Mast.cpp` | The camera on a mast at the hub |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Panels.cpp` | The window while cameras are on: their pictures, a map and figures |
+| `Flying.cpp` | Flying from the window: keys, mouse and gamepad, and what is asked of HARIS |
 | `Viewer.cpp` | The free view of the window: its mouse and keys, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
 | `Jet.cpp` | The crewed jet, its cockpit and head-up display, and its uncrewed wingman |
@@ -439,7 +467,7 @@ The second place, for `SeaAirLand/Windermere.json`: the lake at Bowness with Bel
 - **Thermal pictures are stand-ins**, not physics. Night vision is only a look as well.
 - **The helicopter, the boat and the truck are made of simple shapes**, and inside they have only what the pilot or driver needs.
 - **How the drones lean is for the eye**: HARIS moves them simply.
-- **The window's own mouse and keys** have had little testing by a person; the flying page is tested with made-up mouse and keys.
+- **The window's own mouse and keys** have had little testing by a person, and flying from it none; the flying page is tested with made-up mouse and keys.
 - **No sound.** And sunset, when sun and moon are both lit, hasn't been measured for speed.
 
 ## For Unreal's own Landscape later

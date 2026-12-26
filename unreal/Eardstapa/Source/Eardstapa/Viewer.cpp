@@ -238,12 +238,12 @@ FString AViewer::Help(bool bPanels) const
 {
 	if (bHelp && bPanels)
 	{
-		return TEXT("Click a small picture to make it the large one   |   V look around freely   |   H hide this");
+		return TEXT("Click a small picture to make it the large one   |   F or Enter to fly the one that is shown, or that you clicked on the map   |   V look around freely   |   H hide this");
 	}
 	if (bHelp)
 	{
 		return (Follow.IsEmpty() ? FString(TEXT("W A S D move, E Q up and down, Shift faster")) : TEXT("Following ") + Follow + TEXT(", P the next view (") + Views[View] + TEXT("), F stop"))
-			+ TEXT("   |   right drag to look, wheel to zoom   |   click a vehicle or Tab to follow it   |   V the cameras   |   H hide this");
+			+ TEXT("   |   right drag to look, wheel to zoom   |   click a vehicle or Tab to follow it, Enter to fly it   |   V the cameras   |   H hide this");
 	}
 	return bHint && FPlatformTime::Seconds() - Began < 12 ? FString(TEXT("H for help")) : FString();
 }

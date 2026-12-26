@@ -8,6 +8,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Flying.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -36,6 +37,27 @@ void APanels::BeginPlay()
 	bWanted = !FParse::Param(FCommandLine::Get(), TEXT("Free")) && !FParse::Value(FCommandLine::Get(), TEXT("Follow="), Any) && !FParse::Value(FCommandLine::Get(), TEXT("View="), Any)
 		&& !FParse::Value(FCommandLine::Get(), TEXT("Film="), Any);
 	FParse::Value(FCommandLine::Get(), TEXT("Shots="), Shots);
+	FString Play;
+	FParse::Value(FCommandLine::Get(), TEXT("Fingers="), Play, false);
+	TArray<FString> Each;
+	Play.ParseIntoArray(Each, TEXT(","));
+	for (const FString& One : Each)
+	{
+		TArray<FString> Of;
+		if (One.ParseIntoArray(Of, TEXT(":")) >= 3)
+		{
+			FFinger& Finger = Fingers.AddDefaulted_GetRef();
+			Finger.From = FCString::Atod(*Of[0]);
+			Finger.Key = FKey(*Of[1]);
+			Finger.To = Finger.From + FCString::Atod(*Of[2]);
+			Finger.Much = Of.Num() > 3 ? FCString::Atod(*Of[3]) : 1;
+			FString Left, Right;
+			if (Of[1].Split(TEXT("/"), &Left, &Right))
+			{
+				Finger.At = FVector2D(FCString::Atod(*Left), FCString::Atod(*Right));
+			}
+		}
+	}
 	Look = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Panel.Panel"), nullptr, LOAD_NoWarn);
 }
 
@@ -62,19 +84,54 @@ void APanels::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	PlayFingers(*Player);
+	if (Companion && !Flying)
+	{
+		Flying = MakeShared<FFlying>(Companion);
+	}
+	const bool bWasFlying = Flying && Flying->IsFlying();
 	if (Player->WasInputKeyJustPressed(EKeys::V))
 	{
 		bWanted = !bWanted;
 	}
 	FVector2D Mouse;
-	if (AreShown() && Player->WasInputKeyJustPressed(EKeys::LeftMouseButton) && Player->GetMousePosition(Mouse.X, Mouse.Y))
+	if (AreShown() && Player->WasInputKeyJustPressed(EKeys::LeftMouseButton) && FindMouse(*Player, Mouse))
 	{
 		for (const auto& [At, Id] : Spots)
 		{
 			if (At.IsInside(Mouse))
 			{
 				Chosen = Id;
+				Picked.Empty();
 			}
+		}
+		double Nearest = 25; // pixels
+		for (const auto& [At, Id] : Dots)
+		{
+			if (FVector2D::Distance(At, Mouse) < Nearest)
+			{
+				Nearest = FVector2D::Distance(At, Mouse);
+				Picked = Id;
+			}
+		}
+	}
+	if (Flying)
+	{
+		const AViewer* Viewer = Cast<AViewer>(GetOwningPawn());
+		const FString Which = AreShown() ? (Picked.IsEmpty() ? Showing : Picked) : Viewer ? Viewer->Followed() : FString();
+		// F climbs down while one flies, and in the free view it stops following
+		if (Player->WasInputKeyJustPressed(EKeys::Enter) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right) || (Player->WasInputKeyJustPressed(EKeys::F) && AreShown() && !Flying->IsFlying()))
+		{
+			Flying->Take(Which);
+		}
+		FVector2D Over;
+		Flying->Tick(*Player, AreShown() && bWasFlying, FindMouse(*Player, Over) && Here.bIsValid && Here.IsInside(Over));
+		if (Flying->Id() != Flew)
+		{
+			Flew = Flying->Id();
+			Chosen.Empty(); // the pilot's picture becomes the large one
+			Picked.Empty();
+			bWanted |= !Flew.IsEmpty();
 		}
 	}
 	if (!Shots.IsEmpty() && Now >= NextShot)
@@ -85,6 +142,131 @@ void APanels::Tick(float DeltaSeconds)
 	if (Companion)
 	{
 		Companion->Inquire(AreShown());
+	}
+}
+
+void APanels::PlayFingers(APlayerController& Player)
+{
+	if (Fingers.IsEmpty() || !Companion || Companion->Everybody().IsEmpty())
+	{
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	FingersFrom = FingersFrom > 0 ? FingersFrom : Now;
+	for (FFinger& One : Fingers)
+	{
+		// Also when a slow frame was longer than the whole press
+		const bool bDown = Now - FingersFrom >= One.From && (Now - FingersFrom < One.To || (!One.bDown && !One.bDone));
+		One.bDone |= bDown;
+		if (One.At.X >= 0)
+		{
+			Pointer = Now - FingersFrom >= One.From ? One.At : Pointer;
+			continue;
+		}
+		if (One.Key.IsAxis1D() && (bDown || One.bDown))
+		{
+			One.bDown = bDown;
+			Player.InputKey(FInputKeyEventArgs::CreateSimulated(One.Key, IE_Axis, bDown ? One.Much : 0, 1, INPUTDEVICEID_NONE, false, Player.GetLocalPlayer() ? Player.GetLocalPlayer()->ViewportClient->Viewport : nullptr));
+			continue;
+		}
+		if (bDown != One.bDown)
+		{
+			One.bDown = bDown;
+			if (bDown && One.Key == EKeys::E)
+			{
+				Pressed = Now;
+				Before = 1000;
+			}
+			UE_LOG(LogTemp, Display, TEXT("Finger %s %s at %lld"), *One.Key.ToString(), bDown ? TEXT("down") : TEXT("up"), static_cast<int64>((FDateTime::UtcNow() - FDateTime(1970, 1, 1)).GetTotalMilliseconds()));
+			Player.InputKey(FInputKeyEventArgs::CreateSimulated(One.Key, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
+		}
+	}
+}
+
+bool APanels::FindMouse(const APlayerController& Player, FVector2D& At) const
+{
+	if (Pointer.X >= 0)
+	{
+		int32 Wide = 0, Tall = 0;
+		Player.GetViewportSize(Wide, Tall);
+		At = Pointer * FVector2D(Wide, Tall);
+		return true;
+	}
+	return Player.GetMousePosition(At.X, At.Y);
+}
+
+void APanels::DrawNote(const TArray<FString>& Lines, double X, double Y, const FLinearColor& Colour, float Scale)
+{
+	for (const FString& Line : Lines)
+	{
+		float Long = 0, High = 0;
+		GetTextSize(Line, Long, High, GEngine->GetMediumFont(), Scale);
+		DrawRect(FLinearColor(0.01f, 0.03f, 0.05f, 0.7f), X - Long / 2 - 12, Y - 4, Long + 24, High + 8);
+		Words(Line, X - Long / 2, Y, Colour, Scale);
+		Y += High + 8;
+	}
+}
+
+void APanels::DrawHeadUp(const FBox2D& At, const FPane& Pane)
+{
+	const FFlying::FReply& Is = Flying->Reply();
+	const bool bCockpit = Pane.View == EView::Cockpit;
+	if ((!bCockpit && Pane.View != EView::Nose) || (bCockpit && Is.Aircraft == TEXT("jet"))) // which has a glass of its own
+	{
+		return;
+	}
+	const FLinearColor Green(0.2f, 1, 0.45f, 1), Edge(0, 0.03f, 0.02f, 0.6f);
+	const double Unit = At.GetSize().X / 1000; // the page's drawing is 1000 wide too
+	const FVector2D Middle = At.GetCenter();
+	const auto Line = [&](const FVector2D& A, const FVector2D& B, double Thick)
+	{
+		if (At.IsInside(A) && At.IsInside(B))
+		{
+			DrawLine(A.X, A.Y, B.X, B.Y, Edge, Thick + 2); // or it is lost in a pale sky
+			DrawLine(A.X, A.Y, B.X, B.Y, Green, Thick);
+		}
+	};
+	const auto Centred = [&](const FString& Text, double X, double Y, float Scale)
+	{
+		float Long = 0, High = 0;
+		GetTextSize(Text, Long, High, GEngine->GetMediumFont(), Scale);
+		Words(Text, X - Long / 2 + 1, Y - High / 2 + 1, Edge, Scale);
+		Words(Text, X - Long / 2, Y - High / 2, Green, Scale);
+	};
+	// The way the vehicle points, also while one looks to the side
+	const TObjectPtr<AVehicle>* Vehicle = Companion->Everybody().Find(Pane.Agent);
+	const double Heading = Vehicle ? FRotator::ClampAxis((*Vehicle)->GetActorRotation().Yaw + 90) : Is.Heading, Tape = At.Min.Y + 122 * Unit;
+	for (int32 Mark = FMath::CeilToInt32((Heading - 45) / 10) * 10; Mark <= Heading + 45; Mark += 10)
+	{
+		const double X = Middle.X + (Mark - Heading) * 4 * Unit;
+		const int32 Name = (Mark % 360 + 360) % 360;
+		Line(FVector2D(X, Tape - (Name % 30 == 0 ? 12 : 6) * Unit), FVector2D(X, Tape), 1.5);
+		if (Name % 30 == 0)
+		{
+			Centred(Name % 90 == 0 ? FString::Chr(TEXT("NESW")[Name / 90]) : FString::FromInt(Name), X, Tape - 24 * Unit, 1);
+		}
+	}
+	Line(FVector2D(Middle.X, Tape + 4 * Unit), FVector2D(Middle.X - 6 * Unit, Tape + 13 * Unit), 1.5);
+	Line(FVector2D(Middle.X, Tape + 4 * Unit), FVector2D(Middle.X + 6 * Unit, Tape + 13 * Unit), 1.5);
+	// The horizon, that goes with the camera
+	const double Above = 500 * Unit * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Pane.Way.GetNormalized().Pitch, -80.0, 80.0))) / FMath::Tan(FMath::DegreesToRadians(Pane.Field / 2.0));
+	const double Roll = FMath::DegreesToRadians(-Pane.Way.Roll);
+	const auto Tipped = [&](double X, double Y) { return Middle + FVector2D(X * FMath::Cos(Roll) - Y * FMath::Sin(Roll), X * FMath::Sin(Roll) + Y * FMath::Cos(Roll)); };
+	for (const double Side : { -1.0, 1.0 })
+	{
+		Line(Tipped(Side * 215 * Unit, Above), Tipped(Side * 400 * Unit, Above), 2);
+		Line(Middle + FVector2D(Side * 10 * Unit, 0), Middle + FVector2D(Side * 30 * Unit, 0), 1.5);
+	}
+	Line(Middle + FVector2D(0, -18 * Unit), Middle + FVector2D(0, -10 * Unit), 1.5);
+	if (bCockpit && !Is.Aircraft.IsEmpty() && Is.Aircraft != TEXT("drone")) // its panel has them
+	{
+		return;
+	}
+	for (const auto& [X, Name, Value] : { MakeTuple(-162.0, TEXT("m/s"), FString::Printf(TEXT("%.1f"), Is.Speed)), MakeTuple(162.0, TEXT("m high"), FString::Printf(TEXT("%.0f"), Is.Height)) })
+	{
+		DrawRect(FLinearColor(0, 0.03f, 0.02f, 0.45f), Middle.X + (X - 48) * Unit, Middle.Y - 19 * Unit, 96 * Unit, 38 * Unit);
+		Centred(Value, Middle.X + X * Unit, Middle.Y, 1.6f);
+		Centred(Name, Middle.X + X * Unit, Middle.Y - 30 * Unit, 0.9f);
 	}
 }
 
@@ -196,6 +378,11 @@ void APanels::DrawMap(const FBox2D& At, const FString& Marked)
 		Shape.SetColor(bIt ? Amber : Vehicle->IsWingman() ? FLinearColor(0.2f, 0.8f, 0.35f) : FLinearColor::White);
 		Canvas->DrawItem(Shape);
 		Words(Id, Spot.X + 11, Spot.Y - 8, bIt ? FLinearColor::White : Pale, 0.85f);
+		Dots.Add({ Spot, Id });
+		if (Id == Picked)
+		{
+			DrawRect(FLinearColor::White, Spot.X - 14, Spot.Y + 13, 28, 2);
+		}
 	}
 	// How long 100 m or so are
 	double Long = 100;
@@ -224,6 +411,12 @@ void APanels::DrawFigures(const FBox2D& At, const FPane& Pane)
 		Figures.Add({ TEXT("HEIGHT"), FString::Printf(TEXT("%.0f m"), FMath::Max(0.0, Height)) });
 		Figures.Add({ TEXT("HEADING"), FString::Printf(TEXT("%03d"), static_cast<int32>(FMath::RoundToInt(FRotator::ClampAxis((*Vehicle)->GetActorRotation().Yaw + 90)) % 360)) });
 	}
+	if (Flying && Flying->IsFlying() && Of == Flying->Id() && Figures.Num() == 4) // fresher than what comes for all of them
+	{
+		const FFlying::FReply& Is = Flying->Reply();
+		Figures[1].Value = FString::Printf(TEXT("%.1f m/s"), Is.Speed);
+		Figures[2].Value = FString::Printf(TEXT("%.0f m"), Is.Height);
+	}
 	if (const ACompanion::FKnown* Known = Companion->Known(Of))
 	{
 		Figures.Add({ TEXT("BATTERY"), FString::Printf(TEXT("%.0f%%"), 100 * Known->Battery) });
@@ -246,6 +439,10 @@ void APanels::DrawHUD()
 		return;
 	}
 	Spots.Reset();
+	Dots.Reset();
+	Here.Init();
+	Showing.Empty();
+	const bool bFlying = Flying && Flying->IsFlying();
 	const double Wide = Canvas->ClipX, Tall = Canvas->ClipY;
 	if (AreShown() && Companion)
 	{
@@ -266,9 +463,24 @@ void APanels::DrawHUD()
 			// At the top, and the figures right under it
 			const FBox2D Middle = Fit(Main, 16 / 9.0), At = Middle.ShiftBy(FVector2D(0, Main.Min.Y - Middle.Min.Y));
 			DrawPane(Panes[Large], At, true);
+			Here = At;
+			if (bFlying && Panes[Large].Agent == Flying->Id())
+			{
+				DrawHeadUp(At, Panes[Large]);
+				if (Pressed > 0)
+				{
+					Before = Before > 900 ? Panes[Large].Way.Yaw : Before;
+					if (FMath::Abs(FRotator::NormalizeAxis(Panes[Large].Way.Yaw - Before)) > 0.3)
+					{
+						UE_LOG(LogTemp, Display, TEXT("The picture turned %.0f ms after the key"), (FPlatformTime::Seconds() - Pressed) * 1000);
+						Pressed = 0;
+					}
+				}
+			}
 			DrawFigures(FBox2D(FVector2D(Gap, At.Max.Y + Gap), FVector2D(Wide - Side - 2 * Gap, At.Max.Y + Gap + Below)), Panes[Large]);
 			Low = At.Max.Y + Gap + Below;
 			Marked = Panes[Large].Agent == TEXT("HUB") ? Companion->AimedAt() : Panes[Large].Agent;
+			Showing = Marked;
 		}
 		const double Left = Wide - Side - Gap, MapTall = Side * 0.72;
 		DrawMap(FBox2D(FVector2D(Left, Gap), FVector2D(Left + Side, Gap + MapTall)), Marked);
@@ -305,7 +517,25 @@ void APanels::DrawHUD()
 		}
 	}
 	const AViewer* Viewer = Cast<AViewer>(GetOwningPawn());
-	const FString Line = Viewer ? Viewer->Help(AreShown()) : FString();
+	const FString Line = Viewer && !(bFlying && AreShown()) ? Viewer->Help(AreShown()) : FString();
+	if (AreShown() && Here.bIsValid)
+	{
+		const double Middle = Here.GetCenter().X;
+		if (bFlying)
+		{
+			DrawNote({ Flying->Banner() }, Middle, Here.Min.Y + 8, Flying->IsLost() ? Amber : FLinearColor::White, 1.4f);
+			const bool bAll = Viewer && Viewer->IsHelping();
+			DrawNote(bAll ? Flying->Help() : TArray<FString>{ TEXT("Esc hands it back   |   H for the keys") }, Middle, Here.Max.Y - (bAll ? 56 : 30), Pale, bAll ? 0.85f : 0.9f);
+		}
+		else if (!Picked.IsEmpty())
+		{
+			DrawNote({ TEXT("F or Enter to fly ") + Picked }, Middle, Here.Min.Y + 8, FLinearColor::White, 1.2f);
+		}
+	}
+	if (Flying && !Flying->Note().IsEmpty())
+	{
+		DrawNote({ Flying->Note() }, Here.bIsValid ? Here.GetCenter().X : Wide / 2, Here.bIsValid ? Here.Max.Y - 96 : Tall / 2, FLinearColor::White, 1.1f);
+	}
 	if (!Line.IsEmpty())
 	{
 		float Long = 0, High = 0;
