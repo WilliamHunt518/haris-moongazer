@@ -77,6 +77,7 @@ A drone that is handed back is at its old height at once, because simulated dron
 | `HFBACK` | Hand-back: drone, reason (`operator`, `page gone`, `contact lost`, `low battery`), task it goes to, how long in simulated and real seconds, metres flown, where |
 | `HFSWRM` | What the rest of the swarm is doing, at take-over, every 5 simulated seconds and at hand-back: drones busy and idle, open tasks, tasks with no drone, tasks completed since take-over, scans to review |
 | `HFPATH` | The flight, about once per simulated second: where, height, heading, speed, and how far each wingman is from its place |
+| `HFLATE` | The page left more than half a second between two messages of the sticks: how long, and whether the sticks counted as let go meanwhile (after 1.5 s) |
 | `HFWING` | Wingmen set by the operator: how many asked for, how many flying, places |
 | `HFWON`, `HFWOFF` | A drone joins, or goes back to the swarm: the task it leaves or goes to, and why |
 

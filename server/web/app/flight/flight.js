@@ -369,7 +369,7 @@ App.Flight.Pilot.prototype = {
             (about.seen || "").split(";").forEach(function (v) { v = v.split(","); if (v.length === 4) seen[decodeURIComponent(v[0].replace(/\+/g, " "))] = v.slice(1).map(Number); });
             live.seen = seen;
             live.view = view.length >= 5 && view.every(isFinite) ? view : null;
-            self.$el.find(".mg-fly-data").text(self.feedData ? HarisFeeds.say(about) : "");
+            self.$el.find(".mg-fly-data").text(self.feedData ? HarisFeeds.say(about) + (self.server && self.server.gap !== undefined ? " · controls every " + self.server.gap + " ms" : "") : "");
         });
     },
     /** A small picture beside the main one: the same camera in another style, or a wingman's. */
