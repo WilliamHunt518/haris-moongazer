@@ -263,13 +263,13 @@ void ALiveCamera::Work(const AVehicle* On, const AMast* Mast, const TMap<FString
 	}
 }
 
-void ALiveCamera::Show(const FString& Agent, TArray<FPane>& To) const
+void ALiveCamera::Show(const FString& Agent, bool bCrewed, TArray<FPane>& To) const
 {
-	static const TCHAR* const Views[] = { TEXT(""), TEXT("from behind"), TEXT("cockpit"), TEXT("straight down") };
+	static const TCHAR* const Views[] = { TEXT(""), TEXT("from behind"), TEXT("first person"), TEXT("straight down") };
 	static const TCHAR* const Styles[] = { TEXT(""), TEXT("thermal"), TEXT("thermal, black hot"), TEXT("night vision") };
 	for (const FFeedPtr& Feed : Feeds)
 	{
-		const FString From = Agent == TEXT("HUB") ? TEXT("") : Views[static_cast<int32>(View)], Style = Styles[static_cast<int32>(Feed->Wish.Style)];
+		const FString From = Agent == TEXT("HUB") ? TEXT("") : bCrewed && View == EView::Cockpit ? TEXT("cockpit") : Views[static_cast<int32>(View)], Style = Styles[static_cast<int32>(Feed->Wish.Style)];
 		FPane& Pane = To.AddDefaulted_GetRef();
 		Pane.Film = Film;
 		Pane.Id = Feed->Wish.Id;

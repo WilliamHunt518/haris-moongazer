@@ -150,7 +150,9 @@ int k = clamp(int(mark + 0.5), 0, 12);
 if (depth < 5e6 && (k == 0 || depth < marked * 0.998 - 5)) k = 7;
 float day = saturate(D), t = lerp(of[k].x, of[k].y, day);
 if (k == 4) t = lerp(t, 11, saturate(-D));     // at dusk the water is still the coldest, but it keeps its warmth through the night
-if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, up));
+// The clear sky is far colder than anything on the ground. Shown as cold as it is, all of it would be below the darkest grey and look
+// like a missing piece of the picture. So it goes from the haze at the horizon to a little above the darkest overhead
+if (k == 0) t = lerp(lerp(4, 15, day), lerp(-3, 10.6, day), pow(saturate(up / 0.8), 0.6));
 else if (k != 4) {
   t += (k > 7 ? 1.5 : 6 * day) * (dot(normal, S) - 0.5) + (k > 7 ? 0 : lerp(-2.2, 0.8, day)) * normal.z;     // by night what faces the sky cools the most
   t += 14 * (0.16 - dot(colour, float3(0.3, 0.6, 0.1))) * (k > 7 ? 0.4 : 0.6 + 0.4 * day);

@@ -729,7 +729,9 @@ TArray<FPane> ACompanion::Panes() const
 	TArray<FPane> All;
 	for (const auto& [Name, Live] : Cameras)
 	{
-		Live->Show(OnWhat.FindRef(Name), All);
+		const FString Agent = OnWhat.FindRef(Name);
+		const TObjectPtr<AVehicle>* On = Vehicles.Find(Agent);
+		Live->Show(Agent, On && (*On)->IsCrewed(), All);
 	}
 	All.Sort([](const FPane& One, const FPane& Other) { return One.Id < Other.Id; });
 	return All;

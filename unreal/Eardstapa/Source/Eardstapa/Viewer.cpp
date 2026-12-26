@@ -81,6 +81,7 @@ void AViewer::Look(double Seconds, const TMap<FString, TObjectPtr<AVehicle>>& Ve
 		View = (View + 1) % UE_ARRAY_COUNT(Views);
 		Turn = FSeat::FTurn();
 	}
+	bCrewed = Vehicle && (*Vehicle)->IsCrewed();
 	const bool bAboard = Vehicle && View > 0, bInside = bAboard && FSeat::Named(Views[View]) == EView::Cockpit && (*Vehicle)->IsCrewed();
 	Player->HiddenActors.Empty();
 	Player->HiddenPrimitiveComponents.Empty();
@@ -242,7 +243,7 @@ FString AViewer::Help(bool bPanels) const
 	}
 	if (bHelp)
 	{
-		return (Follow.IsEmpty() ? FString(TEXT("W A S D move, E Q up and down, Shift faster")) : TEXT("Following ") + Follow + TEXT(", P the next view (") + Views[View] + TEXT("), F stop"))
+		return (Follow.IsEmpty() ? FString(TEXT("W A S D move, E Q up and down, Shift faster")) : TEXT("Following ") + Follow + TEXT(", P the next view (") + (!bCrewed && FSeat::Named(Views[View]) == EView::Cockpit ? TEXT("first person") : Views[View]) + TEXT("), F stop"))
 			+ TEXT("   |   right drag to look, wheel to zoom   |   click a vehicle or Tab to follow it, Enter to fly it   |   V the cameras   |   H hide this");
 	}
 	return bHint && FPlatformTime::Seconds() - Began < 12 ? FString(TEXT("H for help")) : FString();

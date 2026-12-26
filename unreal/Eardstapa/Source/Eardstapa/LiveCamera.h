@@ -56,7 +56,8 @@ public:
 	bool IsSmall() const;
 
 	/** Its feeds, for the panels of the window. */
-	void Show(const FString& Agent, TArray<FPane>& To) const;
+	/** bCrewed: somebody sits in the vehicle, so that the view from there is one from a cockpit. */
+	void Show(const FString& Agent, bool bCrewed, TArray<FPane>& To) const;
 
 	/** When its next picture is due, in seconds of real time. */
 	double Due() const { return Next; }

@@ -87,7 +87,7 @@ In the Eardstapa window while nobody flies from it, those from the right mouse b
 | Wheel | Move closer or away; zoom, in the views of P |
 | W A S D, E Q | Move, up and down; with Shift, faster |
 | Click, or Tab | Follow a vehicle, or the next one (Shift+Tab the one before) |
-| P | The next view of the followed vehicle: `around`, `chase`, `cockpit`, `nose`, `down` |
+| P | The next view of the followed vehicle: `around`, `chase`, `cockpit` (for a drone the help line says first person), `nose`, `down` |
 | F | Stop following |
 | Enter | Fly the followed vehicle |
 
@@ -261,7 +261,7 @@ With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 to 
 
 ![Straight down by day: grass, trees and a road](../docs/images/eardstapa/thermal-down.jpg)
 
-**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs warmer than grass by day, tree crowns a little cooler than grass by day, and water the coldest by day. After dark, ground and roofs that face the sky cool more than walls and trees. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
+**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs warmer than grass by day, tree crowns a little cooler than grass by day, and water the coldest by day. After dark, ground and roofs that face the sky cool more than walls and trees. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. The sky goes from grey at the horizon to nearly black overhead (the other way round when black is hot); clouds don't show in it. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
 
 ## Like a real camera
 

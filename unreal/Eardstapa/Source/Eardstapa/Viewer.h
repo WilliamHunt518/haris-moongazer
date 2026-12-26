@@ -36,6 +36,7 @@ public:
 private:
 	void Choose(class APlayerController& Player, const TMap<FString, TObjectPtr<AVehicle>>& Vehicles);
 
+	bool bCrewed = false; // somebody sits in the followed vehicle
 	FString Follow;
 	FString Asked;         // by HARIS
 	bool bTaken = false;   // the view, by whoever is at the window
