@@ -11,8 +11,11 @@
     var $ = function (id) { return document.getElementById(id); };
     var map, square, point = null, others = [], watching = null, shown = null, available = true, running = false;
 
-    function boxAround(p) {
-        var dlat = HALF / M, dlng = HALF / (M * Math.cos(p.lat * Math.PI / 180));
+    function across() { return +$("pl-across").value || 2; }
+
+    function boxAround(p, km) {
+        var half = HALF * (km || across()) / 2;
+        var dlat = half / M, dlng = half / (M * Math.cos(p.lat * Math.PI / 180));
         return {north: p.lat + dlat, south: p.lat - dlat, east: p.lng + dlng, west: p.lng - dlng};
     }
 
@@ -76,7 +79,7 @@
         running = true;
         ready();
         progress({step: 0, steps: 4, text: "Starting"});
-        fetch("/places", {method: "POST", headers: {"Content-Type": "application/json", "X-HARIS-Places": "1"}, body: JSON.stringify({name: name, lat: point.lat, lng: point.lng})})
+        fetch("/places", {method: "POST", headers: {"Content-Type": "application/json", "X-HARIS-Places": "1"}, body: JSON.stringify({name: name, lat: point.lat, lng: point.lng, across: across()})})
             .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "HARIS refused"); }); })
             .then(function () { watch(name); })
             .catch(function (e) { running = false; $("pl-progress").hidden = true; setError(e.message); ready(); });
@@ -124,7 +127,8 @@
 
     function facts(p) {
         var n = function (v) { return Math.round(v).toLocaleString("en-GB"); };
-        return n(p.lowest) + " to " + n(p.highest) + " m above the sea · " + n(p.trees) + " trees · " + n(p.buildings) + " buildings · " + n(p.roads) + " roads and paths";
+        var b = p.buildingHeights, measured = !b ? "" : b.survey ? " (" + n(b.survey) + " measured by the laser survey)" : b.noSurvey ? " (heights guessed: " + b.noSurvey + ")" : "";
+        return (p.across > 2 ? p.across + " km across · " : "") + n(p.lowest) + " to " + n(p.highest) + " m above the sea · " + n(p.trees) + " trees · " + n(p.buildings) + " buildings" + measured + " · " + n(p.roads) + " roads and paths";
     }
 
     function result(p) {
@@ -152,7 +156,7 @@
             li.appendChild(text);
             var show = document.createElement("button");
             show.type = "button"; show.className = "pl-btn"; show.textContent = "Show";
-            show.onclick = function () { choose(p.centre, true); $("pl-name").value = p.name; ready(); };
+            show.onclick = function () { $("pl-across").value = String(p.across || 2); choose(p.centre, true); $("pl-name").value = p.name; ready(); };
             li.appendChild(show);
             if (p.scenario) {
                 var go = document.createElement("button");
@@ -161,7 +165,7 @@
                 li.appendChild(go);
             }
             ul.appendChild(li);
-            if (map && p.centre) others.push(new google.maps.Rectangle({map: map, bounds: boxAround(p.centre), clickable: false, strokeColor: "#133d5b", strokeWeight: 1.5, fillOpacity: 0}));
+            if (map && p.centre) others.push(new google.maps.Rectangle({map: map, bounds: boxAround(p.centre, p.across || 2), clickable: false, strokeColor: "#133d5b", strokeWeight: 1.5, fillOpacity: 0}));
         });
     }
 
@@ -193,6 +197,10 @@
     }
     $("pl-find").addEventListener("submit", find);
     $("pl-name").addEventListener("input", ready);
+    $("pl-across").addEventListener("change", function () {
+        $("pl-how-long").textContent = (across() > 2 ? "A minute or two." : "About half a minute.") + " Needs the internet.";
+        if (point) choose(point, true);
+    });
     $("pl-build").addEventListener("click", build);
     refresh();
 })();

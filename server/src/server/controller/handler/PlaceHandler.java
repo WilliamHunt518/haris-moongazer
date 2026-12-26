@@ -15,7 +15,8 @@ import java.util.Map;
  * docs/places.md has the rest).
  * <ul>
  *   <li>{@code GET /places} whether places can be built here, those built so far, and how the newest build is doing</li>
- *   <li>{@code POST /places} JSON {name, lat, lng}: build the 2 km square around that point. Answers at once; ask
+ *   <li>{@code POST /places} JSON {name, lat, lng, across}: build the square around that point, 2 km across unless
+ *       {@code across} says 4, 10 or 20. Answers at once; ask
  *       {@code GET /places} for the progress. <b>409</b> while another is being built</li>
  * </ul>
  * Building downloads data and writes files, so it answers only to this computer and only to our own pages or a

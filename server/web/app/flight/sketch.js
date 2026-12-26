@@ -124,7 +124,8 @@ App.SketchCamera.prototype = {
             }
             else if (kind === "building" && g.type === "Polygon") {
                 var ring = place(g.coordinates[0]).slice(0, -1), grounds = ring.map(function (p) { return self.ground(p[0], p[1]); });
-                var foot = Math.min.apply(null, grounds), height = foot + App.SketchCamera.buildingHeight(ring);
+                // builtHeight: as measured or mapped when the place was built (tools/world/make_world.py)
+                var foot = Math.min.apply(null, grounds), height = foot + (f.properties.builtHeight || App.SketchCamera.buildingHeight(ring));
                 ring.forEach(function (a, i) {
                     var b = ring[(i + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
                     quad(a, b, foot, height, C.building, 0.68 + 0.2 * Math.abs((b[1] - a[1]) / l));      // light from one side

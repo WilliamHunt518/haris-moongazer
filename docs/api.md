@@ -168,7 +168,7 @@ While such a mission runs, `POST /tasks`, `/tasks/patrol` and `/tasks/region` an
 
 ## Places (`/places`)
 
-Building a 2 km square for the 3D companion from a point on the map: see [Places](places.md). `GET /places` lists them and says how the newest build is doing; `POST /places` `{name, lat, lng}` with the header `X-HARIS-Places: 1` starts one. Only for the computer that HARIS runs on, and off in the online demo.
+Building a square of 2 to 20 km for the 3D companion from a point on the map: see [Places](places.md). `GET /places` lists them and says how the newest build is doing; `POST /places` `{name, lat, lng, across}` with the header `X-HARIS-Places: 1` starts one. Only for the computer that HARIS runs on, and off in the online demo.
 
 ## Weather (`/weather`)
 

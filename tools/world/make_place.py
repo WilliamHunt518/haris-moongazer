@@ -26,8 +26,11 @@ start with "[" for its progress bar and the last line, "DONE" and a JSON object,
 
 Options:
     --at LAT,LNG      the middle of the place
+    --across KM       how large: 2 (the default: everything in it), or 4, 10 or 20 at coarser detail, for fast aircraft
     --no-scenario     don't write the scenario
     --osm FILE        read a saved Overpass answer instead of asking OpenStreetMap
+    --no-survey       don't ask the Environment Agency's laser survey for the buildings' heights (England only)
+    --surface FILE    measure the buildings by this surface model (a GeoTIFF) instead of asking the survey
     --overpass URLS   Overpass servers to try in turn, comma separated
     --web FOLDER      HARIS's web folder (default server/web)
     --places FOLDER   where Eardstapa's places are kept (default local-data/world)
@@ -58,6 +61,8 @@ DRONES, TARGETS = 5, 8
 # The scans of the resolution study, for when no companion answers (docs/companion.md)
 IMAGES = [("T%d" % i, True) for i in range(1, 8)] + [("NT%d" % i, False) for i in range(1, 6)]
 STEPS = 4
+SIZES = (2, 4, 10, 20)  # kilometres across; a place has the same number of cells whatever its size
+MOST_BUILDINGS = 40000  # in a coarse place; the largest are kept
 
 
 def step(n, text):
@@ -82,7 +87,7 @@ def clear_ground(b, trees=True):
 
 
 def nearest(clear, x, y, half):
-    """The clear cell nearest to x, y (metres from the centre), as metres from the centre; x, y itself if there is none."""
+    """The clear cell nearest to x, y, both in cells from the centre; x, y itself if there is none."""
     rows, cols = np.nonzero(clear)
     if not len(rows):
         return x, y
@@ -91,16 +96,17 @@ def nearest(clear, x, y, half):
 
 
 def scenario(b, name, terrain):
-    """Five drones around a hub near the middle, and targets on open ground within reach, the same each time for a name."""
-    place, half = b.place, b.half
+    """Five drones around a hub near the middle, and targets on open ground within reach, the same each time for a name.
+    In metres from the centre here; the builder's own grid is in cells of b.cell metres."""
+    place, cell, half = b.place, b.cell, b.half * b.cell
 
     def at(x, y):
         return {"lat": round(place.lat + y / mw.METRES, 7), "lng": round(place.lng + x / place.k, 7)}
-    hx, hy = nearest(clear_ground(b), 0, 0, half)
+    hx, hy = (v * cell for v in nearest(clear_ground(b), 0, 0, b.half))
     agents = [at(hx + (i - (DRONES - 1) / 2) * 15, hy - 20) for i in range(DRONES)]
     rng = random.Random(name)
     clear, placed, targets = clear_ground(b, trees=False), [], []
-    reach = min(700, half - 100)
+    reach = min(700 * cell, half - 100 * cell)
     images = IMAGES[:]
     rng.shuffle(images)
     for _ in range(4000):
@@ -108,9 +114,9 @@ def scenario(b, name, terrain):
             break
         angle, far = rng.uniform(0, 2 * math.pi), reach * math.sqrt(rng.uniform(0.05, 1))
         x, y = hx + far * math.sin(angle), hy + far * math.cos(angle)
-        if max(abs(x), abs(y)) > half - 60 or not clear[int(round(half - y)), int(round(x + half))]:
+        if max(abs(x), abs(y)) > half - 60 * cell or not clear[int(round(b.half - y / cell)), int(round(x / cell + b.half))]:
             continue
-        if any(math.hypot(x - px, y - py) < 150 for px, py in placed):
+        if any(math.hypot(x - px, y - py) < 150 * cell for px, py in placed):
             continue
         image, real = images[len(placed)]
         placed.append((x, y))
@@ -127,7 +133,7 @@ def scenario(b, name, terrain):
         "gameCentre": at(hx, hy),
         "uIOptions": [option("monitor"), option("editmode"), option("scans", False, False), option("reviewPanel"),
                       option("triageButtons"), option("terrain")],
-        "terrain": {"file": terrain, "speeds": {"road": 10, "track": 4, "open": 1.5, "water": 6}},
+        "terrain": {"file": terrain, "cellSize": 5 * cell, "speeds": {"road": 10, "track": 4, "open": 1.5, "water": 6}},
         "uncertaintyRadius": 20.0,
         "timeLimitSeconds": 900,
         "deepAllowed": False,
@@ -143,7 +149,7 @@ def scenario(b, name, terrain):
 
 def picture(b, path, size=1008):
     """The place from above, north at the top: hills shaded by a sun in the north-west, and what was found on them."""
-    south, east = np.gradient(b.ground, 1.0)
+    south, east = np.gradient(b.ground, float(b.cell))
     shade = np.clip(0.75 + (east - south) * 0.9, 0.35, 1.25)[..., None]
     rgb = np.full(b.ground.shape + (3,), (150, 176, 110), float)
     rgb[b.canopy >= 3] = (74, 118, 66)
@@ -153,12 +159,26 @@ def picture(b, path, size=1008):
     Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8)).resize((size, size), Image.LANCZOS).save(path)
 
 
+def fewer(osm):
+    """Keeps the largest buildings of a large area, if it has more than a companion can draw."""
+    def size(el):
+        g = el.get("geometry") or []
+        return (max(p["lat"] for p in g) - min(p["lat"] for p in g)) * (max(p["lon"] for p in g) - min(p["lon"] for p in g)) if g else 1.0
+    buildings = [e for e in osm.get("elements", []) if (e.get("tags") or {}).get("building")]
+    if len(buildings) > MOST_BUILDINGS:
+        drop = {id(e) for e in sorted(buildings, key=size)[:len(buildings) - MOST_BUILDINGS]}
+        osm["elements"] = [e for e in osm["elements"] if id(e) not in drop]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("name", help="letters, digits, - and _, starting with a letter")
     p.add_argument("--at", metavar="LAT,LNG", required=True)
     p.add_argument("--no-scenario", action="store_true")
     p.add_argument("--osm")
+    p.add_argument("--across", type=int, choices=SIZES, default=2, metavar="KM")
+    p.add_argument("--no-survey", action="store_true")
+    p.add_argument("--surface")
     p.add_argument("--overpass", default=OVERPASS)
     p.add_argument("--web", default=os.path.join(mw.ROOT, "server", "web"))
     p.add_argument("--places", default=os.path.join(mw.ROOT, "local-data", "world"))
@@ -176,7 +196,8 @@ def main():
     lat, lng = round(lat, 6), round(lng, 6)
     folder = os.path.join(a.web, "terrain", "places")
     terrain = os.path.join(folder, a.name + ".geojson")
-    half = (mw.SIZE - 1) / 2
+    cell = a.across // 2
+    half = (mw.SIZE - 1) / 2 * cell
 
     step(1, "Roads, buildings and water from OpenStreetMap")
     bbox = box(lat, lng, half + MARGIN)
@@ -184,17 +205,25 @@ def main():
         with open(a.osm, encoding="utf-8") as f:
             osm = json.load(f)
     else:
-        osm = mt.download(a.overpass, mt.overpass_query(bbox))
+        osm = mt.download(a.overpass, mt.overpass_query(bbox, coarse=cell > 1))
+    if cell > 1:
+        fewer(osm)
     counts = mt.save(osm, bbox, terrain, "OpenStreetMap (saved Overpass answer)" if a.osm else "OpenStreetMap via Overpass")
     with open(terrain, encoding="utf-8") as f:
         geo = json.load(f)
 
-    step(2, "Heights of the ground and the trees")
+    step(2, "Heights of the ground, the trees and the buildings")
     credits = [geo["haris"]["attribution"], mw.CREDITS["ground"], mw.CREDITS["trees"]]
     try:
-        b = mw.Builder(geo, (lat, lng))
+        b = mw.Builder(geo, (lat, lng), a.surface or not a.no_survey, cell)
     except Exception as e:  # no network, or no data here
         sys.exit("The heights could not be downloaded (%s: %s)" % (type(e).__name__, e))
+    if b.surface is not None:
+        credits.append(mw.survey.CREDIT)
+    geo["haris"]["note"] += " Each building's builtHeight (metres) and builtFrom (survey, map or guess) are from tools/world/make_world.py."
+    with open(terrain, "w", encoding="utf-8") as f:     # again, with each building's height
+        json.dump(geo, f, separators=(",", ":"))
+        f.write("\n")
 
     step(3, "Building the place for Eardstapa")
     about = b.save_place(os.path.join(a.places, a.name), a.name, credits)
@@ -204,9 +233,9 @@ def main():
     picture(b, os.path.join(folder, a.name + ".png"))
 
     step(4, "Writing the scenario")
-    result = {"name": a.name, "centre": {"lat": lat, "lng": lng}, "terrain": "terrain/places/%s.geojson" % a.name,
+    result = {"name": a.name, "centre": {"lat": lat, "lng": lng}, "across": a.across, "terrain": "terrain/places/%s.geojson" % a.name,
               "picture": "terrain/places/%s.png" % a.name, "trees": about["trees"], "triangles": about["triangles"],
-              "buildings": counts.get("building", 0), "roads": counts.get("road", 0) + counts.get("track", 0),
+              "buildings": counts.get("building", 0), "buildingHeights": about["buildings"], "roads": counts.get("road", 0) + counts.get("track", 0),
               "lowest": round(float(b.ground.min() + b.base)), "highest": round(float(b.ground.max() + b.base)), "credits": credits}
     if not a.no_scenario:
         result["scenario"] = "Place_%s.json" % a.name
