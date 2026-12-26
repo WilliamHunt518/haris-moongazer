@@ -165,4 +165,26 @@ class HandFlightControllerTest {
         assertEquals(t, b.getTask());
         assertEquals(400, status(() -> flights.wingmen(token, 9, "v")));
     }
+
+    /** A null task used to stop every patrol and region search for as long as the drone was flown. */
+    @Test
+    void takingADroneFromAPatrolLeavesTheOthersPatrolling() throws Exception {
+        List<Coordinate> square = List.of(new Coordinate(50.93, -1.41), new Coordinate(50.931, -1.41), new Coordinate(50.931, -1.411), new Coordinate(50.93, -1.41));
+        List<Coordinate> field = List.of(new Coordinate(50.94, -1.41), new Coordinate(50.94, -1.40), new Coordinate(50.93, -1.40), new Coordinate(50.93, -1.41));
+        for (Task t : List.of(sim.getTaskController().createPatrolTask(square), sim.getTaskController().createRegionTask(field.get(0), field.get(1), field.get(2), field.get(3)))) {
+            t.setStatus(Task.STATUS_DOING);
+            for (AgentVirtual d : List.of(a, b)) {
+                d.setAllocatedTaskId(t.getId());
+                d.setRoute(new java.util.ArrayList<>(square));
+                d.setWorking(true);
+                t.addAgent(d);
+            }
+            t.step();
+            take(a);
+            t.step();
+            assertEquals(List.of(b), t.getAgents());
+            assertTrue(b.isWorking());
+            flights.giveBack(token);
+        }
+    }
 }
