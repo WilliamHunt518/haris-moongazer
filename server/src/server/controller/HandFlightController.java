@@ -33,6 +33,8 @@ public class HandFlightController extends AbstractController {
 
     /** A stick position lasts this long: a page that goes quiet leaves the drone hovering. */
     static final long STICK_MS = 1500;
+    /** A gap between the page's messages that is worth a line in the log: they come every 140 ms or so. */
+    static final long LATE_MS = 500;
     /** After this long without the page, the drone goes back to the swarm by itself. */
     static final long GONE_MS = 10000;
     private static final double MAX_CLIMB = 3, MAX_TURN = 60;     // m/s, deg/s
@@ -191,6 +193,11 @@ public class HandFlightController extends AbstractController {
     /** The page sends this several times a second for as long as it has the drone, also when no key is held. */
     public synchronized Map<String, Object> stick(String token, Map<?, ?> body) throws Refused {
         Flight f = mine(token);
+        // For the log: how long the page left between two messages, when it is long enough to be felt, and what it held
+        long gap = now() - f.stickAt;
+        if (gap > LATE_MS && f.stickAt != f.startedMs)
+            LOGGER.info(String.format("%s; HFLATE; The page's controls came late (id, ms since the last, sticks let go meanwhile); %s; %s; %s;",
+                    simulator.getState().getTime(), f.agent.getId(), gap, gap > STICK_MS));
         f.stickAt = now();
         f.stick[0] = number(body.get("forward"), 0, -1, 1) * maxSpeed;
         f.stick[1] = number(body.get("right"), 0, -1, 1) * maxSpeed;
@@ -207,6 +214,7 @@ public class HandFlightController extends AbstractController {
         m.put("speed", Math.hypot(f.vn, f.ve));
         m.put("battery", a.getBattery());
         m.put("aircraft", craft(a));
+        m.put("gap", gap);
         m.put("time", simulator.getState().getTime());
         m.put("wingmen", f.wing.stream().map(w -> Map.of("id", w.agent.getId(), "off", w.off)).toList());
         m.put("shape", f.shape);
