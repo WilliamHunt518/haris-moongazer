@@ -118,3 +118,13 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	}
 	Field = FMath::RadiansToDegrees(2 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Field / 2)) / Now.Zoom));
 }
+
+void FSeat::Perch(const FVector& On, const FRotator& Looks, double Zoom, double Seconds)
+{
+	Now.Zoom *= FMath::Pow(FMath::Clamp(Zoom, 1.0, 30.0) / Now.Zoom, 1 - FMath::Exp(-Seconds / 0.25));
+	Eye = On;
+	Way = Looks;
+	Near = 0;
+	bOwnShown = false;
+	Field = FMath::RadiansToDegrees(2 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(35.0)) / Now.Zoom));
+}

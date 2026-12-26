@@ -140,30 +140,31 @@ return lerp(C.rgb, L, saturate(wet) * 0.55);
 # A white-hot thermal picture. The temperatures are stand-ins, one for each kind of thing (APlace::EKind), by night and by day, in
 # degrees; nothing is worked out from physics. K is the kind, N the way the surface faces, B its colour, Z how far it is in
 # centimetres, D from night to a sunny noon, S towards the sun, F the fog
-HEAT = """
+# How bright a thermal picture is, `see` from 0 to 1, from what the scene has there: its mark and the depth of what is marked,
+# the depth of all, the normal, the colour, and the height that is looked at
+WARMTH = """
 const float2 of[11] = { float2(-6, 2), float2(6, 18), float2(14, 25), float2(9, 21.5), float2(2, 12), float2(14, 21), float2(9, 26), float2(10.5, 15), float2(33, 37), float2(32, 37), float2(20, 28) };
-int k = clamp(int(K.r + 0.5), 0, 10);
+int k = clamp(int(mark + 0.5), 0, 10);
 // Trees aren't marked, as there are so many that drawing them twice takes too long: they are what stands before the marked
 // things, or is marked as nothing and nearer than the sky
-if (Z.r < 7e5 && (k == 0 || Z.r < X.r * 0.998 - 5)) k = 7;
+if (depth < 7e5 && (k == 0 || depth < marked * 0.998 - 5)) k = 7;
 float day = saturate(D), t = lerp(of[k].x, of[k].y, day);
 if (k == 4) t = lerp(t, 11, saturate(-D));     // at dusk the water is still the coldest, but it keeps its warmth through the night
-if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, V.z));
+if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, up));
 else if (k != 4) {
-  t += (k > 7 ? 1.5 : 6 * day) * (dot(N.xyz, S) - 0.5) + (k > 7 ? 0 : lerp(-2.2, 0.8, day)) * N.z;     // by night what faces the sky cools the most
-  t += 14 * (0.16 - dot(B.rgb, float3(0.3, 0.6, 0.1))) * (k > 7 ? 0.4 : 0.6 + 0.4 * day);
+  t += (k > 7 ? 1.5 : 6 * day) * (dot(normal, S) - 0.5) + (k > 7 ? 0 : lerp(-2.2, 0.8, day)) * normal.z;     // by night what faces the sky cools the most
+  t += 14 * (0.16 - dot(colour, float3(0.3, 0.6, 0.1))) * (k > 7 ? 0.4 : 0.6 + 0.4 * day);
 }
-if (k > 0) t = lerp(lerp(4, 15, day), t, exp(-Z.r / 100 * (0.0006 + 0.012 * F * F)));
-// How bright it should look, from 0 to 1, with the cool things spread wide: water, leaves and grass are only a few degrees apart.
-// Then the light that comes out so after the engine's film curve, as measured with a ramp
+if (k > 0) t = lerp(lerp(4, 15, day), t, exp(-depth / 100 * (0.0006 + 0.012 * F * F)));
+// The cool things are spread wide: water, leaves and grass are only a few degrees apart
 float see = 0.04 + 0.9 * pow(saturate((t - lerp(-4, 10, day)) / lerp(39, 28, day)), 0.7);
-return -0.3 * log(1 - pow(see, 2.2));
 """
-
-
-# A real camera's picture: Optics.cpp has the numbers. O is the lens (tangent of half the field, aspect, bend, vignette), M and W how
-# far the camera moves (cm) and turns (radians) while the shutter is open, ahead, right and up, G noise, darkness and seed,
-# Y the style (EStyle in Optics.h) and how near a thing must be to move along with the camera
+HEAT = """
+float mark = K.r, marked = X.r, depth = Z.r, up = V.z;
+float3 normal = N.xyz, colour = B.rgb;
+""" + WARMTH + """
+return -0.3 * log(1 - pow(see, 2.2));     // the light that comes out so after the engine's film curve, as measured with a ramp
+"""
 SENSOR = """
 float2 at = GetViewportUV(Parameters), c = at - 0.5, a = float2(O.y, 1);
 float r2 = dot(c * a, c * a) / dot(0.5 * a, 0.5 * a);
@@ -172,13 +173,24 @@ int style = int(Y.x + 0.5);
 float z = clamp(SceneTextureLookup(ViewportUVToSceneTextureUV(s, PPI_SceneDepth), PPI_SceneDepth, false).r, 1, 1e6); // the sky has no end
 float2 ray = float2(s.x - 0.5, 0.5 - s.y) * 2 * O.x / float2(1, O.y);
 float3 p = float3(z, z * ray.x, z * ray.y), q = -(M + cross(W, p));
-float2 step = (q.yz - ray * q.x) / z * float2(1, -O.y) / (2 * O.x) * (z > max(Y.y, 50));
+float2 step_ = (q.yz - ray * q.x) / z * float2(1, -O.y) / (2 * O.x) * (z > max(Y.y, 50));
 float2 pixel = floor(at * View.ViewSizeAndInvSize.xy);
 float2 seed = pixel + frac(G.z * float2(0.7548, 0.5698)) * 977;
 float jitter = hash_h(seed + 31) - 0.5;
+s -= step_ * (at.y - 0.5) * R;                 // the lower rows are read out later, when it has moved on
 float3 sum = 0;
-for (int i = 0; i < 8; i++) sum += SceneTextureLookup(ViewportUVToSceneTextureUV(saturate(s + step * ((i + 0.5 + jitter) / 8 - 0.5)), PPI_PostProcessInput0), PPI_PostProcessInput0, true).rgb;
-float3 rgb = sum / 8 * lerp(1, 1 / ((1 + 0.6 * r2) * (1 + 0.6 * r2)), O.w);
+float heat = 0;
+for (int i = 0; i < 12; i++) {                 // evenly over the time that the shutter is open
+  float2 there = saturate(s + step_ * ((i + 0.5 + jitter) / 12 - 0.5));
+  sum += SceneTextureLookup(ViewportUVToSceneTextureUV(there, PPI_PostProcessInput0), PPI_PostProcessInput0, true).rgb;
+  if (Y.z > 0.5 && i % 3 == 1) {
+    float2 u = ViewportUVToSceneTextureUV(there, PPI_SceneDepth);
+    float mark = SceneTextureLookup(u, PPI_CustomStencil, false).r, marked = SceneTextureLookup(u, PPI_CustomDepth, false).r, depth = SceneTextureLookup(u, PPI_SceneDepth, false).r, up = V.z;
+    float3 normal = SceneTextureLookup(u, PPI_WorldNormal, false).xyz, colour = SceneTextureLookup(u, PPI_BaseColor, false).rgb;
+{WARMTH}    heat += see / 4;
+  }
+}
+float3 rgb = sum / 12 * lerp(1, 1 / ((1 + 0.6 * r2) * (1 + 0.6 * r2)), O.w);
 #define BELL_H(o) (hash_h(seed + o) + hash_h(seed * 1.37 + o + 5) + hash_h(seed * 0.71 + o + 11) - 1.5) * 2
 float3 grain = BELL_H(0) * 0.75 + (style ? BELL_H(101) : float3(BELL_H(101), BELL_H(211), BELL_H(307))) * 0.6;
 rgb += grain * (style == 3 ? max(G.x, 0.35) : G.x) * lerp(0.03, 0.085, G.y) * (1.2 - 0.7 * dot(rgb, float3(0.3, 0.6, 0.1)));
@@ -187,8 +199,8 @@ if (style == 3) {                   // the green screen of night vision, through
   float l = saturate(pow(saturate(dot(rgb, float3(0.3, 0.6, 0.1))), 0.8) * 1.3) * (1 - 0.75 * smoothstep(0.45, 1.05, r2));
   rgb = l * lerp(float3(0.1, 0.95, 0.2), float3(0.7, 1, 0.75), l * l * l);
 }
-return saturate(rgb) + saturate(C.rgb + Z.r) * 1e-6;     // so that both are there to be looked up
-"""
+return float4(saturate(rgb) + saturate(C.rgb + Z.r + K.r + X.r + N.xyz + B.rgb) * 1e-6, heat);     // so that all are there to be looked up
+""".replace("{WARMTH}", WARMTH)
 
 
 def fresh(name):
@@ -342,7 +354,8 @@ def sensor():
     m.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
     m.set_editor_property("blendable_priority", 10)
     e = unreal
-    inputs = {k: node(m, e.MaterialExpressionSceneTexture, scene_texture_id=v) for k, v in {"C": e.SceneTextureId.PPI_POST_PROCESS_INPUT0, "Z": e.SceneTextureId.PPI_SCENE_DEPTH}.items()}
+    inputs = {k: node(m, e.MaterialExpressionSceneTexture, scene_texture_id=v) for k, v in {"C": e.SceneTextureId.PPI_POST_PROCESS_INPUT0, "Z": e.SceneTextureId.PPI_SCENE_DEPTH, "K": e.SceneTextureId.PPI_CUSTOM_STENCIL,
+              "X": e.SceneTextureId.PPI_CUSTOM_DEPTH, "N": e.SceneTextureId.PPI_WORLD_NORMAL, "B": e.SceneTextureId.PPI_BASE_COLOR}.items()}
     for k, name, value in (("O", "Lens", (0.7, 1.78, 0, 0)), ("M", "Moved", (0, 0, 0, 0)), ("W", "Turned", (0, 0, 0, 0)), ("G", "Grain", (0, 0, 0, 0)), ("Y", "Mode", (0, 0, 0, 0))):
         n = node(m, e.MaterialExpressionVectorParameter, parameter_name=name, default_value=e.LinearColor(*value))
         if k == "O":                                # the plain output of a vector parameter has only three of its numbers
@@ -350,7 +363,19 @@ def sensor():
             assert lib.connect_material_expressions(n, "", whole, "A") and lib.connect_material_expressions(n, "A", whole, "B")
             n = whole
         inputs[k] = n
-    lib.connect_material_property(code(m, SENSOR, e.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", e.MaterialProperty.MP_EMISSIVE_COLOR)
+    ray, away = node(m, e.MaterialExpressionCameraVectorWS), node(m, e.MaterialExpressionMultiply, const_b=-1.0)
+    lib.connect_material_expressions(ray, "", away, "A")
+    inputs.update(V=away, S=node(m, e.MaterialExpressionVectorParameter, parameter_name="Sun", default_value=e.LinearColor(0, 0, 1, 0)),
+                  D=node(m, e.MaterialExpressionScalarParameter, parameter_name="Day", default_value=1.0),
+                  F=node(m, e.MaterialExpressionScalarParameter, parameter_name="Fog", default_value=0.0),
+                  R=node(m, e.MaterialExpressionScalarParameter, parameter_name="Rolls", default_value=0.0))
+    # The heat goes along in the fourth channel, so that one drawing is enough for a picture in colour and one of warmth
+    m.set_editor_property("blendable_output_alpha", True)
+    both = code(m, SENSOR, e.CustomMaterialOutputType.CMOT_FLOAT4, inputs)
+    for out, only in ((e.MaterialProperty.MP_EMISSIVE_COLOR, dict(r=True, g=True, b=True, a=False)), (e.MaterialProperty.MP_OPACITY, dict(r=False, g=False, b=False, a=True))):
+        mask = node(m, e.MaterialExpressionComponentMask, **only)
+        lib.connect_material_expressions(both, "", mask, "")
+        assert lib.connect_material_property(mask, "", out), out
     finish(m, "Sensor")
 
 

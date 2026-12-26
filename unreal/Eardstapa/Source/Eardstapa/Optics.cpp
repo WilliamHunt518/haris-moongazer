@@ -42,10 +42,12 @@ void FOptics::Put(UMaterialInstanceDynamic* On, const FShot& Shot) const
 	const double Dark = Shot.Style == EStyle::Thermal || Shot.Style == EStyle::ThermalBlack ? 0.2 : Shot.Dark; // heat is as bright at night
 	// Ahead, right and up, as the camera has it
 	const FQuat Camera = Shot.Way.Quaternion();
-	const FVector Moved = Camera.UnrotateVector(Shot.Going) * Open(Dark), Turned = Camera.UnrotateVector(FVector::UpVector) * FMath::DegreesToRadians(Shot.Turning) * Open(Dark);
+	const FVector Moved = Camera.UnrotateVector(Shot.Going) * Open(Dark), Turned = Camera.UnrotateVector(Shot.Spin) * (UE_DOUBLE_PI / 180) * Open(Dark);
 	On->SetVectorParameterValue(TEXT("Moved"), FLinearColor(Moved.X, Moved.Y, Moved.Z));
 	On->SetVectorParameterValue(TEXT("Turned"), FLinearColor(Turned.X, Turned.Y, Turned.Z));
 	On->SetVectorParameterValue(TEXT("Lens"), FLinearColor(FMath::Tan(FMath::DegreesToRadians(Shot.Field / 2)), Shot.Aspect, Bend(), Vignette));
-	On->SetVectorParameterValue(TEXT("Grain"), FLinearColor(Noise, Dark, Shot.Seed));
-	On->SetVectorParameterValue(TEXT("Mode"), FLinearColor(static_cast<float>(Shot.Style), Shot.Near, 0));
+	On->SetVectorParameterValue(TEXT("Grain"), FLinearColor(Shot.bLive ? 0 : Noise, Dark, Shot.Seed));
+	On->SetVectorParameterValue(TEXT("Mode"), FLinearColor(static_cast<float>(Shot.Style), Shot.Near, Shot.bHeat));
+	// From the first row to the last a sensor takes a fiftieth of a second, so what moves sideways leans
+	On->SetScalarParameterValue(TEXT("Rolls"), Shot.bLive && Open(Dark) > 1e-4 ? 0.02 / Open(Dark) : 0);
 }

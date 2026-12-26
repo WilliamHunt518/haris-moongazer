@@ -128,6 +128,7 @@ bool APlace::Load(const FString& File, FString& Why)
 	for (const FTree& T : Grown)
 	{
 		Trees.Add(FVector(T.X, T.Y, T.Crown));
+		Tops.Add(T.Ground + T.Height);
 		const double Reach = (T.Crown + 450) / Step, C = (T.X - Edge) / Step, R = (T.Y - Edge) / Step;
 		for (int32 I = FMath::Max(0, FMath::CeilToInt32(R - Reach)); I <= FMath::Min<int32>(Side - 1, FMath::FloorToInt32(R + Reach)); ++I)
 		{

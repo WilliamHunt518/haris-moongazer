@@ -138,6 +138,7 @@ public class CompanionController extends AbstractController {
     public synchronized void reset() {
         scans.clear();
         cameras.clear();
+        linkByDistance = false;     // a tick box of the old mission
         mission++;
     }
 
@@ -375,7 +376,7 @@ public class CompanionController extends AbstractController {
             mode = mode != null && MODES.contains(mode) ? mode : MODES.get(0);
             view = view != null && VIEWS.contains(view) ? view : VIEWS.get(0);
             pan = Double.isFinite(pan) ? Math.max(-180, Math.min(180, pan)) : 0;
-            zoom = Double.isFinite(zoom) ? Math.max(1, Math.min(8, zoom)) : 1;
+            zoom = Double.isFinite(zoom) ? Math.max(1, Math.min(30, zoom)) : 1;
         }
 
         public Look(double tilt, String mode, String view, boolean small, boolean light) {
@@ -493,6 +494,8 @@ public class CompanionController extends AbstractController {
         double tilt = body.get("tilt") instanceof Number n && Double.isFinite(n.doubleValue()) ? Math.max(0, Math.min(89, n.doubleValue())) : 25;
         Look look = new Look(tilt, String.valueOf(body.get("mode")), String.valueOf(body.get("view")), Boolean.TRUE.equals(body.get("small")), Boolean.TRUE.equals(body.get("light")))
                 .turned(body.get("pan") instanceof Number n ? n.doubleValue() : 0, body.get("zoom") instanceof Number n ? n.doubleValue() : 1);
+        // A vehicle's camera zooms up to 8 times; the one on the hub's mast is a long lens, up to 30
+        if (!agent.equals(HUB) && look.zoom() > 8) look = look.turned(look.pan(), 8);
         // A further camera on the same vehicle: {id: "<vehicle>~<name>"}
         String id = body.get("id") == null ? agent : String.valueOf(body.get("id"));
         if (!id.equals(agent) && !(id.startsWith(agent + "~") && id.length() <= agent.length() + 24)) throw new Refused(400, "A further camera's id is the vehicle's, a ~ and a short name");

@@ -122,7 +122,7 @@ With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the came
 `hub.html` is what somebody at the hub would have in front of them. The large picture is from a camera on a mast at the hub, which the companion turns to one vehicle after another, six seconds each; a click on a vehicle's line keeps it there. Beside it are a small map, one or two feeds that go round the drones' own cameras, and a line for every vehicle: what it is doing, how far away, its height, speed and battery, its link by the rule of distance, and its feed while one is shown. It only looks.
 
 - `GET /companion/hub` answers with where the hub is and every vehicle with those figures.
-- A page asks for the hub's camera with `POST /companion/look {"agent": "HUB", "aim": "<vehicle>", "zoom": n}`. Its `cameras` entry has `"agent": "HUB"`, `"at": {lat, lng, height}` (the top of a 6 m mast: a camera that is on no vehicle) and `"aim"`, the vehicle to keep in the middle of the picture. Its frames are posted to `/companion/cameras/HUB`.
+- A page asks for the hub's camera with `POST /companion/look {"agent": "HUB", "aim": "<vehicle>", "zoom": n}`; it is a long lens, zooming up to 30 times where a vehicle's camera stops at 8, and the page asks for the distance in metres divided by 15. Its `cameras` entry has `"agent": "HUB"`, `"at": {lat, lng, height}` (the top of a 6 m mast: a camera that is on no vehicle; the companion may stand it higher, up to 30 m, to look over trees right beside it) and `"aim"`, the vehicle to keep in the middle of the picture. Its frames are posted to `/companion/cameras/HUB`.
 
 ## Light and weather
 

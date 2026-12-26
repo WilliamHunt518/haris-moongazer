@@ -27,6 +27,9 @@ public:
 	/** Every frame, after the vehicle has moved. It glides to a new turn. */
 	void Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const APlace* Place, double Seconds);
 
+	/** Or on a mast, that looks there by itself. */
+	void Perch(const FVector& On, const FRotator& Looks, double Zoom, double Seconds);
+
 	FVector Eye = FVector::ZeroVector;
 	FRotator Way = FRotator::ZeroRotator;
 	FRotator Cabin = FRotator::ZeroRotator; // which way the cockpit points
