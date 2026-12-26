@@ -28,6 +28,8 @@ Options:
     --at LAT,LNG      the middle of the place
     --no-scenario     don't write the scenario
     --osm FILE        read a saved Overpass answer instead of asking OpenStreetMap
+    --no-survey       don't ask the Environment Agency's laser survey for the buildings' heights (England only)
+    --surface FILE    measure the buildings by this surface model (a GeoTIFF) instead of asking the survey
     --overpass URLS   Overpass servers to try in turn, comma separated
     --web FOLDER      HARIS's web folder (default server/web)
     --places FOLDER   where Eardstapa's places are kept (default local-data/world)
@@ -159,6 +161,8 @@ def main():
     p.add_argument("--at", metavar="LAT,LNG", required=True)
     p.add_argument("--no-scenario", action="store_true")
     p.add_argument("--osm")
+    p.add_argument("--no-survey", action="store_true")
+    p.add_argument("--surface")
     p.add_argument("--overpass", default=OVERPASS)
     p.add_argument("--web", default=os.path.join(mw.ROOT, "server", "web"))
     p.add_argument("--places", default=os.path.join(mw.ROOT, "local-data", "world"))
@@ -189,12 +193,18 @@ def main():
     with open(terrain, encoding="utf-8") as f:
         geo = json.load(f)
 
-    step(2, "Heights of the ground and the trees")
+    step(2, "Heights of the ground, the trees and the buildings")
     credits = [geo["haris"]["attribution"], mw.CREDITS["ground"], mw.CREDITS["trees"]]
     try:
-        b = mw.Builder(geo, (lat, lng))
+        b = mw.Builder(geo, (lat, lng), a.surface or not a.no_survey)
     except Exception as e:  # no network, or no data here
         sys.exit("The heights could not be downloaded (%s: %s)" % (type(e).__name__, e))
+    if b.surface is not None:
+        credits.append(mw.survey.CREDIT)
+    geo["haris"]["note"] += " Each building's builtHeight (metres) and builtFrom (survey, map or guess) are from tools/world/make_world.py."
+    with open(terrain, "w", encoding="utf-8") as f:     # again, with each building's height
+        json.dump(geo, f, separators=(",", ":"))
+        f.write("\n")
 
     step(3, "Building the place for Eardstapa")
     about = b.save_place(os.path.join(a.places, a.name), a.name, credits)
@@ -206,7 +216,7 @@ def main():
     step(4, "Writing the scenario")
     result = {"name": a.name, "centre": {"lat": lat, "lng": lng}, "terrain": "terrain/places/%s.geojson" % a.name,
               "picture": "terrain/places/%s.png" % a.name, "trees": about["trees"], "triangles": about["triangles"],
-              "buildings": counts.get("building", 0), "roads": counts.get("road", 0) + counts.get("track", 0),
+              "buildings": counts.get("building", 0), "buildingHeights": about["buildings"], "roads": counts.get("road", 0) + counts.get("track", 0),
               "lowest": round(float(b.ground.min() + b.base)), "highest": round(float(b.ground.max() + b.base)), "credits": credits}
     if not a.no_scenario:
         result["scenario"] = "Place_%s.json" % a.name

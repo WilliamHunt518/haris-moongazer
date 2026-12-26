@@ -153,7 +153,7 @@ To change the look, edit `make_look.py` and run it (about a minute and a half); 
 
 Targets are plain blocks, orange for real ones and grey for false ones. What they should look like is still to be decided.
 
-The buildings are guesses from their outlines, as nobody has recorded more. Their height goes by the size of the outline. Those up to 400 square metres have a pitched roof if the outline nearly fills a rectangle, with the ridge lengthways or, in a terrace, from one neighbour to the other; the rest have flat roofs. Brick, render, tiles and windows are made up, the same each time, and most houses of a terrace are alike.
+In England the buildings' heights, and whether a roof is flat or has a ridge and which way it runs, are measured from the Environment Agency's laser survey when the place is built ([Places](../docs/places.md#how-good-it-is)). Where the survey has nothing, and for places built before 26 December 2026, they are guesses from the outlines: the height goes by the size of the outline. Those up to 400 square metres have a pitched roof if the outline nearly fills a rectangle, with the ridge lengthways or, in a terrace, from one neighbour to the other; the rest have flat roofs. Brick, render, tiles and windows are made up, the same each time, and most houses of a terrace are alike.
 
 ## Light and weather
 
@@ -340,3 +340,4 @@ Unreal's axes: X is east, Y is **south**, Z is up, in centimetres from the centr
 - Map data © OpenStreetMap contributors (ODbL).
 - Heights: Terrain Tiles on AWS. United Kingdom terrain data © Environment Agency copyright and/or database right 2015, under the Open Government Licence v3.
 - Trees: Meta and World Resources Institute, Canopy Height Maps v2, imagery © 2016 Vantor (CC BY 4.0).
+- Building heights, where they were measured: LIDAR Composite First Return DSM 1m © Environment Agency copyright and/or database right 2022, under the Open Government Licence v3.

@@ -32,6 +32,7 @@ import datetime
 import json
 import math
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -313,6 +314,38 @@ def classify(tags):
     return None
 
 
+def parse_metres(v):
+    """A height as OpenStreetMap has it: "12", "12.5 m", "40 ft" or 12'6". None for anything else."""
+    m = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*(m|metres?|meters?|ft|feet|')?\s*(?:(\d+)\s*\"?)?\s*", str(v or ""))
+    if not m:
+        return None
+    n = float(m.group(1).replace(",", "."))
+    if m.group(2) in ("ft", "feet", "'"):
+        n = (n + float(m.group(3) or 0) / 12) * 0.3048
+    return round(n, 1) if 0 < n < 1000 else None
+
+
+def building_tags(tags):
+    """What the map says of a building's size and roof, for the 3D place (tools/world/make_world.py): few buildings have any."""
+    out = {}
+    for key, tag in (("height", "height"), ("roofHeight", "roof:height")):
+        v = parse_metres(tags.get(tag))
+        if v:
+            out[key] = v
+    for key, tag in (("levels", "building:levels"), ("roofLevels", "roof:levels")):
+        try:
+            v = float(str(tags.get(tag, "")).replace(",", "."))
+            if 0 < v <= 150:
+                out[key] = v
+        except ValueError:
+            pass
+    if tags.get("roof:shape"):
+        out["roofShape"] = tags["roof:shape"]
+    if tags.get("building") not in (None, "yes"):
+        out["use"] = tags["building"]
+    return out
+
+
 def parse_width(v, default):
     try:
         return float(str(v).split()[0].replace(",", "."))
@@ -356,7 +389,7 @@ def build(osm, bbox):
             elif cls == "cliff":
                 add(cls, {"type": "LineString", "coordinates": c}, el)
             elif closed(c):
-                add(cls, {"type": "Polygon", "coordinates": [c]}, el)
+                add(cls, {"type": "Polygon", "coordinates": [c]}, el, building_tags(tags) if cls == "building" else None)
         elif el["type"] == "relation" and cls in ("water", "building"):
             outer = [coords_of(m.get("geometry") or []) for m in el.get("members", [])
                      if m.get("type") == "way" and m.get("role") in ("outer", "")]
@@ -364,7 +397,8 @@ def build(osm, bbox):
                      if m.get("type") == "way" and m.get("role") == "inner"]
             outer_rings, inner_rings = join_rings(outer), join_rings(inner)
             if outer_rings:
-                add(cls, {"type": "MultiPolygon", "coordinates": with_holes(outer_rings, inner_rings)}, el)
+                add(cls, {"type": "MultiPolygon", "coordinates": with_holes(outer_rings, inner_rings)}, el,
+                    building_tags(tags) if cls == "building" else None)
 
     if coast:
         rings = sea_polygons(coast, bbox)

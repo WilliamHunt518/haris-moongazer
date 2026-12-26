@@ -16,9 +16,14 @@ metres above the ground at the centre.
 Sources, whose credits are written into the files:
   ground   Environment Agency LIDAR through the Terrain Tiles on AWS (England; elsewhere whatever they have there)
   trees    Canopy Height Maps version 2 by Meta and the World Resources Institute (CC BY 4.0), made from satellite pictures
+  roofs    in England, the Environment Agency's LIDAR first return surface, 1 m (survey.py): each building's height, and
+           whether its roof is flat or pitched and which way the ridge runs. --no-survey leaves it out, and --surface FILE
+           takes a surface model that you downloaded yourself, as a GeoTIFF
   the rest OpenStreetMap, from the terrain file
 
-Building heights are guessed from their floor area. CHECK THE RESULT before relying on it.
+Where the survey has nothing, a building is as high as OpenStreetMap says (height, floors, roof shape), and where that
+says nothing either, its height is guessed from its floor area. Walls, windows and tiles are made up everywhere.
+CHECK THE RESULT before relying on it.
 """
 import argparse
 import collections
@@ -33,6 +38,9 @@ import urllib.request
 import mapbox_earcut
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import survey  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 CACHE = os.path.join(ROOT, "local-data", "world", "cache")
@@ -49,7 +57,9 @@ SKETCH = 16             # and of the browser's
 TILES = 8               # the ground is cut into this many pieces each way, so that those out of view aren't drawn
 ZOOM = 15
 ROAD, TRACK = 6.0, 2.5  # metres wide
-PITCHED = 400           # square metres: larger buildings have flat roofs
+PITCHED = 400           # square metres: larger buildings have flat roofs, unless they were measured or the map says otherwise
+MEASURED = 2500         # and with that, up to this size
+PITCHED_SHAPES = {"gabled", "hipped", "half-hipped", "gambrel", "mansard", "pyramidal", "saltbox", "skillion", "round", "dome"}
 COLOURS = {"ground": (0.09, 0.17, 0.05), "road": (0.05, 0.05, 0.055), "track": (0.33, 0.25, 0.14), "water": (0.03, 0.08, 0.12),
            "wall": (0.42, 0.33, 0.26), "roof": (0.19, 0.14, 0.12)}
 
@@ -152,10 +162,12 @@ def building_height(ring):
     return 3 if area < 40 else 7 if area < 250 else 10 if area < 1500 else 13
 
 
-def roof_shape(ring, shared):
+def roof_shape(ring, shared, limit=PITCHED, fill=0.7, ridge=None, rise=None):
     """The pitched roof of a small building: (along, across, middle, half, rise), or None for a flat one. Nobody has recorded the
     roofs: up to PITCHED square metres, if the outline nearly fills a rectangle, there is a ridge down the middle. It runs
-    lengthways, but in a terrace from one neighbour to the other. shared: whether each side of the outline is a neighbour's too."""
+    lengthways, but in a terrace from one neighbour to the other. shared: whether each side of the outline is a neighbour's too.
+    For a roof that was measured, or that the map describes: `limit` and `fill` let larger and less regular outlines have one,
+    `ridge` is the way the ridge was seen to run, and `rise` how far it stands above the eaves."""
     x, y = ring[:, 0], ring[:, 1]
     area = abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
     sides = np.roll(ring, -1, 0) - ring
@@ -169,16 +181,37 @@ def roof_shape(ring, shared):
         a, b = np.ptp(ring @ u), np.ptp(ring @ v)
         if best is None or a * b < best[0]:
             best = (a * b, u, v) if a >= b else (a * b, v, u)
-    if best is None or not 12 <= area <= PITCHED or area < 0.7 * best[0]:
+    if best is None or not 12 <= area <= limit or area < fill * best[0]:
         return None
     along, across = best[1], best[2]
-    if np.any(shared & (long > 2)):
+    if ridge is not None:
+        if abs(across @ ridge) > abs(along @ ridge):
+            along, across = across, along
+    elif np.any(shared & (long > 2)):
         wall = sides[np.argmax(long * shared)]
         if abs(wall @ along) > abs(wall @ across):
             along, across = across, along
     t = ring @ across
     half = np.ptp(t) / 2
-    return along, across, float(t.min() + half), float(half), min(half * 0.75, 4.0)
+    return along, across, float(t.min() + half), float(half), min(half * 0.75, 4.0) if rise is None else float(min(rise, half * 1.5))
+
+
+def tagged_size(props):
+    """A building's size as the map has it, or None: `total` to the top, or `eaves`, and whether the roof is pitched."""
+    out = {"source": "map"}
+    shape = props.get("roofShape")
+    if shape:
+        out["pitched"] = shape in PITCHED_SHAPES if shape in PITCHED_SHAPES or shape == "flat" else None
+    roof = props.get("roofHeight") or 3 * props.get("roofLevels", 0)
+    if roof and out.get("pitched") is not False:
+        out["rise"] = roof
+    if props.get("height"):
+        out["total"] = props["height"]
+    elif props.get("levels"):
+        out["eaves"] = 3 * props["levels"]
+    else:
+        return None
+    return out
 
 
 def one_side(ring, t):
@@ -223,7 +256,8 @@ class Mesh:
 
 
 class Builder:
-    def __init__(self, geo, centre):
+    def __init__(self, geo, centre, surface=True):
+        """surface: True to ask the laser survey, False to leave it, or the path of a surface model."""
         self.place = Place(*centre)
         self.half = (SIZE - 1) / 2
         self.features = []
@@ -252,6 +286,16 @@ class Builder:
         clear = (self.masks["road"] | self.masks["track"] | self.masks["water"] | self.masks["building"]) == 0
         t = find_trees(self.canopy, clear)
         self.trees = np.stack([t[:, 0] - self.half, self.half - t[:, 1], t[:, 2], t[:, 3]], 1)
+        self.surface, self.no_survey = None, "not asked for"
+        if surface:
+            try:
+                self.surface = survey.from_file(surface, self.place, x, y) if isinstance(surface, str) else survey.surface_heights(self.place, x, y, CACHE)
+                self.no_survey = None
+            except survey.NoSurvey as e:
+                self.no_survey = str(e)
+        self.sizes = {i: self.size(props, rings) for i, (kind, props, rings) in enumerate(self.features) if kind == "building"}
+        for i, size in self.sizes.items():          # for the browser's sketch, and for anyone who reads the terrain file
+            self.features[i][1].update(builtHeight=round(size["shown"], 1), builtFrom=size["source"])
 
     def cut(self, ring):
         """The part of an outline that is within the place, closed, or nothing."""
@@ -304,6 +348,75 @@ class Builder:
         fr, fc = r - i, c - j
         nw, ne, sw, se = a[i, j], a[i, j + 1], a[i + 1, j], a[i + 1, j + 1]
         return np.where(fc > fr, nw + (ne - nw) * fc + (se - ne) * fr, nw + (sw - nw) * fr + (se - sw) * fc)
+
+    # ----- Buildings -----
+    def measure(self, outline):
+        """A building's roof as the laser survey saw it: metres from the ground beside it up to the eaves, the rise from there
+        to the ridge, and the way the ridge runs; or a flat roof's height. None where the survey can't say: nothing measured
+        there, or nothing standing there when it was flown."""
+        c0, r0 = np.floor(outline.min(0) + (self.half - 7, 0)).astype(int)[0], np.floor(self.half - outline[:, 1].max() - 7).astype(int)
+        c1, r1 = np.ceil(outline[:, 0].max() + self.half + 7).astype(int), np.ceil(self.half - outline[:, 1].min() + 7).astype(int)
+        if c0 < 0 or r0 < 0 or c1 >= SIZE or r1 >= SIZE:
+            return None
+        image = Image.new("L", (c1 - c0, r1 - r0))
+        ImageDraw.Draw(image).polygon([(float(x + self.half - c0), float(self.half - y - r0)) for x, y in outline], 255)
+        whole = np.asarray(image) > 0
+        inside = np.asarray(image.filter(ImageFilter.MinFilter(3))) > 0     # a metre in from the walls, where the cells are all roof
+        if inside.sum() < 8:
+            inside = whole
+        near = (np.asarray(image.filter(ImageFilter.MaxFilter(13))) > 0) & ~(np.asarray(image.filter(ImageFilter.MaxFilter(5))) > 0)
+        near &= self.masks["building"][r0:r1, c0:c1] == 0
+        surface = self.surface[r0:r1, c0:c1]
+        seen = inside & np.isfinite(surface)
+        if seen.sum() < max(4, 0.5 * inside.sum()):
+            return None
+        # The survey and the ground of the place were measured apart, and may differ a little. By how much shows beside the
+        # building, where the survey saw the ground too: in the lower cells there, which are not a hedge or a parked van.
+        # Heights are taken from the ground under the middle of the building, so that a slope doesn't look like a roof's
+        lie = self.ground[r0:r1, c0:c1] + self.base
+        beside = (surface - lie)[near & np.isfinite(surface)]
+        ground = float(lie[whole].mean()) + (np.percentile(beside, 20) if len(beside) >= 6 else 0)
+        rows, cols = np.nonzero(seen)
+        h = surface[rows, cols] - ground
+        if np.median(h) < 1.8:
+            return None
+        points = np.column_stack([cols + c0 - self.half, self.half - (rows + r0)])
+        flat = {"source": "survey", "pitched": False, "top": float(np.clip(np.median(h), 2.2, 200))}
+        best = None
+        for d in np.roll(outline, -1, 0) - outline:     # the ridge runs along one of the walls
+            n = np.hypot(*d)
+            if n < 2:
+                continue
+            across = np.array([-d[1], d[0]]) / n
+            t = outline @ across
+            half = np.ptp(t) / 2
+            if half < 1.5:
+                continue
+            down = np.abs(points @ across - t.min() - half) / half      # 0 on the ridge, 1 at the eaves
+            keep = h <= np.percentile(h, 95)                             # a tree over the roof, an aerial
+            if keep.sum() < 8 or np.ptp(down[keep]) < 0.3:
+                continue
+            slope, top = np.polyfit(down[keep], h[keep], 1)
+            left = h[keep] - (top + slope * down[keep])
+            fit = 1 - left.var() / max(h[keep].var(), 1e-6)
+            if best is None or fit > best[0]:
+                best = (fit, -slope, top, d / n)
+        if best is None or best[0] < 0.35 or best[1] < 1.0:
+            return flat
+        fit, rise, ridge, along = best
+        eaves = ridge - rise
+        if eaves < 1.8:
+            return flat
+        return {"source": "survey", "pitched": True, "eaves": float(eaves), "rise": float(rise), "ridge": along}
+
+    def size(self, props, rings):
+        """How high a building is and what roof it has, from the best there is: the survey, the map, or a guess.
+        `shown` is its height for a drawing that only has flat roofs."""
+        outline = rings[0][:-1] if np.allclose(rings[0][0], rings[0][-1]) else rings[0]
+        size = self.measure(outline) if self.surface is not None and len(outline) > 2 else None
+        size = size or tagged_size(props) or {"source": "guess", "top": float(building_height(outline))}
+        size["shown"] = size.get("top") or size.get("total") or size["eaves"] + size.get("rise", 0) / 2
+        return size
 
     # ----- For Eardstapa -----
     def ground_meshes(self):
@@ -370,7 +483,7 @@ class Builder:
                     first[find(s)] = find(own[0])
         return {s: min(find(s)) for s in first}
 
-    def building(self, m, rings, sides, rows):
+    def building(self, m, rings, sides, rows, size=None):
         """Walls from the lowest ground up to the roof. For the materials (Tools/make_look.py), each point has: on a wall, windows
         along it and floors up from the ground, a number of the building's own, and a tenth of its floors; on a roof, metres
         along the ridge and down the slope, that number, and 1 if it is pitched."""
@@ -379,15 +492,27 @@ class Builder:
             return
         outline = rings[0][:-1] if np.allclose(rings[0][0], rings[0][-1]) else rings[0]
         z = self.height(p[:, 0], p[:, 1], MESH)
-        ground, foot, eaves = float(z.mean()), float(z.min()) - 0.5, float(z.mean()) + building_height(outline)
+        size = size or {"source": "guess", "top": float(building_height(outline))}
+        ground, foot = float(z.mean()), float(z.min()) - 0.5
         def number_of(at): return math.sin(at[0] * 12.9898 + at[1] * 78.233) * 43758.5453 % 1
         number = number_of(outline[0])
         if number > 0.2:                            # most houses of a terrace are alike
             number = number_of(rows[self.sides(outline)[0]])
-        shape = roof_shape(outline, np.array([sides[s] > 1 for s in self.sides(outline)])) if len(rings) == 1 else None
+        shape = None
+        if len(rings) == 1 and size.get("pitched") is not False:
+            known = dict(limit=MEASURED, fill=0.6, ridge=size.get("ridge"), rise=size.get("rise")) if size.get("pitched") else {}
+            shape = roof_shape(outline, np.array([sides[s] > 1 for s in self.sides(outline)]), **known)
+        rise = shape[4] if shape else 0
+        # A measured or mapped building has its eaves or its top; a guessed one is as high as guessed on average
+        if "eaves" in size:
+            eaves = size["eaves"] if shape else size["eaves"] + size.get("rise", 0) / 2
+        elif "total" in size:
+            eaves = max(2.2, size["total"] - rise)
+        else:
+            eaves = size["top"] - rise / 2
+        eaves += ground
         if shape:
             along, across, middle, half, rise = shape
-            eaves -= rise / 2                       # so that it is as high as before on average
             def up(q): return eaves + rise * (1 - np.abs(q @ across - middle) / half)
             for way in (-1, 1):
                 q, t = self.flat([one_side(outline, (outline @ across - middle) * way)])
@@ -436,7 +561,7 @@ class Builder:
                 if p is not None and len(t) and i in self.levels:
                     m["water"].add(np.column_stack([p, np.full(len(p), self.levels[i] - self.base + 0.1)]), t, (0, 0, 1))
             elif kind == "building" and np.all(np.abs(rings[0]) < self.half):   # or part of it would hang over the edge
-                self.building(m, rings, sides, rows)
+                self.building(m, rings, sides, rows, self.sizes.get(i))
         yield from (v for v in m.values() if v.count)
 
     def save_place(self, folder, name, credits):
@@ -463,10 +588,18 @@ class Builder:
             Image.fromarray(v.astype(np.uint8)).save(os.path.join(folder, "landscape", k + ".png"))
         about = {"name": name, "centre": {"lat": self.place.lat, "lng": self.place.lng}, "centreAboveSea": round(self.base, 2), "credits": credits,
                  "landscape": {"size": [SIZE, SIZE], "scale": [100, 100, 100], "location": [-self.half * 100, -self.half * 100, 0]},
-                 "triangles": int(sum(len(c) for m in meshes for c in m.corners)), "trees": len(trees)}
+                 "triangles": int(sum(len(c) for m in meshes for c in m.corners)), "trees": len(trees), "buildings": self.building_counts()}
         with open(os.path.join(folder, "place.json"), "w", encoding="utf-8") as f:
             json.dump(about, f, indent=1, ensure_ascii=False)
         return about
+
+    def building_counts(self):
+        """How many buildings got their height from the survey, from the map and from a guess, and why there was no survey."""
+        counts = collections.Counter(s["source"] for s in self.sizes.values())
+        out = {k: counts.get(k, 0) for k in ("survey", "map", "guess")}
+        if self.no_survey:
+            out["noSurvey"] = self.no_survey
+        return out
 
     # ----- For the browser -----
     def save_sketch(self, path, credits):
@@ -496,6 +629,8 @@ def main():
     p.add_argument("--centre", metavar="LAT,LNG", help="middle of the 2 km square (default: the middle of the file)")
     p.add_argument("--out", help="folder for Eardstapa's files (default local-data/world/<name>)")
     p.add_argument("--no-sketch", action="store_true", help="leave the browser's files alone")
+    p.add_argument("--no-survey", action="store_true", help="don't ask the laser survey for the buildings' heights")
+    p.add_argument("--surface", metavar="FILE", help="a surface model (GeoTIFF) to measure the buildings by, instead of asking the survey")
     a = p.parse_args()
     with open(a.terrain, encoding="utf-8") as f:
         geo = json.load(f)
@@ -503,10 +638,14 @@ def main():
     centre = tuple(float(v) for v in a.centre.split(",")) if a.centre else (round((s + n) / 2, 6), round((w + e) / 2, 6))
     name = os.path.splitext(os.path.basename(a.terrain))[0]
     credits = [geo.get("haris", {}).get("attribution", "Map data © OpenStreetMap contributors (ODbL)"), CREDITS["ground"], CREDITS["trees"]]
-    b = Builder(geo, centre)
+    b = Builder(geo, centre, a.surface or not a.no_survey)
+    if b.surface is not None:
+        credits.append(survey.CREDIT)
     out = a.out or os.path.join(ROOT, "local-data", "world", name)
     about = b.save_place(out, name, credits)
     print("%s: ground from %.1f to %.1f m above the sea, %d trees, %d triangles" % (name, b.ground.min() + b.base, b.ground.max() + b.base, about["trees"], about["triangles"]))
+    c = about["buildings"]
+    print("Buildings: %d measured by the survey, %d as the map says, %d guessed%s" % (c["survey"], c["map"], c["guess"], " (no survey: %s)" % c["noSurvey"] if "noSurvey" in c else ""))
     print("Wrote", out)
     if not a.no_sketch:
         path = a.terrain.replace(".geojson", ".heights.json")

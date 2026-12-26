@@ -124,7 +124,8 @@
 
     function facts(p) {
         var n = function (v) { return Math.round(v).toLocaleString("en-GB"); };
-        return n(p.lowest) + " to " + n(p.highest) + " m above the sea · " + n(p.trees) + " trees · " + n(p.buildings) + " buildings · " + n(p.roads) + " roads and paths";
+        var b = p.buildingHeights, measured = !b ? "" : b.survey ? " (" + n(b.survey) + " measured by the laser survey)" : b.noSurvey ? " (heights guessed: " + b.noSurvey + ")" : "";
+        return n(p.lowest) + " to " + n(p.highest) + " m above the sea · " + n(p.trees) + " trees · " + n(p.buildings) + " buildings" + measured + " · " + n(p.roads) + " roads and paths";
     }
 
     function result(p) {
