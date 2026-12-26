@@ -40,6 +40,8 @@ public class AgentVirtual extends Agent {
         if (Simulator.instance.getHandFlightController().step(this)) {
             super.step(false);     // no task: only what it has passed over
             drainBattery();
+        } else if (Simulator.instance.getHandoverController().moves(this)) {
+            // The handover mission flies its own drones (docs/handover.md)
         } else if (goingHome) {
             // From dev_verification (PFM missions): an agent sent home with an empty route heads for the hub
             if (Simulator.instance.getState().isPfmMission()) {

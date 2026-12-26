@@ -78,6 +78,15 @@ tasks.register('generateEpisodes', JavaExec) {
     args a
 }
 
+// Handover missions without a person: how well each way of keeping up carries a scripted operator's plan on
+//   ./gradlew -q handoverRuns -Pruns=40
+tasks.register('handoverRuns', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'server.handover.HandoverRuns'
+    workingDir = projectDir
+    if (project.hasProperty('runs')) args project.property('runs').toString()
+}
+
 // Duo game balance: plays AI-with-AI games and prints discovery rate, completion and scores
 //   ./gradlew -q duoBalance -Pgames=300 -Pset="pDiscoverUncover=0.5 meanGap=30"
 tasks.register('duoBalance', JavaExec) {

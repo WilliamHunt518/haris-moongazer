@@ -59,6 +59,7 @@ public class Simulator {
     private final FeedController feedController;
     private final CompanionController companionController;
     private final HandFlightController handFlightController;
+    private final server.controller.HandoverController handoverController;
     private final server.controller.FlightRecorder flightRecorder;
     private final server.controller.ReplayController replayController;
     private final server.vehicles.VehicleGateway vehicleGateway;
@@ -116,6 +117,7 @@ public class Simulator {
         feedController = new FeedController(this);
         companionController = new CompanionController(this);
         handFlightController = new HandFlightController(this);
+        handoverController = new server.controller.HandoverController(this);
         flightRecorder = new server.controller.FlightRecorder(this);
         replayController = new server.controller.ReplayController(this);
         vehicleGateway = new server.vehicles.VehicleGateway(this);
@@ -287,6 +289,7 @@ public class Simulator {
                 vehicleGateway.tick();
                 vehicleGateway.allocateForLateHandover();
                 handFlightController.tick();
+                handoverController.tick(1 / tickRate);
                 flightRecorder.tick();
 
 
@@ -613,6 +616,7 @@ public class Simulator {
         companionController.reset();
         flightRecorder.finish();
         handFlightController.configure(null);
+        handoverController.configure(null);
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -710,6 +714,7 @@ public class Simulator {
         companionController.reset();
         flightRecorder.finish();
         handFlightController.configure(null);
+        handoverController.configure(null);
         scoutingController.reset();
         episodeController.reset();
         stratTacController.reset();
@@ -744,6 +749,7 @@ public class Simulator {
             feedController.resetLogger(fileHandler);
             companionController.resetLogger(fileHandler);
             handFlightController.resetLogger(fileHandler);
+            handoverController.resetLogger(fileHandler);
             vehicleGateway.resetLogger(fileHandler);
             episodeController.resetLogger(fileHandler);
             stratTacController.resetLogger(fileHandler);
@@ -1269,6 +1275,7 @@ public class Simulator {
 
             this.state.setGameSpeed((int) BASE_TICK_RATE);
             handFlightController.configure(GsonUtils.getValue(obj, "handFlight"));
+            handoverController.configure(GsonUtils.getValue(obj, "handover"));
             companionController.loaded();
 
             return true;
@@ -1399,6 +1406,10 @@ public class Simulator {
 
     public HandFlightController getHandFlightController() {
         return handFlightController;
+    }
+
+    public server.controller.HandoverController getHandoverController() {
+        return handoverController;
     }
 
     public server.controller.FlightRecorder getFlightRecorder() {

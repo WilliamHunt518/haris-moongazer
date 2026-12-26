@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Handover · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/handover.css">
+</head>
+<body>
+<header class="ho-top">
+    <img src="theme/hare.svg" alt="">
+    <h1 id="ho-title">Handover</h1>
+    <span class="ho-stat"><b id="ho-clock">0:00</b></span>
+    <span class="ho-stat"><b id="ho-walkers">0 of 2</b> walkers reached</span>
+    <span class="ho-chip" id="ho-3d">Simple 3D sketch</span>
+    <button type="button" id="ho-settings-open" aria-expanded="false" aria-controls="ho-settings">Agents and speed</button>
+</header>
+<section id="ho-settings" class="ho-settings" hidden>
+    <label>After a handback the agent
+        <select id="ho-keep">
+            <option value="resume">goes back to its own way</option>
+            <option value="orders">carries out my orders only</option>
+            <option value="infer">carries my orders and my pattern on</option>
+        </select>
+    </label>
+    <label>It calls me about my plan
+        <select id="ho-call">
+            <option value="never">never</option>
+            <option value="failed">when something it needs fails</option>
+            <option value="always">before every step of its own</option>
+        </select>
+    </label>
+    <label>Speed
+        <select id="ho-speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+    </label>
+</section>
+<main class="ho">
+    <nav class="ho-seats" id="ho-seats" aria-label="Seats"></nav>
+    <section class="ho-middle">
+        <canvas id="ho-map" aria-label="Map of the search"></canvas>
+        <div class="ho-key" aria-hidden="true"><span><i class="you"></i>your orders</span><span><i class="agent"></i>the agent's</span><span><i class="seen"></i>seen</span></div>
+        <p class="ho-replay" id="ho-replay" hidden></p>
+        <figure class="ho-cam" id="ho-cam">
+            <canvas id="ho-sketch"></canvas>
+            <canvas id="ho-live" width="16" height="9" hidden></canvas>
+            <figcaption><span id="ho-cam-name"></span><small id="ho-cam-source"></small></figcaption>
+            <div class="ho-hud" id="ho-hud" hidden></div>
+        </figure>
+        <p class="ho-toast" id="ho-toast" role="alert" hidden></p>
+        <small class="ho-credits" id="ho-credits"></small>
+    </section>
+    <aside class="ho-side">
+        <section id="ho-calls" aria-live="polite" aria-label="Needs you"></section>
+        <section id="ho-panel"></section>
+        <section class="ho-feed"><h2>What is happening</h2><ol id="ho-feed"></ol></section>
+    </aside>
+</main>
+<script src="lib/jquery/jquery-1.9.1.js"></script>
+<script src="lib/backbone/underscore-1.4.4.min.js"></script>
+<script src="app/base.js"></script>
+<script src="app/flight/sketch.js"></script>
+<script src="app/handover/hills.js"></script>
+<script src="app/feeds.js"></script>
+<script src="app/handover/map.js"></script>
+<script src="app/handover/handover.js"></script>
+</body>
+</html>

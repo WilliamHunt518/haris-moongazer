@@ -270,6 +270,10 @@ With `handFlight`, the operator can take one simulated drone out of the swarm an
 "handFlight": { "maxSpeed": 10, "minHeight": 10, "maxHeight": 120 }
 ```
 
+### Handover (`handover`)
+
+With `handover`, agents run a search seat by seat and one operator takes a seat, changes its plan and hands it back. The block says what the sectors, drones and hidden things are, and the engine moves the drones itself, so the scenario needs no tasks. Set `"page": "handover.html"`, a `terrain` file with heights and a `handFlight` block as well. Example: `Handover_StridingEdge.json`. Without the block nothing changes. Fields and logs are in [Handover](handover.md).
+
 ## localData
 
 For scenarios that need files which are not in the repository, such as images under their own licence. While `file` (a path under `server/web/`) is missing, the operator sees `help` instead of `gameDescription`. Example: `SARD_Demo.json` ([SARD detector demo](sard-demo.md)).

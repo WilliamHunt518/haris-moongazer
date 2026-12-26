@@ -115,6 +115,10 @@ Details in [Camera and video feeds](video-feeds.md).
 
 For the program that draws the mission in 3D and takes the scan pictures; refused in the online demo. Every endpoint is in [3D companion](companion.md#protocol).
 
+## Handover (`/handover`)
+
+For scenarios with a `handover` block. See [Handover](handover.md#requests).
+
 ## Flying by hand (`/flight`)
 
 For scenarios with a `handFlight` block. See [Flying one drone by hand](hand-flight.md#requests).
