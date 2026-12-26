@@ -58,13 +58,14 @@ class PlaceBuilderTest {
                 print("[1/4] Roads", flush=True)
                 print("[4/4] Writing the scenario", flush=True)
                 os.makedirs(os.path.join(web, "terrain", "places"))
-                about = {"name": name, "at": sys.argv[sys.argv.index("--at") + 1], "scenario": "Place_%s.json" % name}
+                about = {"name": name, "at": sys.argv[sys.argv.index("--at") + 1], "across": sys.argv[sys.argv.index("--across") + 1], "scenario": "Place_%s.json" % name}
                 json.dump(about, open(os.path.join(web, "terrain", "places", name + ".about.json"), "w"))
                 print("DONE " + json.dumps(about), flush=True)
                 """);
-        b.start(Map.of("name", "Keswick", "lat", 54.599, "lng", -3.139));
+        b.start(Map.of("name", "Keswick", "lat", 54.599, "lng", -3.139, "across", 20.0));
         Map<String, Object> build = finished(b);
         assertEquals("done", build.get("state"), String.valueOf(build));
+        assertEquals("20", ((Map<?, ?>) build.get("result")).get("across"));
         assertEquals(4, build.get("step"));
         assertEquals("54.599,-3.139", ((Map<?, ?>) build.get("result")).get("at"));
         Map<?, ?> place = (Map<?, ?>) ((List<?>) b.view().get("places")).get(0);
@@ -88,7 +89,7 @@ class PlaceBuilderTest {
     void oneAtATimeAndOnlySensibleRequests() throws Exception {
         PlaceBuilder b = with("import time\ntime.sleep(3)\n");
         for (Map<String, Object> bad : List.<Map<String, Object>>of(Map.of("name", "../up", "lat", 1.0, "lng", 1.0), Map.of("name", "Common", "lat", 1.0, "lng", 1.0),
-                Map.of("name", "Fine", "lat", 89.0, "lng", 1.0), Map.of("name", "Fine", "lng", 1.0), Map.of("name", "Fine", "lat", "1; rm", "lng", 1.0)))
+                Map.of("name", "Fine", "lat", 89.0, "lng", 1.0), Map.of("name", "Fine", "lng", 1.0), Map.of("name", "Fine", "lat", 1.0, "lng", 1.0, "across", 7.0), Map.of("name", "Fine", "lat", "1; rm", "lng", 1.0)))
             assertEquals(400, assertThrows(PlaceBuilder.Refused.class, () -> b.start(bad), String.valueOf(bad)).status);
         b.start(Map.of("name", "Fine", "lat", 1.0, "lng", 1.0));
         assertEquals(409, assertThrows(PlaceBuilder.Refused.class, () -> b.start(Map.of("name", "Other", "lat", 1.0, "lng", 1.0))).status);

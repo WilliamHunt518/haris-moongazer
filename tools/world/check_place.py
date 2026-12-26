@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as folder:
         f.write("{}")
     with open(os.path.join(folder, "osm.json"), "w") as f:
         json.dump(osm, f)
-    at = ["--at", "%f,%f" % (LAT, LNG), "--osm", os.path.join(folder, "osm.json")]
+    at = ["--at", "%f,%f" % (LAT, LNG), "--osm", os.path.join(folder, "osm.json"), "--no-survey"]
 
     said, ended = run(folder, "Made-up_1", *at)
     lines = said.strip().split("\n")
@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as folder:
     for name, why in (("../up", "a name that would leave the folder"), ("9lives", "a name that starts with a digit"), ("Common", "the name of a place that comes with HARIS")):
         said, ended = run(folder, name, *at)
         check("refuses " + why, isinstance(ended, str) and "DONE" not in said, ended)
-    said, ended = run(folder, "Pole", "--at", "89,0", "--osm", os.path.join(folder, "osm.json"))
+    said, ended = run(folder, "Pole", "--at", "89,0", "--osm", os.path.join(folder, "osm.json"), "--no-survey")
     check("refuses a point off the map", isinstance(ended, str), ended)
 
 print("All passed" if not failed else "%d failed" % len(failed))

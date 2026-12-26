@@ -5,7 +5,7 @@
 | `server`: `./gradlew test` | The server's rules: vehicle gateway, limits, missions, switch steps, study games | Every pull request | 30 s |
 | `tools/strattac-golden/check.sh` | The StratTac study engine gives exactly its recorded outputs | Every pull request | 3 min |
 | Smoke and gateway tests (in `ci.yml`) | Every launch page tile loads, the studies answer, the online demo's gateway | Every pull request | 1 min |
-| `tools/world/check_world.py` | Making a place with hills and trees from a made-up map, and reading it back as Eardstapa does. The Unreal code itself isn't compiled anywhere yet | Every pull request | 5 s |
+| `tools/world/check_world.py` | Making a place with hills and trees from a made-up map, and reading it back as Eardstapa does; buildings measured from a made-up laser survey, with the map and guesses where it has nothing; the same map as a place ten times coarser. The Unreal code itself isn't compiled anywhere yet | Every pull request | 5 s |
 | `tools/world/check_place.py` | Building a place from a point on the map: its files, a scenario with the hub and targets on dry ground, and the names and points it refuses. Nothing is downloaded | Every pull request | 5 s |
 | `tools/world/check_companion.py` | Whole scan missions with a stand-in for the 3D companion, with one that sends nothing, and without one: every scan arrives, with the right image | Every pull request | 1 min |
 | `tools/world/check_replay.py` | A simulated mission is kept, listed and played back to the 3D companion where it was flown; the running mission doesn't notice; a pretend real drone in the air keeps the 3D view | Every pull request | 1 min |

@@ -25,7 +25,15 @@
 
         <section>
             <h2><span class="pl-n">1</span> Choose where</h2>
-            <p>Click the map, or drag the square. The place is the 2 km square around the point.</p>
+            <p>Click the map, or drag the square. The place is the square around the point.</p>
+            <label class="pl-size">How large
+                <select id="pl-across">
+                    <option value="2" selected>2 km: everything in it, for drones</option>
+                    <option value="4">4 km: coarser</option>
+                    <option value="10">10 km: coarser still</option>
+                    <option value="20">20 km: hills, lakes and main roads, for fast aircraft</option>
+                </select>
+            </label>
             <form id="pl-find" class="pl-row">
                 <input id="pl-query" type="search" placeholder="A town or landmark, or 54.599, -3.139" aria-label="Find a place, or type a latitude and longitude" autocomplete="off">
                 <button type="submit" class="pl-btn">Find</button>
@@ -42,7 +50,7 @@
         <section>
             <h2><span class="pl-n">3</span> Build</h2>
             <button id="pl-build" type="button" class="pl-btn pl-primary" disabled>Build this place</button>
-            <span class="pl-hint">About half a minute. Needs the internet.</span>
+            <span class="pl-hint" id="pl-how-long">About half a minute. Needs the internet.</span>
             <div id="pl-progress" class="pl-progress" hidden>
                 <div class="pl-track"><div id="pl-fill"></div></div>
                 <p id="pl-step" role="status"></p>
