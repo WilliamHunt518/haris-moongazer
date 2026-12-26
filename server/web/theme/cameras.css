@@ -19,6 +19,9 @@ button, select { font: inherit; }
 .cw-wall[data-count="1"] { grid-template-columns: 1fr; }
 .cw-wall[data-count="2"], .cw-wall[data-count="4"] { grid-template-columns: 1fr 1fr; }
 .cw-wall[data-count="6"], .cw-wall[data-count="9"] { grid-template-columns: 1fr 1fr 1fr; }
+.cw-wall[data-count="12"] { grid-template-columns: repeat(4, 1fr); }
+.cw-top label { white-space: nowrap; }
+.cw-data { position: absolute; right: 0; bottom: 0; margin: 0; padding: 2px 8px; font: 12px var(--mg-mono); background: rgba(11, 28, 42, .75); border-top-left-radius: 6px; }
 @media (orientation: portrait) { .cw-wall[data-count="2"] { grid-template-columns: 1fr; } .cw-wall[data-count="6"] { grid-template-columns: 1fr 1fr; } }
 
 .cw-tile { position: relative; min-height: 0; overflow: hidden; border-radius: 6px; background: #10283a; }

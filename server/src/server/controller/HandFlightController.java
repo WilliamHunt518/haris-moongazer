@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 public class HandFlightController extends AbstractController {
 
     /** A stick position lasts this long: a page that goes quiet leaves the drone hovering. */
-    static final long STICK_MS = 700;
+    static final long STICK_MS = 1500;
     /** After this long without the page, the drone goes back to the swarm by itself. */
     static final long GONE_MS = 10000;
     private static final double MAX_CLIMB = 3, MAX_TURN = 60;     // m/s, deg/s
@@ -73,7 +73,6 @@ public class HandFlightController extends AbstractController {
 
     private Flight flight;
     private double maxSpeed, minHeight, maxHeight;
-    private String aircraft = "drone";
     private volatile Map<String, String> roles = Map.of();
     private boolean enabled;
 
@@ -92,7 +91,6 @@ public class HandFlightController extends AbstractController {
         enabled = (Boolean.TRUE.equals(block) || block instanceof Map) && !simulator.getState().isPfmMission();
         Map<?, ?> m = block instanceof Map<?, ?> b ? b : Map.of();
         maxSpeed = number(m.get("maxSpeed"), 10, 1, 25);
-        aircraft = "helicopter".equals(m.get("aircraft")) ? "helicopter" : "drone";
         roles = Map.of();
         minHeight = number(m.get("minHeight"), 5, 1, 120);
         maxHeight = Math.max(minHeight, number(m.get("maxHeight"), 120, 1, 120));
@@ -168,7 +166,7 @@ public class HandFlightController extends AbstractController {
         if (f.wing.size() < count) {
             List<AgentVirtual> free = new ArrayList<>();
             for (Agent a : simulator.getState().getAgents())
-                if (!isFlying(a) && cannotTake(a) == null && a.getMovement() == Movement.AIR) free.add((AgentVirtual) a);
+                if (!isFlying(a) && cannotTake(a) == null && a.getMovement() == Movement.AIR && a.getCraft() == null) free.add((AgentVirtual) a);
             free.sort(Comparator.comparing((AgentVirtual a) -> a.getTask() != null)
                     .thenComparing(a -> a.getCoordinate().getDistance(f.agent.getCoordinate())));
             for (AgentVirtual a : free) {
@@ -218,6 +216,13 @@ public class HandFlightController extends AbstractController {
                 false, Boolean.TRUE.equals(body.get("light"))).turned(number(body.get("pan"), 0, -180, 180), number(body.get("zoom"), 1, 1, 8));
         int frame = simulator.getCompanionController().watchAsPilot(a.getId(), look);
         if (frame > 0) m.put("camera", frame);
+        // The same camera in a second style, small, beside the main picture
+        Object second = body.get("second");
+        if (second != null && CompanionController.MODES.contains(String.valueOf(second)) && !String.valueOf(second).equals(look.mode())) {
+            String id = a.getId() + "~second";
+            CompanionController.Look other = new CompanionController.Look(look.tilt(), String.valueOf(second), look.view(), true, look.light()).turned(look.pan(), look.zoom());
+            if (simulator.getCompanionController().watch(id, a.getId(), other) > 0) m.put("secondCamera", id);
+        }
         // And for small views from the wingmen, when the pilot wants them
         if (Boolean.TRUE.equals(body.get("wingViews"))) {
             List<String> views = new ArrayList<>();
@@ -233,9 +238,9 @@ public class HandFlightController extends AbstractController {
         return a.getMovement() != Movement.AIR;
     }
 
-    /** What the pilot is in: "drone" or "helicopter" in the air, "boat" on water, "vehicle" on the ground. */
+    /** What the pilot has: a "drone", or a "helicopter" when the scenario made the vehicle one, a "boat" on water, a "vehicle" on the ground. */
     private String craft(Agent a) {
-        return a.getMovement() == Movement.WATER ? "boat" : a.getMovement() == Movement.GROUND ? "vehicle" : aircraft;
+        return a.getMovement() == Movement.WATER ? "boat" : a.getMovement() == Movement.GROUND ? "vehicle" : a.getCraft() != null ? a.getCraft() : "drone";
     }
 
     /**
@@ -273,7 +278,7 @@ public class HandFlightController extends AbstractController {
         } finally {
             Map<String, String> now = new LinkedHashMap<>();
             if (flight != null) {
-                now.put(flight.agent.getId(), surface(flight.agent) ? "drone" : aircraft);
+                now.put(flight.agent.getId(), "pilot");
                 flight.wing.forEach(w -> now.put(w.agent.getId(), "wingman"));
             }
             roles = now;
@@ -283,7 +288,7 @@ public class HandFlightController extends AbstractController {
     /**
      * For the 3D companion, which draws them differently: read without waiting for a request that is being answered.
      *
-     * @return the aircraft the pilot flies ("drone" or "helicopter") for the vehicle being flown, "wingman" for its wingmen, or null
+     * @return "pilot" for the vehicle being flown, "wingman" for its wingmen, or null
      */
     public String role(String id) {
         return roles.get(id);

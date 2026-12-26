@@ -495,6 +495,17 @@ public abstract class Agent extends MObject implements Serializable {
         return taskQueue;
     }
 
+    /** What a 3D companion draws it as when it is not what its movement says: "helicopter" (scenario "model"), or null. */
+    private String craft;
+
+    public String getCraft() {
+        return craft;
+    }
+
+    public void setCraft(String craft) {
+        this.craft = craft;
+    }
+
     public Movement getMovement() {
         return movement;
     }

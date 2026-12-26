@@ -65,7 +65,7 @@ An update:
 ```
 
 - `mission` or `targets` changed: read the world again.
-- A vehicle that somebody is flying by hand has `"piloted": true`, with `"model": "helicopter"` when the scenario makes it one, and its wingmen have `"wingman": true`. A boat or ground vehicle that somebody drives has `"piloted": true` with its `kind` of `water` or `ground`.
+- A vehicle that somebody is flying by hand has `"piloted": true`, and its wingmen have `"wingman": true`. A vehicle that the scenario makes a helicopter has `"model": "helicopter"`, flown by hand or not; being piloted never changes what a vehicle is drawn as. A boat or ground vehicle that somebody drives has `"piloted": true` with its `kind` of `water` or `ground`.
 - `kind` is `air`, `ground` or `water`. `heading` is in degrees, clockwise from north.
 - A scan is listed until its picture arrives or its 10 seconds are up. Take it from the position in the scan, not from where the drone is by then.
 - **401** means that HARIS restarted or another companion took over: connect again.
@@ -100,9 +100,17 @@ With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the came
 
 `real` and `visible` are the truth. They go to the companion and the log only, and never with a picture to the operator's page.
 
+### Several cameras, frames and feed data
+
+- **Several cameras on one vehicle.** A `cameras` entry can have an `id` beside its `agent`, such as `"UAV-2~second"`: a further camera on that vehicle, for the same view in another style beside the main picture. The companion posts its frames to `/companion/cameras/<id>`. A page asks for one with `"id"` in `POST /companion/look`.
+- **Timing.** With each frame the companion can post `"ms"`, the milliseconds from capturing the frame to posting it.
+- **Quality.** A `cameras` entry can have `"quality"` from 0 to 1 and `"rate"`, the most pictures a second wanted, when the link from that vehicle is poor: the companion makes the picture coarser and sends fewer. Without them the picture is as good as it can be.
+- **Frames for a page.** `GET /companion/frames?have=<id>:<number>,<id>:<number>` answers with every frame newer than those numbers (0 for none yet), waiting up to 0.8 s for one. Each frame is four bytes with the length of a line of JSON, that JSON, and the picture. The JSON has `id`, `seq` (the number to send next time), `type`, `bytes`, `view` and `seen` as the headers of `GET /companion/cameras/<id>` have them, and what is known of the feed: `age` in ms, `made` (the companion's `ms`), `rate` in pictures a second and `kbps` over the last two seconds, `lost`, `quality`, `style` and `camera`. `app/feeds.js` reads it for every page, so that a page holds one connection however many pictures it shows and the browser's few connections stay free for the controls.
+- **Poorer feeds far away.** `POST /companion/link {"byDistance": true}` switches on a first, simple rule, to be revised: a vehicle's link is as good as can be within a third of the range from the hub (the scenario's `communicationRange`, and 1200 m at least), falls evenly to a tenth at the range, and is a twentieth beyond. At quality q the feed has at most 2 + 18q pictures a second, loses 0.4(1 - q)² of them and is 500(1 - q) ms late, and the companion is told q. It is off unless a page switches it on; the camera wall has the tick box.
+
 ## The camera wall
 
-`cameras.html` shows the companion's view from one to nine vehicles at once, for a second screen. Each picture has its vehicle, camera and style of picture, and the layout is remembered on that computer. It works during a mission and while a [recorded flight](recorded-flights.md) is open. It only looks: nothing on it can move a vehicle. A vehicle that somebody is [flying by hand](hand-flight.md) shows the camera its pilot chose. A vehicle has one camera, so each vehicle can be on the wall once. In Eardstapa on a laptop, four pictures arrive five times a second each and nine do too, with the pilot's own camera kept at its full rate.
+`cameras.html` shows the companion's view from one to nine vehicles at once, for a second screen. Each picture has its vehicle, camera and style of picture, and the layout is remembered on that computer. It works during a mission and while a [recorded flight](recorded-flights.md) is open. It only looks: nothing on it can move a vehicle. A vehicle that somebody is [flying by hand](hand-flight.md) shows the camera its pilot chose. Each vehicle can be on the wall once. **All**, the usual choice, shows every vehicle. **Feed data** writes pictures a second, age and bit rate on each picture, and **Poorer feeds far away** switches on the rule of distance below. In Eardstapa on a laptop, four pictures arrive five times a second each and nine do too, with the pilot's own camera kept at its full rate.
 
 | Method | Path | Body | Purpose |
 |---|---|---|---|
@@ -133,7 +141,7 @@ Without it, or for a part that is left out, the companion uses its own mild valu
 |---|---|
 | `CMPON`, `CMPOFF` | A companion connected or disconnected (name) |
 | `CMPSCN` | A picture arrived: id, target, agent, detail, height, time it was taken, visible, number of detections |
-| `CMPLNK` | The scenario's poor video link: delay in seconds, most frames a second, share lost |
+| `CMPLNK` | The scenario's poor video link: delay in seconds, most frames a second, share lost. Or the rule for pictures from far away was switched on or off |
 | `CMPCAM` | The pilot switched a live view: agent, style of picture, camera |
 
 `TKIMG` still names the scenario's image, which is what the operator sees if no `CMPSCN` came for that target.

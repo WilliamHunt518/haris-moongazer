@@ -11,12 +11,15 @@
     var MODES = {ordinary: "Ordinary", thermal: "Thermal, white hot", "thermal-black": "Thermal, black hot", night: "Night vision"};
     var KEY = "haris.cameras";
     var wall = document.getElementById("cw-wall"), count = document.getElementById("cw-count"), chip = document.getElementById("cw-companion"), note = document.getElementById("cw-note");
-    var saved = {}, tiles = [], vehicles = [], stopped = false;
+    var data = document.getElementById("cw-data"), distance = document.getElementById("cw-distance");
+    var saved = {}, tiles = [], vehicles = [], feeds = HarisFeeds();
+    var SIZES = [1, 2, 4, 6, 9, 12];
     try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { saved = {}; }
     if (!Array.isArray(saved.tiles)) saved.tiles = [];
 
     function save() {
-        saved.count = +count.value;
+        saved.count = count.value;
+        saved.data = data.checked;
         saved.tiles = tiles.map(function (t) { return {agent: t.agent.value, view: t.view.value, mode: t.mode.value}; }).concat(saved.tiles.slice(tiles.length));
         try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* a private window: it just isn't remembered */ }
     }
@@ -36,8 +39,8 @@
         var was = saved.tiles[i] || {}, el = document.createElement("section"), t = {el: el, wanted: was.agent};
         el.className = "cw-tile is-waiting";
         el.innerHTML = "<canvas width='16' height='9'></canvas><div class='cw-bar'><select class='cw-agent' aria-label='Vehicle'></select>" +
-            "<select class='cw-view' aria-label='Camera'></select><select class='cw-mode' aria-label='Picture'></select></div><p class='cw-wait'></p>";
-        t.canvas = el.querySelector("canvas"); t.agent = el.querySelector(".cw-agent"); t.view = el.querySelector(".cw-view"); t.mode = el.querySelector(".cw-mode"); t.wait = el.querySelector(".cw-wait");
+            "<select class='cw-view' aria-label='Camera'></select><select class='cw-mode' aria-label='Picture'></select></div><p class='cw-wait'></p><p class='cw-data' hidden></p>";
+        t.canvas = el.querySelector("canvas"); t.agent = el.querySelector(".cw-agent"); t.view = el.querySelector(".cw-view"); t.mode = el.querySelector(".cw-mode"); t.wait = el.querySelector(".cw-wait"); t.data = el.querySelector(".cw-data");
         options(t.view, Object.keys(VIEWS).map(function (k) { return [k, VIEWS[k]]; }), was.view || "nose");
         options(t.mode, Object.keys(MODES).map(function (k) { return [k, MODES[k]]; }), was.mode || "ordinary");
         [t.agent, t.view, t.mode].forEach(function (s) { s.addEventListener("change", function () { t.wanted = t.agent.value; once(); save(); }); });
@@ -45,9 +48,10 @@
         return t;
     }
 
+    /** "All" is as many pictures as there are vehicles, in the smallest layout that holds them. */
     function layout() {
-        var n = +count.value;
-        wall.dataset.count = n;
+        var n = count.value === "all" ? Math.min(12, Math.max(1, vehicles.length)) : +count.value;
+        wall.dataset.count = SIZES.filter(function (s) { return s >= n; })[0];
         while (tiles.length > n) tiles.pop().el.remove();
         while (tiles.length < n) tiles.push(tile(tiles.length));
         fill();
@@ -88,23 +92,25 @@
             t.el.classList.toggle("is-waiting", !t.live);
             t.wait.hidden = t.live;
             t.wait.textContent = "Waiting for the picture from " + t.agent.value + "…";
-            if (t.live && !t.loading) next(t);
         }, function () { t.live = false; t.el.classList.add("is-waiting"); t.wait.hidden = false; t.wait.textContent = "No picture from " + t.agent.value + "."; });
     }
 
-    function next(t) {
-        var id = t.agent.value;
-        t.loading = true;
-        fetch("companion/cameras/" + encodeURIComponent(id), {cache: "no-store"}).then(function (r) {
-            if (!r.ok) throw new Error(r.status);
-            return r.blob();
-        }).then(function (b) { return createImageBitmap(b); }).then(function (image) {
-            if (t.canvas.width !== image.width || t.canvas.height !== image.height) { t.canvas.width = image.width; t.canvas.height = image.height; }
-            t.canvas.getContext("2d").drawImage(image, 0, 0);
-            if (image.close) image.close();
-            // The small pictures come five times a second: asking faster only fetches the same one again
-            setTimeout(function () { if (!stopped && t.live && t.agent.value === id && tiles.indexOf(t) >= 0) next(t); else t.loading = false; }, tiles.length > 1 ? 150 : 0);
-        }).catch(function () { t.loading = false; });
+    /** One request brings the new frames of every picture on the wall. */
+    function watch() {
+        var shown = {};
+        tiles.forEach(function (t) {
+            var id = t.agent.value;
+            if (!id) return;
+            shown[id] = true;
+            feeds.want(id, function (image, about) {
+                if (t.agent.value !== id) return;
+                if (t.canvas.width !== image.width || t.canvas.height !== image.height) { t.canvas.width = image.width; t.canvas.height = image.height; }
+                t.canvas.getContext("2d").drawImage(image, 0, 0);
+                t.data.hidden = !data.checked;
+                if (data.checked) t.data.textContent = HarisFeeds.say(about);
+            });
+        });
+        feeds.ids().forEach(function (id) { if (!shown[id]) feeds.drop(id); });
     }
 
     function tick() {
@@ -113,8 +119,9 @@
             chip.classList.toggle("on", !!w.connected);
             note.hidden = !!w.connected;
             if (!w.connected) note.innerHTML = "These pictures come from Eardstapa, the 3D view. Start it with <code>unreal\\start-eardstapa.bat</code>, and they appear here by themselves.";
-            if (JSON.stringify(w.vehicles) !== JSON.stringify(vehicles)) { vehicles = w.vehicles; fill(); }
-            if (w.connected) tiles.forEach(look);
+            if (JSON.stringify(w.vehicles) !== JSON.stringify(vehicles)) { vehicles = w.vehicles; if (count.value === "all") layout(); else fill(); }
+            distance.checked = !!w.byDistance;
+            if (w.connected && !document.hidden) { tiles.forEach(look); watch(); }
             else tiles.forEach(function (t) { t.live = false; t.el.classList.add("is-waiting"); t.wait.hidden = true; });
         }, function (status) {
             chip.textContent = "HARIS isn't answering"; chip.classList.remove("on");
@@ -123,12 +130,15 @@
         });
     }
 
-    if ([1, 2, 4, 6, 9].indexOf(saved.count) >= 0) count.value = saved.count;
+    if (["all", "1", "2", "4", "6", "9"].indexOf(String(saved.count)) >= 0) count.value = String(saved.count);
+    data.checked = !!saved.data;
+    data.addEventListener("change", function () { save(); tiles.forEach(function (t) { t.data.hidden = !data.checked; }); });
+    distance.addEventListener("change", function () { json("POST", "companion/link", {byDistance: distance.checked}); });
     count.addEventListener("change", layout);
     document.getElementById("cw-full").addEventListener("click", function () {
         if (document.fullscreenElement) document.exitFullscreen(); else if (wall.requestFullscreen) wall.requestFullscreen();
     });
-    window.addEventListener("pagehide", function () { stopped = true; });
+    window.addEventListener("pagehide", function () { feeds.stop(); });
     layout();
     tick();
     setInterval(tick, 500);

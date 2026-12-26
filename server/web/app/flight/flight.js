@@ -83,7 +83,7 @@ App.Flight = {
 /** Where a 3D companion's camera can sit, and the styles of its picture: as in server/controller/CompanionController.java */
 // How far each can be turned: tilt from and to, and pan to either side. All but the nose camera look ahead, or down, by themselves at a tilt of 25
 App.Flight.VIEWS = [{id: "nose", name: "nose camera", tilt: [0, 89], pan: 180}, {id: "chase", name: "from behind", tilt: [13, 86], pan: 180},
-    {id: "cockpit", name: "cockpit", tilt: [0, 89], pan: 120}, {id: "down", name: "straight down", tilt: [0, 25], pan: 180}];
+    {id: "cockpit", name: "cockpit", drone: "first person", tilt: [0, 89], pan: 120}, {id: "down", name: "straight down", tilt: [0, 25], pan: 180}];
 App.Flight.MODES = [{id: "ordinary", name: "ordinary"}, {id: "thermal", name: "thermal, white is hot"}, {id: "thermal-black", name: "thermal, black is hot"}, {id: "night", name: "night vision"}];
 
 App.Flight.Pilot = function (state, id, token, tilt) {
@@ -100,14 +100,14 @@ App.Flight.Pilot.prototype = {
     start: function () {
         var self = this, F = App.Flight;
         this.$el = $("<div class='mg-fly' role='dialog' aria-label='Flying by hand'></div>").html(
-            "<canvas class='mg-fly-cam'></canvas><div class='mg-fly-feed'></div><div class='mg-fly-names'></div><svg class='mg-fly-headup' viewBox='0 0 1000 562' preserveAspectRatio='xMidYMid slice'></svg><div class='mg-fly-wingviews'></div>" +
+            "<canvas class='mg-fly-cam'></canvas><div class='mg-fly-feed'></div><div class='mg-fly-names'></div><svg class='mg-fly-headup' viewBox='0 0 1000 562' preserveAspectRatio='xMidYMid slice'></svg><div class='mg-fly-wingviews'></div><div class='mg-fly-data'></div>" +
             "<div class='mg-fly-top'><b></b><span class='mg-fly-source'></span><button type='button' class='mg-fly-back'>Hand back <kbd>Esc</kbd></button></div>" +
             "<div class='mg-fly-cross'></div>" +
             "<dl class='mg-fly-hud'><dt>Height</dt><dd data-v='height'></dd><dt>Speed</dt><dd data-v='speed'></dd><dt>Heading</dt><dd data-v='heading'></dd><dt>Battery</dt><dd data-v='battery'></dd></dl>" +
             "<div class='mg-fly-swarm'><h3>The rest of the swarm</h3><canvas class='mg-fly-map' title='Click another drone to fly that one instead'></canvas><p></p>" +
             "<div class='mg-fly-wing'><span>Wingmen</span><span class='mg-fly-count'></span><button type='button' class='mg-fly-shape'></button></div></div>" +
             "<div class='mg-fly-pads'></div>" +
-            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · P camera · I picture · L light · C wingmen's cameras · drag to look, wheel to zoom · 0 to 3 wingmen · V their places</div>");
+            "<div class='mg-fly-help'>W A S D move · Q E turn · R F climb · T G tilt · P camera · I picture · M second picture · L light · C wingmen's cameras · N feed data · drag to look, wheel to zoom · 0 to 3 wingmen · V their places</div>");
         this.$el.find(".mg-fly-top b").text("You are flying " + this.id);
         this.$el.find(".mg-fly-back").on("click", function () { F.giveBack(); });
         this.wing = {count: 0, shape: "v"};
@@ -149,6 +149,7 @@ App.Flight.Pilot.prototype = {
     },
     stop: function () {
         this.stopped = true;
+        if (this.feeds) this.feeds.stop();
         clearInterval(this.sender);
         cancelAnimationFrame(this.raf);
         window.removeEventListener("keydown", this.onKey, true);
@@ -197,6 +198,8 @@ App.Flight.Pilot.prototype = {
         else if (e.code === "KeyP") { if (down && !e.repeat) this.cycle("view", F.VIEWS); }
         else if (e.code === "KeyI") { if (down && !e.repeat) this.cycle("mode", F.MODES); }
         else if (e.code === "KeyL") { if (down && !e.repeat) this.light = !this.light; }
+        else if (e.code === "KeyM") { if (down && !e.repeat) this.cycleSecond(); }
+        else if (e.code === "KeyN") { if (down && !e.repeat) { this.feedData = !this.feedData; if (!this.feedData) this.$el.find(".mg-fly-data, .mg-fly-wingviews small").text(""); } }
         else if (e.code === "KeyC") { if (down && !e.repeat) this.wingViews = !this.wingViews; }  // likewise
         else if (e.code === "KeyT" || e.code === "KeyG") this.tilting = down ? (e.code === "KeyG" ? 1 : -1) : 0;
         else if (/^Digit[0-9]$/.test(e.code)) {
@@ -262,17 +265,17 @@ App.Flight.Pilot.prototype = {
         var self = this;
         if (this.waiting && Date.now() - this.waiting < 1000) return;       // one at a time, so that none arrives late
         this.waiting = Date.now();
-        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, mode: this.mode || "ordinary", view: this.view || "nose", light: !!this.light, pan: this.pan || 0, zoom: this.zoom || 1, wingViews: !!this.wingViews}, this.sticks())).then(function (r) {
+        App.Flight.post("stick", _.extend({token: this.token, tilt: this.tilt, mode: this.mode || "ordinary", view: this.view || "nose", light: !!this.light, pan: this.pan || 0, zoom: this.zoom || 1, wingViews: !!this.wingViews, second: this.second || undefined}, this.sticks())).then(function (r) {
             // A boat or a ground vehicle is driven: it goes where it points and stays on the surface
             var driven = r && (r.aircraft === "boat" || r.aircraft === "vehicle");
             if (r && self.$el && driven !== self.driven) {
                 self.driven = driven;
                 self.$el.find(".mg-fly-top b").text((driven ? "You are driving " : "You are flying ") + self.id);
-                self.$el.find(".mg-fly-help").text((driven ? "W S drive · Q E steer" : "W A S D move · Q E turn · R F climb") + " · T G tilt · P camera · I picture · L light · C wingmen's cameras · drag to look, wheel to zoom · 0 to 3 wingmen · V their places");
+                self.$el.find(".mg-fly-help").text((driven ? "W S drive · Q E steer" : "W A S D move · Q E turn · R F climb") + " · T G tilt · P camera · I picture · M second picture · L light · C wingmen's cameras · N feed data · drag to look, wheel to zoom · 0 to 3 wingmen · V their places");
             }
             self.waiting = 0;
             self.companion(r.camera);
-            self.wingCameras(self.wingViews && r.wingCameras || []);
+            self.wingCameras(self.wingViews && r.wingCameras || [], r.secondCamera);
             r.at = performance.now();
             self.server = r;
             self.$el.removeClass("is-lost");
@@ -297,6 +300,11 @@ App.Flight.Pilot.prototype = {
         }
         if (frame && !live.loading) this.next();
     },
+    /** M: the same camera in a second style, small, beside the main picture: none, then each style but the main one's. */
+    cycleSecond: function () {
+        var main = this.mode || "ordinary", all = [null].concat(_.without(_.pluck(App.Flight.MODES, "id"), main));
+        this.second = all[(all.indexOf(this.second || null) + 1) % all.length];
+    },
     cycle: function (what, all) {
         var ids = _.pluck(all, "id");
         var looks = this.looks || (this.looks = {}), before = this[what] || ids[0];
@@ -311,7 +319,7 @@ App.Flight.Pilot.prototype = {
     sayLook: function () {
         if (!this.live || !this.live.on) return;
         var F = App.Flight, view = _.findWhere(F.VIEWS, {id: this.view || "nose"}), mode = _.findWhere(F.MODES, {id: this.mode || "ordinary"});
-        this.$el.find(".mg-fly-source").text("Live from the 3D companion · " + view.name + (mode.id === "ordinary" ? "" : " · " + mode.name));
+        this.$el.find(".mg-fly-source").text("Live from the 3D companion · " + (view.drone && (!this.server || !this.server.aircraft || this.server.aircraft === "drone") ? view.drone : view.name) + (mode.id === "ordinary" ? "" : " · " + mode.name));
         this.$el.toggleClass("is-cockpit", view.id === "cockpit").toggleClass("is-chase", view.id === "chase");
     },
     /** The cockpit's head-up display: a heading tape, speed, height and the horizon, over the companion's picture. */
@@ -341,47 +349,41 @@ App.Flight.Pilot.prototype = {
         svg.querySelector("[data-h=speed]").textContent = r.speed.toFixed(1);
         svg.querySelector("[data-h=height]").textContent = Math.round(r.height);
     },
-    /** Small pictures from the wingmen's cameras, a few times a second each. */
-    wingCameras: function (ids) {
-        var self = this, tiles = this.tiles || (this.tiles = {}), box = this.$el.find(".mg-fly-wingviews");
-        _.each(tiles, function (t, id) { if (!_.contains(ids, id)) { t.$el.remove(); delete tiles[id]; } });
-        ids.forEach(function (id) {
-            var t = tiles[id] || (tiles[id] = {$el: $("<figure><canvas></canvas><figcaption></figcaption></figure>").appendTo(box)});
-            t.$el.find("figcaption").text(id);
-            if (t.loading) return;
-            t.loading = true;
-            fetch("companion/cameras/" + encodeURIComponent(id), {cache: "no-store"}).then(function (r) {
-                if (!r.ok) throw new Error(r.status);
-                return r.blob();
-            }).then(function (b) { return createImageBitmap(b); }).then(function (image) {
-                var c = t.$el.find("canvas")[0];
-                if (c.width !== image.width) { c.width = image.width; c.height = image.height; }
-                c.getContext("2d").drawImage(image, 0, 0);
-                if (image.close) image.close();
-                t.loading = false;
-            }).catch(function () { t.loading = false; });
-        });
+    /** Small pictures: the pilot's own camera in a second style when asked for, and the wingmen's cameras. */
+    wingCameras: function (ids, second) {
+        var self = this, tiles = this.tiles || (this.tiles = {}), names = {};
+        ids.forEach(function (id) { names[id] = id; });
+        if (second) names[second] = (_.findWhere(App.Flight.MODES, {id: this.second}) || {}).name || "second camera";
+        _.each(tiles, function (t, id) { if (!names[id]) { t.$el.remove(); delete tiles[id]; if (self.feeds) self.feeds.drop(id); } });
+        _.each(names, function (name, id) { self.small(id, name); });
     },
-    /** Frames come faster than answers to the sticks: fetch the next as soon as one is shown. */
+    /** The pilot's picture, the small one beside it and the wingmen's all come down one connection (app/feeds.js). */
     next: function () {
-        var self = this, live = this.live, view, seen;
+        var self = this, live = this.live, feeds = this.feeds || (this.feeds = HarisFeeds());
         live.loading = true;
-        fetch("companion/cameras/" + encodeURIComponent(this.id), {cache: "no-store"}).then(function (r) {
-            if (!r.ok) throw new Error(r.status);
-            // Where the companion drew this frame from: lat, lng, height, heading, tilt
-            view = (r.headers.get("X-Companion-View") || "").split(",").map(Number);
-            // And the other drones in it: id,lat,lng,height;...
-            seen = {};
-            (r.headers.get("X-Companion-Seen") || "").split(";").forEach(function (v) { v = v.split(","); if (v.length === 4) seen[decodeURIComponent(v[0].replace(/\+/g, " "))] = v.slice(1).map(Number); });
-            return r.blob();
-        }).then(function (b) { return createImageBitmap(b); }).then(function (image) {
+        feeds.want(this.id, function (image, about) {
             if (live.canvas.width !== image.width) { live.canvas.width = image.width; live.canvas.height = image.height; }
             live.canvas.getContext("2d").drawImage(image, 0, 0);
-            if (image.close) image.close();
+            // Where the companion drew this frame from (lat, lng, height, heading, tilt), and the other drones in it: id,lat,lng,height;...
+            var view = (about.view || "").split(",").map(Number), seen = {};
+            (about.seen || "").split(";").forEach(function (v) { v = v.split(","); if (v.length === 4) seen[decodeURIComponent(v[0].replace(/\+/g, " "))] = v.slice(1).map(Number); });
             live.seen = seen;
             live.view = view.length >= 5 && view.every(isFinite) ? view : null;
-            if (!self.stopped && live.on) self.next(); else live.loading = false;
-        }).catch(function () { live.loading = false; });
+            self.$el.find(".mg-fly-data").text(self.feedData ? HarisFeeds.say(about) : "");
+        });
+    },
+    /** A small picture beside the main one: the same camera in another style, or a wingman's. */
+    small: function (id, name) {
+        var self = this, tiles = this.tiles || (this.tiles = {}), feeds = this.feeds || (this.feeds = HarisFeeds());
+        var t = tiles[id] || (tiles[id] = {$el: $("<figure><canvas></canvas><figcaption></figcaption><small></small></figure>").appendTo(this.$el.find(".mg-fly-wingviews"))});
+        t.$el.find("figcaption").text(name);
+        if (feeds.wants(id)) return;
+        feeds.want(id, function (image, about) {
+            var c = t.$el.find("canvas")[0];
+            if (c.width !== image.width) { c.width = image.width; c.height = image.height; }
+            c.getContext("2d").drawImage(image, 0, 0);
+            t.$el.find("small").text(self.feedData ? HarisFeeds.say(about) : "");
+        });
     },
 
     // ----- What is shown -----

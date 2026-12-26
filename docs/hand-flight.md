@@ -16,6 +16,8 @@ Real drones have their own manual control, on the [drone screen](real-vehicles.m
    | R F, or Page Up and Down | Climb and descend |
    | T G | Tilt the camera |
    | C | Small pictures from the wingmen's cameras on and off, likewise |
+   | M | The same camera in a second style, small, beside the main picture: thermal, night vision, none |
+   | N | Feed data on each picture: pictures a second, how old the picture is, bit rate |
    | L | A searchlight under the drone on and off, likewise |
    | Mouse | Drag on the picture to turn the camera, turn the wheel to zoom up to 8 times, and double-click to look ahead again, likewise |
    | P | The next camera, when a [3D companion](companion.md) draws the view: under the nose, from behind, the cockpit with its head-up display (in a helicopter the panel's own dials have the speed and height), straight down |
@@ -51,12 +53,15 @@ The ground is flat and bare unless the terrain file has [real heights and trees]
 |---|---|---|
 | `maxSpeed` | 10 | Top speed when flown by hand, in metres per simulated second, from 1 to 25 |
 | `minHeight`, `maxHeight` | 5, 120 | Lowest and highest flying height by hand, in metres |
-| `aircraft` | `drone` | `helicopter` makes the vehicle that is flown by hand a crewed helicopter in the [3D companion](companion.md), with its cockpit. It flies as the drone would: only what is drawn changes |
 | `cameraLink` | none | A poor video link, for studies of flying over one. `delay`: seconds each picture is held back, up to 3. `rate`: the most pictures a second that get through, from 1 to 30. `loss`: the share of pictures that never arrive, up to 0.9, the same ones in every run. It acts on a [3D companion](companion.md)'s pictures, the wingmen's too, and not on the sketch. The drone itself answers the sticks as promptly as ever |
+
+### A helicopter
+
+A vehicle you take stays what it is: a drone is flown and drawn as a drone. A scenario can place a crewed helicopter with `"model": "helicopter"` on one of its `agents` (it is named `HELI-n`); the [3D companion](companion.md) draws it as one, with a cockpit, whether or not somebody flies it. It moves as a drone does. Example: `SwarmPilot_Helicopter.json`.
 
 ### Boats and ground vehicles
 
-A simulated boat or ground vehicle that the scenario does not mark `programmed` can be taken in the same way, and is then driven: W and S go forwards and back the way it points, Q and E steer, and it stays on the surface. It is as fast as the scenario's [terrain](terrain.md) allows where it is (a road, a track, open ground, water), never faster than `maxSpeed`, and it stops at a shore. Its wingmen are drones, which fly 30 m up beside it; from the driver's seat and from behind, the camera can look up to 50 degrees up to see them. The reply to `/flight/stick` has `"aircraft": "boat"` or `"vehicle"`. Example: `SwarmPilot_Boat.json`.
+A simulated boat or ground vehicle that the scenario does not mark `programmed` can be taken in the same way, and is then driven: W and S go forwards and back the way it points, Q and E steer, and it stays on the surface. It is as fast as the scenario's [terrain](terrain.md) allows where it is (a road, a track, open ground, water), never faster than `maxSpeed`, and it stops at a shore. Its wingmen are drones, which fly 30 m up beside it; from the driver's seat and from behind, the camera can look up to 50 degrees up to see them. The reply to `/flight/stick` has `"aircraft"`: `drone`, `helicopter`, `boat` or `vehicle`. Example: `SwarmPilot_Boat.json`.
 
 How the vehicle moves is kept in one place (`HandFlightController.step`, `drive` and `move`), apart from the cameras and the swarm, so that a fuller model of flight or driving can replace it later.
 
