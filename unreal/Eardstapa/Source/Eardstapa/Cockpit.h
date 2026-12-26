@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Helicopter.h"
+#include "Jet.h"
 #include "Cockpit.generated.h"
 
 /** What the pilot of a helicopter, or the driver of a boat or a truck, sees of the own vehicle: the frames, the instruments and
@@ -37,5 +38,6 @@ private:
 	double Steered = 0;
 	Helicopter::FTurning Rotors;
 	FInstruments Instruments;
+	Jet::FHeadUp HeadUp;
 	double Dimmed = 0;
 };

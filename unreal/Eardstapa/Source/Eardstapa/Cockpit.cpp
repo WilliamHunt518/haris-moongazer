@@ -27,6 +27,12 @@ void ACockpit::Fit(const AVehicle& Of, bool bForWindow)
 		Helicopter::Inside(RootComponent, Rotors);
 		Instruments.Build(RootComponent, FVector(1.93, 0.24, 0.06) - Helicopter::Eye, true, 30);
 	}
+	else if (Kind == FAttitude::Jet)
+	{
+		Jet::Inside(RootComponent);
+		HeadUp.Build(RootComponent);
+		Instruments.Build(RootComponent, Jet::Panel, true, 180, 200);
+	}
 	else
 	{
 		Driven::Inside(RootComponent, Kind, Wheel);
@@ -49,6 +55,7 @@ void ACockpit::Show(const AVehicle& Own, const TMap<FString, TObjectPtr<AVehicle
 		Parts::DimRotors(*this, Dark);
 	}
 	Instruments.Show(Own, All, Place, Dark);
+	HeadUp.Show(Own, Place, *this, Dark);
 	if (Wheel)
 	{
 		// Far more than the vehicle turns, as in a real one, and not at once

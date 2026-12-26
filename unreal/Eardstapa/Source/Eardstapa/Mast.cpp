@@ -89,8 +89,15 @@ void AMast::FAxis::To(double NewGoal, double Seconds, bool bRound)
 	At += Speed * Seconds;
 }
 
+double AMast::Zoom() const
+{
+	const double Off = FMath::Max(FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw.At, Yaw.Goal)), 1.8 * FMath::Abs(Pitch.Goal - Pitch.At));
+	return !bOnto || Off < 0.5 ? 30 : Off > 35 ? 1 : FMath::Clamp(0.7 * FMath::Tan(FMath::DegreesToRadians(35.0)) / FMath::Tan(FMath::DegreesToRadians(Off)), 1.0, 30.0);
+}
+
 void AMast::Turn(const FVector* Target, double Seconds)
 {
+	bOnto = Target != nullptr;
 	if (Target)
 	{
 		const FRotator To = (*Target - GetActorLocation()).Rotation();

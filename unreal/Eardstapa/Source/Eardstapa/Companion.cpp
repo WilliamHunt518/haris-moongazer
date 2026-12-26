@@ -2,6 +2,7 @@
 
 #include "Cockpit.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Clock.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -26,6 +27,7 @@
 #include "Misc/Parse.h"
 #include "LiveCamera.h"
 #include "Mast.h"
+#include "Panels.h"
 #include "Misc/Paths.h"
 #include "Place.h"
 #include "Serialization/JsonReader.h"
@@ -197,7 +199,9 @@ void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
 	}
 	// Without fog, enough to pale the far side of the place and none between a low drone and the ground under it. With all of it,
 	// things are lost from sight at some 60 m
-	Haze->SetFogDensity(0.009 * FMath::Pow(1 / 0.009, FMath::Pow(Fog, 0.8)));
+	// A place 20 km across is there to see far
+	const double Clear = 0.009 * FMath::Pow(100000 / FMath::Max(100000.0, Place ? Place->Reach() : 0), 0.8);
+	Haze->SetFogDensity(Clear * FMath::Pow(1 / Clear, FMath::Pow(Fog, 0.8)));
 	Haze->SetFogHeightFalloff(0.05f);
 	Haze->SetStartDistance(Fog > 0 ? 0 : 8000);
 	const float Thick = FMath::Min(1.0, 2 * FMath::Max(Fog, Cloud));
@@ -398,7 +402,30 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		return;
 	}
 
+	if (!Clock)
+	{
+		Clock = MakeShared<FClock>();
+	}
+	double Time = 0, Rate = 1;
+	Update->TryGetNumberField(TEXT("time"), Time);
+	Update->TryGetNumberField(TEXT("speed"), Rate);
+	// A new time with something still where it was: a moment later the rest will be there too. If not, it did stop
+	bool bHalf = false;
+	for (const TSharedPtr<FJsonValue>& Value : Update->GetArrayField(TEXT("vehicles")))
+	{
+		const TSharedPtr<FJsonObject> V = Value->AsObject();
+		const TObjectPtr<AVehicle>* Known = Vehicles.Find(V->GetStringField(TEXT("id")));
+		bHalf |= Known && (*Known)->WouldStop(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), 0), Time);
+	}
+	bDoubted = bHalf && !bDoubted;
+	if (bDoubted)
+	{
+		ReadCameras(Update);
+		return;
+	}
+	Clock->News(Time, Rate);
 	TSet<FString> Seen;
+	FString Pilots;
 	for (const TSharedPtr<FJsonValue>& Value : Update->GetArrayField(TEXT("vehicles")))
 	{
 		const TSharedPtr<FJsonObject> V = Value->AsObject();
@@ -415,6 +442,7 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		V->TryGetBoolField(TEXT("wingman"), bWingman);
 		bool bPiloted = false;
 		V->TryGetBoolField(TEXT("piloted"), bPiloted);
+		Pilots = bPiloted ? V->GetStringField(TEXT("id")) : Pilots;
 		const FString Kind = V->GetStringField(TEXT("kind"));
 		if (bPiloted && Kind != TEXT("air"))
 		{
@@ -423,8 +451,12 @@ void ACompanion::ReadUpdate(const TSharedPtr<FJsonObject>& Update)
 		Vehicle->Shape(Kind, Model);
 		Vehicle->Stand(Place);
 		Vehicle->SetWingman(bWingman);
-		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height"))), V->GetNumberField(TEXT("heading")) - 90);
+		Vehicle->Keep(Clock);
+		double Roll = 0;
+		const bool bRoll = V->TryGetNumberField(TEXT("roll"), Roll);
+		Vehicle->MoveTo(Place->Locate(V->GetNumberField(TEXT("lat")), V->GetNumberField(TEXT("lng")), V->GetNumberField(TEXT("height")), Vehicle->Kind() == FAttitude::Jet), V->GetNumberField(TEXT("heading")) - 90, Time, bRoll ? TOptional<double>(Roll) : TOptional<double>());
 	}
+	Flown = Pilots;
 	for (auto It = Vehicles.CreateIterator(); It; ++It)
 	{
 		if (!Seen.Contains(It.Key()))
@@ -690,6 +722,47 @@ void ACompanion::WorkCameras()
 		}
 		Live->Work(Vehicle ? Vehicle->Get() : nullptr, From, Vehicles, *Place, Room, Send);
 	}
+}
+
+TArray<FPane> ACompanion::Panes() const
+{
+	TArray<FPane> All;
+	for (const auto& [Name, Live] : Cameras)
+	{
+		const FString Agent = OnWhat.FindRef(Name);
+		const TObjectPtr<AVehicle>* On = Vehicles.Find(Agent);
+		Live->Show(Agent, On && (*On)->IsCrewed(), All);
+	}
+	All.Sort([](const FPane& One, const FPane& Other) { return One.Id < Other.Id; });
+	return All;
+}
+
+void ACompanion::Inquire(bool bSeen)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (!bSeen || Token.IsEmpty() || Now < InquireAgain)
+	{
+		return;
+	}
+	InquireAgain = Now + 1;
+	Ask(TEXT("GET"), TEXT("/companion/hub"), FString(), [this](int32 Status, const TSharedPtr<FJsonObject>& Body)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (Status != 200 || !Body.IsValid() || !Body->TryGetArrayField(TEXT("vehicles"), List))
+		{
+			InquireAgain = FPlatformTime::Seconds() + 30; // an older HARIS doesn't have it
+			return;
+		}
+		Figures.Empty();
+		for (const TSharedPtr<FJsonValue>& Value : *List)
+		{
+			const TSharedPtr<FJsonObject> One = Value->AsObject();
+			FKnown& Is = Figures.Add(One->GetStringField(TEXT("id")));
+			One->TryGetNumberField(TEXT("battery"), Is.Battery);
+			One->TryGetNumberField(TEXT("distance"), Is.Distance);
+			One->TryGetNumberField(TEXT("link"), Is.Link);
+		}
+	});
 }
 
 void ACompanion::ShowHeat()

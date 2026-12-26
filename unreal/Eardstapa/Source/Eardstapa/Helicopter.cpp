@@ -12,9 +12,6 @@ using namespace Parts;
 
 namespace
 {
-	/** A cut through the body: where along it, how high its middle is, and half its width and height. */
-	struct FRing { double X, Z, W, H; };
-
 	const TArray<FRing> Hull = { { 2.62, -0.36, 0.03, 0.03 }, { 2.5, -0.35, 0.34, 0.26 }, { 2.15, -0.27, 0.62, 0.52 }, { 1.6, -0.12, 0.82, 0.8 }, { 0.8, 0, 0.92, 0.98 },
 		{ -0.5, 0, 0.92, 0.96 }, { -1.3, 0.1, 0.7, 0.76 }, { -2, 0.32, 0.4, 0.46 }, { -2.8, 0.46, 0.24, 0.27 }, { -5.2, 0.6, 0.15, 0.17 }, { -6.6, 0.7, 0.1, 0.12 }, { -6.75, 0.7, 0.02, 0.02 } };
 	const TArray<FRing> Cowl = { { 0.75, 0.9, 0.05, 0.03 }, { 0.6, 0.95, 0.34, 0.2 }, { 0, 1.02, 0.46, 0.34 }, { -1, 1, 0.46, 0.34 }, { -1.8, 0.88, 0.32, 0.24 }, { -2.1, 0.8, 0.12, 0.1 } };
@@ -22,73 +19,6 @@ namespace
 	const FLinearColor White(0.62f, 0.64f, 0.66f), Blue(0.015f, 0.06f, 0.2f), Metal(0.2f, 0.2f, 0.21f), Black(0.015f, 0.016f, 0.018f), Glass(0.02f, 0.035f, 0.05f);
 	const FVector Hub(-0.1, 0, 1.75);
 	constexpr double Blade = 5.1;
-
-	double Curve(double A, double B, double C, double D, double T)
-	{
-		return 0.5 * (2 * B + (C - A) * T + (2 * A - 5 * B + 4 * C - D) * T * T + (3 * B - A - 3 * C + D) * T * T * T);
-	}
-
-	/** A point of the skin; the angle goes from the top over the right, in degrees. Out moves it off the skin, in metres. */
-	FVector Skin(const TArray<FRing>& Rings, double X, double Angle, double Out = 0)
-	{
-		int32 I = 0;
-		while (I < Rings.Num() - 2 && X < Rings[I + 1].X)
-		{
-			++I;
-		}
-		const FRing &B = Rings[I], &C = Rings[I + 1], &A = Rings[FMath::Max(0, I - 1)], &D = Rings[FMath::Min(Rings.Num() - 1, I + 2)];
-		const double T = FMath::Clamp((B.X - X) / (B.X - C.X), 0.0, 1.0);
-		const double W = FMath::Max(0.01, Curve(A.W, B.W, C.W, D.W, T)) + Out, H = FMath::Max(0.01, Curve(A.H, B.H, C.H, D.H, T)) + Out;
-		const double Sin = FMath::Sin(FMath::DegreesToRadians(Angle)), Cos = FMath::Cos(FMath::DegreesToRadians(Angle));
-		// A little squarer than an ellipse
-		return FVector(X, W * FMath::Sign(Sin) * FMath::Pow(FMath::Abs(Sin), 0.85), Curve(A.Z, B.Z, C.Z, D.Z, T) + H * FMath::Sign(Cos) * FMath::Pow(FMath::Abs(Cos), 0.85));
-	}
-
-	/** Part of a skin, from one X back to another and from one angle to another. bInside: to be seen from within. */
-	UProceduralMeshComponent* Loft(USceneComponent* Under, int32 Kind, const TArray<FRing>& Rings, double Front, double Back, double From, double To, double Out, const FLinearColor& Colour, const FVector& Middle = FVector::ZeroVector, bool bInside = false)
-	{
-		const int32 Long = FMath::Max(3, FMath::CeilToInt32((Front - Back) / 0.12)), Round = FMath::Max(2, FMath::CeilToInt32((To - From) / 10));
-		TArray<FVector> Vertices, Normals;
-		TArray<int32> Corners;
-		for (int32 I = 0; I <= Long; ++I)
-		{
-			for (int32 J = 0; J <= Round; ++J)
-			{
-				const double X = FMath::Lerp(Front, Back, static_cast<double>(I) / Long), Angle = FMath::Lerp(From, To, static_cast<double>(J) / Round);
-				const FVector Here = Skin(Rings, X, Angle, Out);
-				const FVector Ahead = Skin(Rings, FMath::Min(X + 0.03, Rings[0].X), Angle, Out) - Skin(Rings, FMath::Max(X - 0.03, Rings.Last().X), Angle, Out);
-				const FVector Around = Skin(Rings, X, Angle + 3, Out) - Skin(Rings, X, Angle - 3, Out);
-				FVector Normal = (Ahead ^ Around).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-				const FVector Core(X, 0, Skin(Rings, X, 90).Z);
-				if ((Normal | (Here - Core)) < 0)
-				{
-					Normal = -Normal;
-				}
-				Vertices.Add((Here - Middle) * 100);
-				Normals.Add(bInside ? -Normal : Normal);
-				if (I > 0 && J > 0)
-				{
-					const int32 N = Vertices.Num() - 1, L = N - 1, U = N - Round - 1, V = U - 1;
-					for (const FIntVector& T : { FIntVector(N, L, U), FIntVector(L, V, U) })
-					{
-						// The engine sees a corner from the side where (C - A) x (B - A) points
-						const bool bRight = (((Vertices[T.Z] - Vertices[T.X]) ^ (Vertices[T.Y] - Vertices[T.X])) | Normals[T.X]) > 0;
-						Corners.Append({ T.X, bRight ? T.Y : T.Z, bRight ? T.Z : T.Y });
-					}
-				}
-			}
-		}
-		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(Under->GetOwner());
-		Mesh->SetupAttachment(Under);
-		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Mesh->SetCustomDepthStencilValue(Kind);
-		Mesh->RegisterComponent();
-		Mesh->CreateMeshSection_LinearColor(0, Vertices, Corners, Normals, TArray<FVector2D>(), TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
-		UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")), Mesh);
-		Paint->SetVectorParameterValue(TEXT("Color"), Colour);
-		Mesh->SetMaterial(0, Paint);
-		return Mesh;
-	}
 
 	USceneComponent* Axle(USceneComponent* Under, const FVector& At, const FRotator& Turn, Helicopter::FTurning& Turning, double Fast)
 	{
@@ -242,21 +172,7 @@ void Helicopter::Inside(USceneComponent* Under, FTurning& Turning)
 
 // ----- The panel -----
 
-UStaticMeshComponent* FInstruments::Mark(USceneComponent* Under, const TCHAR* Shape, const FVector& At, const FVector& Metres, UMaterialInstanceDynamic* Colour, const FRotator& Turn)
-{
-	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(Under->GetOwner());
-	Component->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
-	Component->SetMaterial(0, Colour); // one for all, so that they are drawn together
-	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Component->SetCustomDepthStencilValue(APlace::Vehicle); // a thermal camera sees the lit figures as warm
-	Component->SetupAttachment(Under);
-	Component->SetRelativeLocationAndRotation(At * 100, Turn);
-	Component->SetRelativeScale3D(Metres);
-	Component->RegisterComponent();
-	return Component;
-}
-
-USceneComponent* FInstruments::Dial(const FVector2D& At, double Wide, FDial& Dial, int32 Ticks)
+USceneComponent* FInstruments::Dial(const FVector2D& At, double Wide, FDial& Dial, int32 Ticks, int32 Figures)
 {
 	const auto Middle = [this](USceneComponent* Under, const FVector& Where)
 	{
@@ -276,24 +192,15 @@ USceneComponent* FInstruments::Dial(const FVector2D& At, double Wide, FDial& Dia
 		const FVector Way = FRotator(0, Angle, 0).Vector();
 		Mark(Face, Cube, Way * Wide * 0.44 + FVector(0, 0, 0.01), FVector(Wide * 0.07, 0.003, 0.001), White, FRotator(0, Angle, 0));
 	}
-	const double Tall = Wide * 0.17, Broad = Wide * 0.1, Thin = 0.0035;
-	for (int32 Figure = 0; Figure < 3; ++Figure)
-	{
-		const FVector Of(-Wide * 0.2, (Figure - 1) * Broad * 1.6, 0.01);
-		// Top, top right, bottom right, bottom, bottom left, top left and middle, as is usual
-		const double Up[] = { 0.5, 0.25, -0.25, -0.5, -0.25, 0.25, 0 }, Right[] = { 0, 0.5, 0.5, 0, -0.5, -0.5, 0 };
-		for (int32 B = 0; B < 7; ++B)
-		{
-			const bool bLevel = Right[B] == 0;
-			Dial.Bars.Add(Mark(Face, Cube, Of + FVector(Up[B] * Tall, Right[B] * Broad, 0), bLevel ? FVector(Thin, Broad, 0.001) : FVector(Tall / 2, Thin, 0.001), Green));
-		}
-	}
+	Dial.Number.Build(Face, FVector(-Wide * 0.2, 0, 0.01), Wide * 0.17, Figures, Green);
 	return Face;
 }
 
-void FInstruments::Build(USceneComponent* Under, const FVector& At, bool bFlies, double Full)
+void FInstruments::Build(USceneComponent* Under, const FVector& At, bool bFlies, double Full, double Around)
 {
 	Round = Full;
+	Scale = 0.075 / Around;
+	Tall = Full > 100 ? 1000 : 100;
 	const double Wide = bFlies ? 0.82 : 0.63, Shift = bFlies ? 0 : 0.095; // without the height it is narrower
 	UMaterialInterface* Lamp = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Lamp.Lamp"), nullptr, LOAD_NoWarn);
 	if (!Lamp)
@@ -314,12 +221,12 @@ void FInstruments::Build(USceneComponent* Under, const FVector& At, bool bFlies,
 	{
 		One->SetLightingChannels(false, false, true);
 	}
-	Dial(FVector2D(0, 0.31 - Shift), 0.17, Speed, 12);
+	Dial(FVector2D(0, 0.31 - Shift), 0.17, Speed, 12, 3);
 	if (bFlies)
 	{
-		Dial(FVector2D(0, 0.115), 0.17, Height, 10);
+		Dial(FVector2D(0, 0.115), 0.17, Height, 10, Tall > 100 ? 4 : 3);
 	}
-	Dial(FVector2D(0, bFlies ? -0.08 : 0.02), 0.17, Heading, 12);
+	Dial(FVector2D(0, bFlies ? -0.08 : 0.02), 0.17, Heading, 12, 3);
 	for (FDial* One : { &Speed, &Height })
 	{
 		if (!One->Needle)
@@ -331,7 +238,7 @@ void FInstruments::Build(USceneComponent* Under, const FVector& At, bool bFlies,
 	// The compass has an arrow to the north
 	Mark(Heading.Needle, Cube, FVector(0.036, 0, 0), FVector(0.05, 0.004, 0.001), Green);
 	Mark(Heading.Needle, Cube, FVector(0.06, 0, 0), FVector(0.014, 0.014, 0.001), Green, FRotator(0, 45, 0));
-	// The map: the way ahead is up, and its edge is about 40 m away
+	// The map: the way ahead is up, and its edge is Around away
 	Map = NewObject<USceneComponent>(Under->GetOwner());
 	Map->SetupAttachment(Panel);
 	Map->SetRelativeLocation(FVector(0, bFlies ? -29 : -19, 0.6));
@@ -339,7 +246,7 @@ void FInstruments::Build(USceneComponent* Under, const FVector& At, bool bFlies,
 	Add(Map, APlace::Wall, Cube, FVector::ZeroVector, FVector(0.17, 0.18, 0.008), FLinearColor(0.004f, 0.008f, 0.01f))->SetLightingChannels(false, false, true);
 	Mark(Map, Cube, FVector(0.006, 0, 0.006), FVector(0.02, 0.004, 0.001), White);
 	Mark(Map, Cube, FVector(0, 0, 0.006), FVector(0.004, 0.018, 0.001), White);
-	for (int32 I = 0; I < 24; ++I) // 25 m around
+	for (int32 I = 0; I < 24; ++I) // two thirds of that around
 	{
 		const double Angle = 15.0 * I;
 		Mark(Map, Cube, FRotator(0, Angle, 0).Vector() * 0.05 + FVector(0, 0, 0.005), FVector(0.0015, 0.005, 0.001), White, FRotator(0, Angle, 0));
@@ -347,21 +254,6 @@ void FInstruments::Build(USceneComponent* Under, const FVector& At, bool bFlies,
 	for (int32 I = 0; I < 3; ++I)
 	{
 		Blips.Add(Mark(Map, Drum, FVector(0, 0, 0.007), FVector(0.013, 0.013, 0.001), Green));
-	}
-}
-
-void FInstruments::Write(FDial& Dial, int32 Number)
-{
-	constexpr uint8 Shapes[] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
-	Number = FMath::Clamp(Number, 0, 999);
-	const int32 Figures[] = { Number / 100, Number / 10 % 10, Number % 10 };
-	for (int32 Figure = 0; Figure < 3; ++Figure)
-	{
-		const bool bBlank = (Figure == 0 && Number < 100) || (Figure == 1 && Number < 10);
-		for (int32 B = 0; B < 7; ++B)
-		{
-			Dial.Bars[Figure * 7 + B]->SetVisibility(!bBlank && (Shapes[Figures[Figure]] >> B & 1));
-		}
 	}
 }
 
@@ -379,24 +271,24 @@ void FInstruments::Show(const AVehicle& Own, const TMap<FString, TObjectPtr<AVeh
 	}
 	double Lat, Lng, High;
 	Place.Whereabouts(Own.GetActorLocation(), Lat, Lng, High);
-	Slow = FMath::Lerp(Slow, Own.Going().Size2D() / 100, 1 - FMath::Exp(-Own.GetWorld()->GetDeltaSeconds() / 0.5));
+	Slow = FMath::Lerp(Slow, Own.Fast(), 1 - FMath::Exp(-Own.GetWorld()->GetDeltaSeconds() / 0.5));
 	const double Fast = Slow, Yaw = Own.GetActorRotation().Yaw, North = FRotator::ClampAxis(Yaw + 90);
 	Speed.Needle->SetRelativeRotation(FRotator(0, FMath::Min(Fast / Round, 1.0) * 360, 0));
 	if (Height.Needle)
 	{
-		Height.Needle->SetRelativeRotation(FRotator(0, FMath::Max(High, 0.0) * 3.6, 0)); // 100 m once round
-		Write(Height, FMath::RoundToInt32(High));
+		Height.Needle->SetRelativeRotation(FRotator(0, FMath::Max(High, 0.0) * 360 / Tall, 0));
+		Height.Number.Write(FMath::RoundToInt32(High));
 	}
 	Heading.Needle->SetRelativeRotation(FRotator(0, -North, 0));
-	Write(Speed, FMath::RoundToInt32(Fast));
-	Write(Heading, FMath::RoundToInt32(North) % 360);
+	Speed.Number.Write(FMath::RoundToInt32(Fast));
+	Heading.Number.Write(FMath::RoundToInt32(North) % 360);
 	int32 Used = 0;
 	for (const auto& [Id, Other] : All)
 	{
 		if (Other && Other->IsWingman() && Blips.IsValidIndex(Used))
 		{
 			const FVector To = FRotator(0, Yaw, 0).UnrotateVector(Other->GetActorLocation() - Own.GetActorLocation()) / 100;
-			const FVector2D On = (FVector2D(To) * 0.002).ClampAxes(-0.075, 0.075);
+			const FVector2D On = (FVector2D(To) * Scale).ClampAxes(-0.075, 0.075);
 			Blips[Used]->SetVisibility(true);
 			Blips[Used++]->SetRelativeLocation(FVector(On.X, On.Y, 0.007) * 100);
 		}

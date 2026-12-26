@@ -143,14 +143,16 @@ return lerp(C.rgb, L, saturate(wet) * 0.55);
 # How bright a thermal picture is, `see` from 0 to 1, from what the scene has there: its mark and the depth of what is marked,
 # the depth of all, the normal, the colour, and the height that is looked at
 WARMTH = """
-const float2 of[11] = { float2(-6, 2), float2(6, 18), float2(14, 25), float2(9, 21.5), float2(2, 12), float2(14, 21), float2(9, 26), float2(10.5, 15), float2(33, 37), float2(32, 37), float2(20, 28) };
-int k = clamp(int(mark + 0.5), 0, 10);
+const float2 of[13] = { float2(-6, 2), float2(6, 18), float2(14, 25), float2(9, 21.5), float2(2, 12), float2(14, 21), float2(9, 26), float2(10.5, 15), float2(33, 37), float2(32, 37), float2(20, 28), float2(75, 80), float2(24, 31) };
+int k = clamp(int(mark + 0.5), 0, 12);
 // Trees aren't marked, as there are so many that drawing them twice takes too long: they are what stands before the marked
 // things, or is marked as nothing and nearer than the sky
-if (depth < 7e5 && (k == 0 || depth < marked * 0.998 - 5)) k = 7;
+if (depth < 5e6 && (k == 0 || depth < marked * 0.998 - 5)) k = 7;
 float day = saturate(D), t = lerp(of[k].x, of[k].y, day);
 if (k == 4) t = lerp(t, 11, saturate(-D));     // at dusk the water is still the coldest, but it keeps its warmth through the night
-if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, up));
+// The clear sky is far colder than anything on the ground. Shown as cold as it is, all of it would be below the darkest grey and look
+// like a missing piece of the picture. So it goes from the haze at the horizon to a little above the darkest overhead
+if (k == 0) t = lerp(lerp(4, 15, day), lerp(-3, 10.6, day), pow(saturate(up / 0.8), 0.6));
 else if (k != 4) {
   t += (k > 7 ? 1.5 : 6 * day) * (dot(normal, S) - 0.5) + (k > 7 ? 0 : lerp(-2.2, 0.8, day)) * normal.z;     // by night what faces the sky cools the most
   t += 14 * (0.16 - dot(colour, float3(0.3, 0.6, 0.1))) * (k > 7 ? 0.4 : 0.6 + 0.4 * day);
@@ -379,6 +381,33 @@ def sensor():
     finish(m, "Sensor")
 
 
+PANEL = """
+float4 c = Texture2DSample(F, FSampler, U);
+if (Y > 2.5) {                                 // night vision, as in Develop.cpp
+  float l = 1 - pow(1 - pow(saturate(dot(c.rgb, float3(0.3, 0.59, 0.11))), 2.2), pow(2, 1.5 * D));
+  l = min(1, pow(l, 0.8) * 1.3);
+  float2 o = (U - 0.5) * float2(16.0, 9.0);
+  float r = dot(o, o) / 84.25;
+  return pow(l * lerp(float3(0.1, 0.95, 0.2), float3(0.7, 1, 0.75), l * l * l) * (1 - 0.75 * smoothstep(0.45, 1.05, r)), 1 / 2.2);
+}
+return Y > 1.5 ? 1 - c.a : Y > 0.5 ? c.a : c.rgb;
+"""
+
+
+def panel():
+    """A picture of a live camera in the window, in a style other than the ordinary one."""
+    fresh("Panel")
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset("Panel", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("material_domain", unreal.MaterialDomain.MD_UI)
+    e = unreal
+    film = node(m, e.MaterialExpressionTextureObjectParameter, parameter_name="Film", texture=e.load_asset("/Engine/EngineResources/Black"), sampler_type=e.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    inputs = {"F": film, "U": node(m, e.MaterialExpressionTextureCoordinate),
+              "Y": node(m, e.MaterialExpressionScalarParameter, parameter_name="Style", default_value=1.0),
+              "D": node(m, e.MaterialExpressionScalarParameter, parameter_name="Dark", default_value=0.0)}
+    lib.connect_material_property(code(m, PANEL, e.CustomMaterialOutputType.CMOT_FLOAT3, inputs), "", e.MaterialProperty.MP_EMISSIVE_COLOR)
+    finish(m, "Panel")
+
+
 # ----- Trees -----
 
 def add(a, b, k=1.0): return (a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k)
@@ -528,6 +557,7 @@ ALL = {
     "Foam": foam,
     "Heat": heat,
     "Sensor": sensor,
+    "Panel": panel,
     "Leaves": lambda: material("Leaves", LEAVES, "VR", both, two_sided=True, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE),
     "Bark": lambda: material("Bark", BARK, "", both),
     "Clouds": lambda: weather("Clouds", CLOUDS, {"S": (unreal.MaterialExpressionSkyAtmosphereViewLuminance, {}), "D": (unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, {})},

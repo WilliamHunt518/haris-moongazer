@@ -7,12 +7,13 @@
 #include "Manners.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Panels.h"
 #include "Viewer.h"
 
 AEardstapaGameMode::AEardstapaGameMode()
 {
 	DefaultPawnClass = AViewer::StaticClass();
-	HUDClass = AViewerHud::StaticClass();
+	HUDClass = APanels::StaticClass();
 }
 
 void AEardstapaGameMode::BeginPlay()

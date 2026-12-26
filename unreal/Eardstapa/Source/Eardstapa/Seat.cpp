@@ -3,6 +3,7 @@
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
 #include "Driven.h"
+#include "Jet.h"
 #include "Place.h"
 #include "Vehicle.h"
 
@@ -27,8 +28,8 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	const double Tilt = Now.Tilt;
 	const FVector At = Vehicle.GetActorLocation();
 	const double Points = Vehicle.GetActorRotation().Yaw;
-	const bool bAir = Vehicle.Kind() == FAttitude::Air, bHelicopter = Vehicle.Kind() == FAttitude::Helicopter;
-	const bool bDriven = Vehicle.IsCrewed() && !bHelicopter;
+	const bool bAir = Vehicle.Kind() == FAttitude::Air, bHelicopter = Vehicle.Kind() == FAttitude::Helicopter, bJet = Vehicle.Kind() == FAttitude::Jet;
+	const bool bDriven = Vehicle.IsCrewed() && !bHelicopter && !bJet;
 	const FRotator Slope = Vehicle.Slope();
 	Field = 70;
 	Near = 0;
@@ -49,6 +50,16 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 		Near = 90;
 		bOwnShown = true;
 	}
+	else if (View == EView::Cockpit && bJet)
+	{
+		// All the way with it: at 60 degrees of bank a level picture would make no sense. A jet without a crew has a camera in its nose
+		const FQuat Frame = FRotator(0, Points, 0).Quaternion() * Vehicle.Lean().Quaternion();
+		Eye = At + Frame.RotateVector((Vehicle.IsCrewed() ? Jet::Eye : Jet::Nose) * 100);
+		Cabin = Frame.Rotator();
+		Way = (Frame * FRotator(-2 - (Tilt - 25), FMath::Clamp(FRotator::NormalizeAxis(Now.Pan), -140.0, 140.0), 0).Quaternion()).Rotator();
+		Field = 85;
+		Near = Vehicle.IsCrewed() ? 420 : 0;
+	}
 	else if (View == EView::Cockpit)
 	{
 		// The pilot leans with the cockpit, but less than the vehicle does, and holds the head a little straighter still
@@ -64,7 +75,7 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	else if (View == EView::Chase)
 	{
 		// Gliding after it, and round it when it turns
-		const double Full = bAir ? 500 : bHelicopter ? 2000 : bDriven ? 1400 : 1300;
+		const double Full = bAir ? 500 : bJet ? 2300 : bHelicopter ? 2000 : bDriven ? 1400 : 1300;
 		if (!bFollowing || FVector::Dist(Behind, At) > 5000)
 		{
 			Behind = At;
@@ -105,13 +116,17 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 			Way.Pitch += FMath::Clamp(13 - Tilt, 0.0, 60.0);
 			Field = 90;
 		}
-		Near = Full + (bAir ? 150 : bHelicopter ? 800 : 500);
+		if (bJet)
+		{
+			Way.Roll = 0.3 * Vehicle.Lean().Roll;
+		}
+		Near = Full + (bAir ? 150 : bJet ? 900 : bHelicopter ? 800 : 500);
 		bOwnShown = true;
 	}
 	else
 	{
 		// HARIS has the others at the height of the ground or the water, so theirs stands up on them
-		const FVector Mount = bAir ? FVector::ZeroVector : bHelicopter ? Helicopter::Camera * 100 : FVector(150, 0, Vehicle.Kind() == FAttitude::Water ? 220 : 230);
+		const FVector Mount = bAir ? FVector::ZeroVector : bHelicopter ? Helicopter::Camera * 100 : bJet ? Jet::Camera * 100 : FVector(150, 0, Vehicle.Kind() == FAttitude::Water ? 220 : 230);
 		Eye = At + FRotator(0, Points, 0).RotateVector(Mount);
 		// The one that looks down can look up to 50 degrees ahead of that
 		Way = FRotator(View == EView::Down ? -90 + 2 * FMath::Clamp(25 - Tilt, 0.0, 25.0) : -Tilt, Points + Now.Pan, 0);

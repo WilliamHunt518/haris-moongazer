@@ -11,12 +11,15 @@
 class FAttitude
 {
 public:
-	enum EKind { Air, Ground, Water, Helicopter };
+	enum EKind { Air, Ground, Water, Helicopter, Jet };
 
 	void Be(EKind InKind) { Kind = InKind; }
 
 	/** Every frame: how it moves, in centimetres a second, and turns, in degrees a second, clockwise. */
 	void Follow(const FVector& Going, double Yaw, double Swinging, double Seconds);
+
+	/** For one that HARIS says the bank of, after Follow. */
+	void Bank(double Degrees) { Roll = Degrees; }
 
 	/** Nose up and right side down are positive, in degrees. Without the heading. */
 	FRotator Lean() const { return FRotator(Pitch, 0, Roll); }

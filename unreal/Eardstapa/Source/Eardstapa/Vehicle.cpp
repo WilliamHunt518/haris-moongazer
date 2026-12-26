@@ -3,7 +3,9 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Clock.h"
 #include "Driven.h"
+#include "Jet.h"
 #include "Parts.h"
 #include "Place.h"
 #include "Wake.h"
@@ -15,9 +17,6 @@ using Parts::Glow;
 
 namespace
 {
-	// To be where HARIS last had it this long after the news. Longer than the news takes to come, so it never stops to wait
-	constexpr double Behind = 0.2; // seconds
-
 	const FLinearColor Dark(0.02f, 0.02f, 0.025f);
 	const FLinearColor Glass(0.03f, 0.045f, 0.06f);
 }
@@ -66,9 +65,9 @@ void AVehicle::Shape(const FString& Kind, const FString& Model)
 		Searchlight->DestroyComponent();
 		Searchlight = nullptr;
 	}
-	What = Kind == TEXT("air") ? (Model == TEXT("helicopter") ? FAttitude::Helicopter : FAttitude::Air) : Kind == TEXT("water") ? FAttitude::Water : FAttitude::Ground;
+	What = Kind == TEXT("air") ? (Model == TEXT("helicopter") ? FAttitude::Helicopter : Model.StartsWith(TEXT("jet")) ? FAttitude::Jet : FAttitude::Air) : Kind == TEXT("water") ? FAttitude::Water : FAttitude::Ground;
 	Attitude.Be(What);
-	bCrewed = !Model.IsEmpty();
+	bCrewed = !Model.IsEmpty() && Model != TEXT("jet-drone");
 	if (Wake)
 	{
 		Wake->Destroy();
@@ -82,6 +81,11 @@ void AVehicle::Shape(const FString& Kind, const FString& Model)
 	else if (What == FAttitude::Helicopter)
 	{
 		Helicopter::Outside(Body, Rotors, Lights);
+		SetNight(bDark);
+	}
+	else if (What == FAttitude::Jet)
+	{
+		(bCrewed ? Jet::Outside : Jet::Uncrewed)(Body, Lights);
 		SetNight(bDark);
 	}
 	else if (What == FAttitude::Air)
@@ -164,9 +168,10 @@ void AVehicle::Shape(const FString& Kind, const FString& Model)
 
 void AVehicle::SetWingman(bool bIs)
 {
-	if (bIs && !Marker && What == FAttitude::Air)
+	if (bIs && !Marker && (What == FAttitude::Air || What == FAttitude::Jet))
 	{
-		Marker = Part(Ball, FVector(-0.08, 0, 0.16), FVector(0.09), FLinearColor::White);
+		const bool bJet = What == FAttitude::Jet;
+		Marker = Part(Ball, bJet ? FVector(-1.2, 0, 0.4) : FVector(-0.08, 0, 0.16), FVector(bJet ? 0.22 : 0.09), FLinearColor::White);
 		Glow(Marker, TEXT("Lamp"), FLinearColor(0.6f, 9, 1.8f));
 	}
 	if (Marker)
@@ -191,7 +196,7 @@ void AVehicle::SetSearchlight(double Down)
 	{
 		Searchlight = NewObject<USpotLightComponent>(this);
 		Searchlight->SetupAttachment(RootComponent);
-		Searchlight->SetRelativeLocation(What == FAttitude::Helicopter ? Helicopter::Camera * 100 : What == FAttitude::Air ? FVector(17, 0, -30) : FVector(150, 0, 230));
+		Searchlight->SetRelativeLocation(What == FAttitude::Helicopter ? Helicopter::Camera * 100 : What == FAttitude::Jet ? Jet::Camera * 100 : What == FAttitude::Air ? FVector(17, 0, -30) : FVector(150, 0, 230));
 		Searchlight->SetIntensityUnits(ELightUnits::Candelas);
 		Searchlight->SetIntensity(6000);
 		Searchlight->SetAttenuationRadius(25000);
@@ -208,39 +213,66 @@ void AVehicle::SetSearchlight(double Down)
 	}
 }
 
-void AVehicle::MoveTo(const FVector& Where, double Yaw)
+void AVehicle::MoveTo(const FVector& Where, double Yaw, double Time, const TOptional<double>& Roll)
 {
-	Goal = Where;
-	GoalYaw = Yaw;
+	const FNews Now{ Time, Where, Yaw, Roll, FPlatformTime::Seconds() };
+	if (!News.IsEmpty() && Time == News.Last().Time && FVector::Dist(Where, News.Last().At) < 3000)
+	{
+		// HARIS may have been asked just while it was moving things. What didn't move the first time had still to be moved;
+		// what did, and is elsewhere now, is already where it will be at the next moment, which will come by itself
+		const bool bMoved = News.Num() > 1 && FVector::Dist(News.Last().At, News.Last(1).At) > 1;
+		if (!bMoved || Now.Came - News.Last().Came > 0.5)
+		{
+			News.Last() = Now;
+		}
+		return;
+	}
 	// The first time, and after a jump such as a new mission or another moment of a recording, it doesn't fly across the place.
 	// A recording may also play many times faster, so what is a jump depends on how far it has been going
-	const double Far = FVector::Dist(Where, GetActorLocation());
-	const bool bJump = !bPlaced || Far > FMath::Max(3000.0, 4 * Usual);
+	const double Far = News.IsEmpty() ? 0 : FVector::Dist(Where, News.Last().At);
+	const bool bJump = News.IsEmpty() || Time <= News.Last().Time || Far > FMath::Max(3000.0, 4 * Usual);
 	Usual = FMath::Min(Far, 2 * Usual + 1000);
 	if (bJump)
 	{
+		News.Empty();
 		Pace = FVector::ZeroVector;
 		SetActorLocationAndRotation(Where, FRotator(0, Yaw, 0));
-		bPlaced = true;
 	}
-	Speed = FVector::Dist(Goal, GetActorLocation()) / Behind;
-	Turning = FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, GoalYaw)) / Behind;
+	News.Add(Now);
 }
 
 void AVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	// At an even speed: slowing down towards each new place would make it jerk ten times a second
-	const double Yaw = GetActorRotation().Yaw, Left = FMath::FindDeltaAngleDegrees(Yaw, GoalYaw), Turn = Turning * DeltaSeconds;
-	const double Step = Speed * DeltaSeconds;
-	const FVector To = Goal - GetActorLocation(), Was = GetActorLocation();
-	SetActorLocationAndRotation(To.Size() <= Step ? Goal : GetActorLocation() + To.GetSafeNormal() * Step, FRotator(0, Yaw + FMath::Clamp(Left, -Turn, Turn), 0));
+	const FVector Was = GetActorLocation();
+	const double Yaw = GetActorRotation().Yaw;
+	TOptional<double> Roll;
+	if (!News.IsEmpty() && Clock)
+	{
+		const double Now = Clock->Now(DeltaSeconds);
+		while (News.Num() > 2 && News[1].Time <= Now)
+		{
+			News.RemoveAt(0);
+		}
+		// Evenly from one to the next, and a little beyond the last when the next is late
+		const FNews &A = News[0], &B = News.Num() > 1 ? News[1] : News[0];
+		const double Along = News.Num() > 1 ? FMath::Max(0.0, (Now - A.Time) / (B.Time - A.Time)) : 0;
+		SetActorLocationAndRotation(FMath::Lerp(A.At, B.At, Along), FRotator(0, A.Yaw + FMath::FindDeltaAngleDegrees(A.Yaw, B.Yaw) * Along, 0));
+		if (B.Roll.IsSet())
+		{
+			Roll = FMath::Lerp(A.Roll.Get(B.Roll.GetValue()), B.Roll.GetValue(), Along);
+		}
+	}
 	if (DeltaSeconds > 0)
 	{
 		const double Fresh = FMath::Min(1.0, DeltaSeconds / 0.1); // without the small jumps of each news
 		Pace = FMath::Lerp(Pace, (GetActorLocation() - Was) / DeltaSeconds, Fresh);
 		Swing = FMath::Lerp(Swing, FMath::FindDeltaAngleDegrees(Yaw, GetActorRotation().Yaw) / DeltaSeconds, Fresh);
 		Attitude.Follow(Pace, GetActorRotation().Yaw, Swing, DeltaSeconds);
+		if (Roll.IsSet())
+		{
+			Attitude.Bank(Roll.GetValue());
+		}
 		if (What == FAttitude::Ground && Ground.IsValid())
 		{
 			const FTransform At = GetActorTransform();

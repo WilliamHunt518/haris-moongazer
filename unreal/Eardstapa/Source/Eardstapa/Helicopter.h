@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Parts.h"
 
 class AVehicle;
 class APlace;
@@ -38,8 +39,8 @@ namespace Helicopter
 class FInstruments
 {
 public:
-	/** At is its middle, in metres. The speed dial goes once round at Full metres a second. */
-	void Build(USceneComponent* Under, const FVector& At, bool bFlies, double Full);
+	/** At is its middle, in metres. The speed dial goes once round at Full metres a second, and the edge of the map is Around metres away. */
+	void Build(USceneComponent* Under, const FVector& At, bool bFlies, double Full, double Around = 37.5);
 
 	/** Every frame. Dark is from 0 by day to 1 at night. */
 	void Show(const AVehicle& Own, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, double Dark);
@@ -48,11 +49,9 @@ private:
 	struct FDial
 	{
 		USceneComponent* Needle = nullptr;
-		TArray<UStaticMeshComponent*> Bars; // seven for each of the three figures
+		Parts::FFigures Number;
 	};
-	USceneComponent* Dial(const FVector2D& At, double Wide, FDial& Dial, int32 Ticks);
-	UStaticMeshComponent* Mark(USceneComponent* Under, const TCHAR* Shape, const FVector& At, const FVector& Metres, UMaterialInstanceDynamic* Colour, const FRotator& Turn = FRotator::ZeroRotator);
-	static void Write(FDial& Dial, int32 Number);
+	USceneComponent* Dial(const FVector2D& At, double Wide, FDial& Dial, int32 Ticks, int32 Figures);
 
 	// All of them belong to the cockpit, and go when it goes
 	USceneComponent* Panel = nullptr;
@@ -63,5 +62,7 @@ private:
 	UMaterialInstanceDynamic* Green = nullptr;
 	double Lit = -1;
 	double Round = 30;
+	double Tall = 100; // metres once round the height dial
+	double Scale = 0.002; // of the map
 	double Slow = 0; // the speed without its small jumps, in metres a second
 };

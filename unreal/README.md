@@ -28,6 +28,9 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-MaxFps=30` | The frames a second of the window and all else; 0 for no cap |
 | `-BackFps=` | Another number while another program is in front, such as the browser |
 | `-CameraFps=30` | The pictures a second of a large camera |
+| `-Without=trees` | Leaves out `ground`, `trees`, `buildings` or `roads`, to see what each costs |
+| `-Free` | Start with the free view instead of [the cameras](#the-window) |
+| `-Shots=<folder>` | A picture of the window every 3 seconds, whatever it shows |
 | `-Minimised` | Start with the window minimised |
 | `-NoView` | No 3D picture in the window even when it can be seen. The cameras go on |
 | `-NormalPriority` | Don't give way to other programs (Eardstapa asks for a little less than its share of the processor and the graphics card) |
@@ -37,19 +40,56 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-Dataset=500` | Make labelled pictures and stop, without HARIS ([its options](#labelled-pictures-for-detectors)) |
 | `-RenderOffscreen` | Unreal's own: no window, for tests |
 
-## Keys
+## The window
 
-In the Eardstapa window:
+While a page of HARIS shows live cameras, the window shows the same pictures, straight from the graphics card: one large, the others beside and below it, a map, and the figures of the vehicle in the large one. That is the pilot's camera while somebody flies; click another to make it the large one. V switches to the free view, a scene of its own to look around in, and back. While no camera is wanted, the free view is there anyway.
+
+![The window with the cameras](../docs/images/eardstapa/window-panels.jpg)
+
+They come before the noise and the compression, so they are a little cleaner than on the pages.
+
+### Flying from the window
+
+Click a vehicle on the map, or make its camera the large one, and press F or Enter. In the free view: click the vehicle or Tab to it, then Enter. The pilot's camera becomes the large picture, with "You are flying UAV-3" above it, and with heading, horizon, speed and height over the nose and cockpit views (the jet's cockpit has its own). No browser is needed for it.
+
+![Flying from the window](../docs/images/eardstapa/window-flying.jpg)
 
 | | |
 |---|---|
-| H | Show or hide the keys |
+| W A S D, or arrows | Move (a jet: W S throttle, A D bank; a boat or truck: W S drive) |
+| Q E | Turn, bank or steer |
+| R F, or Page Up and Down | Climb and descend |
+| T G; drag, wheel, double click on the large picture | Tilt; turn the camera, zoom, look ahead again |
+| P, I, M | The next camera; the next style; the same camera in a second style |
+| L | Searchlight |
+| 0 to 3, B, C | Wingmen; the next places for them (V on the page); their cameras |
+| Click on another vehicle, Enter | Hand this one back and take that one |
+| V | The free view. The vehicle stops and hovers meanwhile |
+| Esc | Hand back |
+
+A gamepad works like a drone's remote: left stick climbs and turns, right stick moves. A, B, X and Y are P, I, M and L. The shoulder buttons tilt, the cross up and down changes the number of wingmen and right their places, Menu takes and View hands back.
+
+It asks HARIS for the same as the flying page does ([how](../docs/hand-flight.md)), so the same rules hold: one flight at a time, and when somebody else has it, the window says what HARIS answers. From a key to a picture that turns takes about 0.3 s, here as on the page (12 tries here, 234 to 401 ms; 12 there, of which 9 could be measured, 231 to 366 ms). Most of that is HARIS, which moves the vehicles five times a second.
+
+This has been tested only with simulated input, inside Eardstapa: `-Fingers=14:Tab:0.1,15:Enter:0.1,18:W:9` presses each key after so many seconds and for so long. `Panels.h` says how to move the mouse and the sticks.
+
+## Keys
+
+In the Eardstapa window while nobody flies from it, those from the right mouse button on in the free view only:
+
+| | |
+|---|---|
+| H | Show or hide the keys, also while flying |
+| F or Enter | Fly the vehicle of the large camera, or the one clicked on the map |
+| Click on a small camera | Make it the large one |
+| V | The cameras, or the free view |
 | Right mouse button, held | Look around; round the vehicle, when following one |
 | Wheel | Move closer or away; zoom, in the views of P |
 | W A S D, E Q | Move, up and down; with Shift, faster |
 | Click, or Tab | Follow a vehicle, or the next one (Shift+Tab the one before) |
-| P | The next view of the followed vehicle: `around`, `chase`, `cockpit`, `nose`, `down` |
+| P | The next view of the followed vehicle: `around`, `chase`, `cockpit` (for a drone the help line says first person), `nose`, `down` |
 | F | Stop following |
+| Enter | Fly the followed vehicle |
 
 On the flying page in the browser, those that need Eardstapa ([the others](../docs/hand-flight.md)):
 
@@ -114,6 +154,14 @@ On the laptop (RTX A2000 8 GB), Southampton Common, the window at 1600 x 900, me
 
 The percentages are of what the card gives at that moment: it slows its clock when there is little to do, so small ones look larger than they are. The window isn't drawn while nobody can see it, because it is minimised or lies wholly behind others. Any part of it that shows is enough to have it drawn.
 
+Those were measured with the free view in the window. [The cameras in the window](#the-window) take less, as no scene is drawn for the window itself:
+
+| | Free view | The cameras |
+|---|---|---|
+| 1 large | 45% | 39% |
+| 1 large, 4 small | 55% | 44% |
+| 2 large, 3 small | 75% | 50% |
+
 A second and a third style of the same camera, such as a small thermal picture beside the main one, come from the same drawing: they made no difference to the graphics card that could be measured (45% with none, 47 to 48% with one, two or three). Another view, or another vehicle, is a drawing of its own.
 
 The processor makes the pictures: 14 to 16 ms of one core for a large one and 4 ms for a small one. A large camera takes a little under half a core, and each small one about a thirtieth. Memory of the card hardly changes (about 2.4 GB in all).
@@ -146,8 +194,12 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Develop.cpp` | Makes the pictures of a camera: style, noise, compression, and what a weak link does to them |
 | `Mast.cpp` | The camera on a mast at the hub |
 | `Place.cpp` | Builds the place from `place.bin` |
-| `Viewer.cpp` | The mouse and keys of the window, and the help line |
+| `Panels.cpp` | The window while cameras are on: their pictures, a map and figures |
+| `Flying.cpp` | Flying from the window: keys, mouse and gamepad, and what is asked of HARIS |
+| `Viewer.cpp` | The free view of the window: its mouse and keys, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
+| `Jet.cpp` | The crewed jet, its cockpit and head-up display, and its uncrewed wingman |
+| `Clock.cpp` | Which moment is shown, so that vehicles move evenly between the news from HARIS |
 | `Helicopter.cpp` | The crewed helicopter, its cockpit and the dials in it |
 | `Driven.cpp`, `Wake.cpp` | The boat and the truck that someone drives, inside and out, and the foam behind the boat |
 | `Vehicle.cpp`, `Attitude.cpp`, `Parts.cpp` | A quadcopter, truck or boat, put together from plain shapes, and how it leans |
@@ -209,7 +261,7 @@ With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 to 
 
 ![Straight down by day: grass, trees and a road](../docs/images/eardstapa/thermal-down.jpg)
 
-**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs warmer than grass by day, tree crowns a little cooler than grass by day, and water the coldest by day. After dark, ground and roofs that face the sky cool more than walls and trees. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
+**The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs warmer than grass by day, tree crowns a little cooler than grass by day, and water the coldest by day. After dark, ground and roofs that face the sky cool more than walls and trees. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. The sky goes from grey at the horizon to nearly black overhead (the other way round when black is hot); clouds don't show in it. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
 
 ## Like a real camera
 
@@ -264,7 +316,7 @@ Drag on the page's picture to turn the camera, and turn the wheel to zoom. In th
 | ![](../docs/images/eardstapa/view-cockpit-look-right.jpg) Looking across at a wingman | ![](../docs/images/eardstapa/view-zoom.jpg) Zoomed in 8 times on a drone 211 m away |
 
 In `chase` and `cockpit` the page puts green brackets round wingmen. 
-`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit of the helicopter, the boat and the truck.
+`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit of the helicopter, the jet, the boat and the truck.
 
 ## The helicopter
 
@@ -293,6 +345,43 @@ The panel is the helicopter's without the height: wingmen, heading and speed, wh
 
 The boat floats at the lake's level and leaves foam behind it. Trucks tilt with the slope, driven or not. When a wall is close behind, the camera that follows climbs over it. At night the truck has headlights, and in thermal pictures the engines are the warmest part. HARIS stops the boat at the shore and the truck at houses and water, but not at trees. Nobody is drawn at the wheel.
 
+## The jet
+
+`SwarmPilot_Jet.json` has a crewed jet, 12 m long, and three uncrewed ones of 8 m as its wingmen (`"model"` `jet` and `jet-drone`).
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/jet-cockpit.jpg) From the cockpit, in a bend. Two wingmen are ahead on the right, small at over 130 m | ![](../docs/images/eardstapa/jet-chase.jpg) From behind |
+
+- **Cockpit**: the picture banks and pitches all the way with the jet. The glass over the panel shows speed (m/s), height (m above the ground) and heading, and lines at every 5 degrees that lie on the world outside: the long one is the horizon. The small ring is where the jet goes. In the panel, once round is 180 m/s and 1000 m, and the edge of the map is 200 m away.
+- **From behind**: further back than for the others, and it leans a little into a bend.
+- **Bank**: `roll` when HARIS sends it, for the jet that somebody flies. The others bank as far as their bend asks for.
+- **Heat**: the end of the engine is the hottest thing there is, with a trail of warm air behind it that only thermal pictures show.
+- **Height**: HARIS counts it from the ground right below. A jet would jump over every bump, so it is drawn at that height above the average of the 480 m around it, and never lower than 25 m above the ground.
+- **Movement**: at 160 m/s the pictures are 4.9 m apart. In 1080 of them, each step was between 4.1 and 5.5 m. Seen from the jet, its wingmen shook by less than 0.02 degrees from picture to picture, on average (root mean square).
+
+Beyond the edge of the place the ground goes on to the horizon as a plain in the place's average colour, for everything that flies.
+
+### Over a large place
+
+Places larger than 2 km have fewer posts and trees. Eardstapa then draws each stand-in for a piece of wood as eight trees, and the air is clearer, so that one can see across.
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/lakes-jet-low.jpg) 40 m above the Lake District, 20 km across | ![](../docs/images/eardstapa/lakes-jet-high.jpg) 1000 m above it |
+
+Measured in the free view from behind the jet, at 1600 x 900 and 160 m/s, without the cap of 30 frames a second:
+
+| | 40 m up | 1000 m up |
+|---|---|---|
+| Everything | 115 frames a second, 8.1 ms | 86 frames a second, 11.0 ms |
+| The ground's share | 2.5 ms | 1.7 ms |
+| The trees' share | 1.5 ms | 4.3 ms |
+| The buildings' share | 0.8 ms | 0.2 ms |
+| The roads' share | too little to measure | too little to measure |
+
+The times are the graphics card's for one frame; a share is what is saved without that part (`-Without=ground`, `trees`, `buildings` or `roads`).
+
 ## The camera wall
 
 `cameras.html` on HARIS shows up to nine vehicles at once ([more](../docs/companion.md#the-camera-wall)).
@@ -305,11 +394,11 @@ A vehicle can have several cameras at once, each with a view and a style of its 
 
 ## The hub's camera
 
-`hub.html` on HARIS ([more](../docs/companion.md#the-hub-screen)) shows what a camera on a mast at the hub sees. `Mast.cpp` turns it to one vehicle after another, at most 60 degrees a second, and keeps each in the middle: after half a turn it is there within 3 s, and doesn't swing past. HARIS asks for a mast of 6 m. Among trees that would show leaves, so there it is pulled out until it looks over those within 25 m, to 30 m at most: 17 m on Southampton Common. Trees and buildings further off can still hide a drone.
+`hub.html` on HARIS ([more](../docs/companion.md#the-hub-screen)) shows what a camera on a mast at the hub sees. `Mast.cpp` turns it to one vehicle after another, at most 60 degrees a second, and keeps each in the middle: after half a turn it is there within 3 s, and doesn't swing past. HARIS asks for a mast of 6 m. Among trees that would show leaves, so there it is pulled out until it looks over those within 25 m, to 30 m at most: 17 m on Southampton Common. Trees and buildings further off can still hide a drone. Its lens zooms up to 30 times, and zooms out while the camera turns, so that one sees where it is going. A drone 420 to 470 m away, flown sideways, in circles and away by hand, stayed within 20 pixels of the middle at 30 times.
 
 ![The hub screen](../docs/images/eardstapa/hub-screen.jpg)
 
-With two small feeds beside it the window keeps its 30 frames a second, and the graphics card is at 47%.
+With two small feeds beside it the window keeps its 30 frames a second.
 
 ## Recorded flights
 
@@ -378,7 +467,7 @@ The second place, for `SeaAirLand/Windermere.json`: the lake at Bowness with Bel
 - **Thermal pictures are stand-ins**, not physics. Night vision is only a look as well.
 - **The helicopter, the boat and the truck are made of simple shapes**, and inside they have only what the pilot or driver needs.
 - **How the drones lean is for the eye**: HARIS moves them simply.
-- **The window's own mouse and keys** have had little testing by a person; the flying page is tested with made-up mouse and keys.
+- **The window's own mouse and keys** have had little testing by a person, and flying from it none; the flying page is tested with made-up mouse and keys.
 - **No sound.** And sunset, when sun and moon are both lit, hasn't been measured for speed.
 
 ## For Unreal's own Landscape later

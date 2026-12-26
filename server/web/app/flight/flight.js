@@ -270,6 +270,7 @@ App.Flight.Pilot.prototype = {
             var driven = r && (r.aircraft === "boat" || r.aircraft === "vehicle");
             if (r && self.$el && r.aircraft === "jet" && !self.jet) {
                 self.jet = true;
+                self.$el.addClass("is-jet");      // the jet's own glass has the heading, the horizon, speed and height
                 self.$el.find(".mg-fly-help").text("W S throttle · A D or Q E bank · R F climb · T G tilt · P camera · I picture · M second picture · C wingmen's cameras · N feed data · 0 to 3 wingmen · V their places");
             }
             if (r && self.$el && driven !== self.driven) {

@@ -8,6 +8,7 @@
 #include "Manners.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Mast.h"
+#include "Panels.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
@@ -194,7 +195,7 @@ void ALiveCamera::Sway(double Now, double Seconds)
 	}
 	const FQuat Way = Seat.Way.Quaternion();
 	const FVector Pace = (Seat.Eye - LastEye) / Seconds;
-	if (!bMoved || Pace.Size() > 15000)
+	if (!bMoved || Pace.Size() > 60000)
 	{
 		Going = Spin = FVector::ZeroVector; // it was somewhere else
 		bMoved = true;
@@ -230,7 +231,7 @@ void ALiveCamera::Work(const AVehicle* On, const AMast* Mast, const TMap<FString
 	}
 	else
 	{
-		Seat.Perch(Mast->GetActorLocation(), Mast->Way(), Turn.Zoom, Seconds);
+		Seat.Perch(Mast->GetActorLocation(), Mast->Way(), FMath::Min(Turn.Zoom, Mast->Zoom()), Seconds);
 	}
 	const bool bInside = On && View == EView::Cockpit && On->IsCrewed();
 	if (Cockpit && (!bInside || !Cockpit->Suits(*On)))
@@ -259,6 +260,27 @@ void ALiveCamera::Work(const AVehicle* On, const AMast* Mast, const TMap<FString
 		--Room;
 		Draw(Now, On, Mast, All, Place);
 		Drawn->Send = Send;
+	}
+}
+
+void ALiveCamera::Show(const FString& Agent, bool bCrewed, TArray<FPane>& To) const
+{
+	static const TCHAR* const Views[] = { TEXT(""), TEXT("from behind"), TEXT("first person"), TEXT("straight down") };
+	static const TCHAR* const Styles[] = { TEXT(""), TEXT("thermal"), TEXT("thermal, black hot"), TEXT("night vision") };
+	for (const FFeedPtr& Feed : Feeds)
+	{
+		const FString From = Agent == TEXT("HUB") ? TEXT("") : bCrewed && View == EView::Cockpit ? TEXT("cockpit") : Views[static_cast<int32>(View)], Style = Styles[static_cast<int32>(Feed->Wish.Style)];
+		FPane& Pane = To.AddDefaulted_GetRef();
+		Pane.Film = Film;
+		Pane.Id = Feed->Wish.Id;
+		Pane.Agent = Agent;
+		Pane.What = From + (From.IsEmpty() || Style.IsEmpty() ? TEXT("") : TEXT(", ")) + Style;
+		Pane.Style = Feed->Wish.Style;
+		Pane.bSmall = Feed->Wish.Width <= 640;
+		Pane.Dark = Dark;
+		Pane.View = View;
+		Pane.Way = Seat.Way;
+		Pane.Field = Seat.Field;
 	}
 }
 
