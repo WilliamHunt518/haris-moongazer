@@ -141,14 +141,21 @@
             return;
         }
         if (s.holder === "briefing") return briefing(box, s);
-        var asked = s.id === "analyst" ? state.pictures : [s.record, s.best, s.usable, chosen, after, aiming, state.drones.map(function (d) { return [d.sector, d.doing, d.away]; })];
-        if (!changed(box, [s.id, told, asked])) return;
-        box.append(el("h2", "", "You have " + s.name + (s.id === "pilot" ? ": " + drone(state.pilotDrone).name : "")));
-        if (sector(s)) orders(box, s);
-        else if (s.id === "analyst") pictures(box);
-        else box.append(el("p", "", "W A S D move, Q E turn, R F climb, T G tilt the camera" + (state.companion ? ", I changes the picture" : "") + "."), el("p", "ho-hint", "The agent watches how you fly. When you hand back it finishes what you were doing, if it can tell."));
-        if (s.record.length) { box.append(el("h3", "", "Your plan, as the agent has it")); box.append(record(s)); }
-        back(box, s);
+        // In parts, so that a battery that ticks down doesn't take the pointer or the keyboard out of the rest
+        if (changed(box, ["seat", s.id, state.pilotDrone])) {
+            box.append(el("h2", "", "You have " + s.name + (s.id === "pilot" ? ": " + drone(state.pilotDrone).name : "")));
+            ["work", "record", "back"].forEach(function (p) { box.append(el("div", "ho-part-" + p)); });
+        }
+        var work = box.querySelector(".ho-part-work"), plan = box.querySelector(".ho-part-record"), end = box.querySelector(".ho-part-back");
+        if (sector(s)) {
+            if (changed(work, [chosen, after, aiming, state.drones.map(function (d) { return [d.sector, d.id === chosen && d.doing, d.away]; })])) orders(work, s);
+        } else if (s.id === "analyst") {
+            if (changed(work, state.pictures)) pictures(work);
+        } else if (changed(work, state.companion)) {
+            work.append(el("p", "", "W A S D move, Q E turn, R F climb, T G tilt the camera" + (state.companion ? ", I changes the picture" : "") + "."), el("p", "ho-hint", "The agent watches how you fly. When you hand back it finishes what you were doing, if it can tell."));
+        }
+        if (changed(plan, s.record) && s.record.length) plan.append(el("h3", "", "Your plan, as the agent has it"), record(s));
+        if (changed(end, [s.best, s.usable])) back(end, s);
     }
     function briefing(box, s) {
         if (!changed(box, ["brief", s.id, state.pilotDrone, s.brief])) return;
@@ -158,15 +165,16 @@
             state.drones.forEach(function (d) { var b = button(d.name.replace("Drone ", ""), d.id === state.pilotDrone ? "on" : "", function () { chosen = d.id; act("brief", {seat: "pilot", drone: d.id}).then(play); }); b.disabled = d.away; b.setAttribute("aria-label", d.name); row.append(b); });
             box.append(row);
         }
+        // Above the text, so that they stay where they are when it changes
+        var r = el("div", "ho-row");
+        r.append(button("I have " + (s.id === "pilot" ? "the drone" : "the seat"), "main", function () { take(s.id); }), button("Last minute again", "", play), button("Leave it", "", function () { replay = null; act("leave"); }));
+        box.append(r);
         [["Now", s.brief.now], ["Since you last looked", s.brief.changed], ["What I would do next", s.brief.next], ["Look out for", s.brief.watch]].forEach(function (part) {
             if (!part[1].length) return;
             var ul = el("ul");
             part[1].forEach(function (t) { ul.append(el("li", "", t)); });
             box.append(el("h3", "", part[0]), ul);
         });
-        var r = el("div", "ho-row");
-        r.append(button("I have " + (s.id === "pilot" ? "the drone" : "the seat"), "main", function () { take(s.id); }), button("Last minute again", "", play), button("Leave it", "", function () { replay = null; act("leave"); }));
-        box.append(r);
     }
     function orders(box, s) {
         var row = el("div", "ho-row");
@@ -371,8 +379,9 @@
         var p = map.at(e.clientX, e.clientY), s = mine(), near = state.drones.filter(function (d) { return map.near(p, d) < 14; })[0];
         if (sector(s) && s.holder === "operator") {
             if (aiming) { act("relay", {drone: chosen, x: p.x, y: p.y}).then(function () { aiming = false; show(); }, function () { }); return; }
-            if (near && near.sector === s.id) { chosen = near.id; show(); return; }
+            // The area counts where a drone happens to be over it: the drones have their buttons as well
             if (hover) act("search", {drone: chosen, area: hover, after: after}).catch(function () { });
+            else if (near && near.sector === s.id) { chosen = near.id; show(); }
         } else if (near) { chosen = near.id; show(); }
     });
     $("ho-settings-open").addEventListener("click", function () { var box = $("ho-settings"); box.hidden = !box.hidden; this.setAttribute("aria-expanded", String(!box.hidden)); });

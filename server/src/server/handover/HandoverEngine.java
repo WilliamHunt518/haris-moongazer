@@ -1278,7 +1278,7 @@ public final class HandoverEngine implements Intent.World {
     private String summary(Seat s) {
         if ("analyst".equals(s.id)) {
             long n = pictures.stream().filter(p -> "new".equals(p.status) || "looking".equals(p.status)).count();
-            return n == 0 ? pictures.size() + " pictures so far, none waiting" : n + (n == 1 ? " picture" : " pictures") + " in hand";
+            return n == 0 ? pictures.isEmpty() ? "No pictures yet" : pictures.size() + (pictures.size() == 1 ? " picture" : " pictures") + " so far, none waiting" : n + (n == 1 ? " picture" : " pictures") + " in hand";
         }
         if ("pilot".equals(s.id)) {
             if ("agent".equals(s.holder)) return carriesPlan(s) ? s.plan.read : "Every drone flies itself";
