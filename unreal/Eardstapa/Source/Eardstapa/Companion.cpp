@@ -595,7 +595,7 @@ void ACompanion::WorkCameras()
 	// The one that is flown goes first. The small ones take the frames it leaves, the one that has waited longest before the
 	// others: with more cameras than frames, all of them get slower alike
 	Cameras.ValueStableSort([](const ALiveCamera& One, const ALiveCamera& Other) { return One.IsSmall() != Other.IsSmall() ? Other.IsSmall() : One.Due() < Other.Due(); });
-	bool bFrameTaken = false;
+	int32 Room = GetWorld()->GetDeltaSeconds() > 1 / 45.0 ? 2 : 1; // more would make the window stutter
 	for (const auto& [Agent, Live] : Cameras)
 	{
 		const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Agent);
@@ -603,7 +603,7 @@ void ACompanion::WorkCameras()
 		{
 			continue;
 		}
-		Live->Work(*Vehicle, Vehicles, *Place, bFrameTaken, [this, &Agent, &Live](const FString& Body)
+		Live->Work(*Vehicle, Vehicles, *Place, Room, [this, &Agent, &Live](const FString& Body)
 		{
 			// 404 means that it is no longer wanted: the next update will say so too
 			Ask(TEXT("POST"), TEXT("/companion/cameras/") + Agent, Body, [Eye = TWeakObjectPtr<ALiveCamera>(Live)](int32 Status, const TSharedPtr<FJsonObject>&)

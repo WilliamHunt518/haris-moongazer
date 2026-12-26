@@ -16,6 +16,7 @@ import math
 import struct
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 
@@ -52,7 +53,7 @@ def png(width, height, rows):
 def draw(scan, real):
     """The ground straight below, the top of the picture being the way the drone points. Returns (png, boxes)."""
     width, height = SIZES[scan["detail"]]
-    across = 2 * scan["height"] * math.tan(math.radians(FIELD_OF_VIEW / 2))
+    across = 2 * max(1, scan["height"]) * math.tan(math.radians(FIELD_OF_VIEW / 2))
     m = across / width                                                                        # metres per pixel
     north = (scan["targetAt"]["lat"] - scan["lat"]) * 111320
     east = (scan["targetAt"]["lng"] - scan["lng"]) * 111320 * math.cos(math.radians(scan["lat"]))
@@ -94,10 +95,12 @@ def follow(haris, name, delay=0.0, ignore=0, say=print, stop=lambda: False):
             for view in now.get("cameras", []):
                 # One frame per round is plenty to show that live views work: the drone as if it were scanning the spot below it
                 v = next((v for v in now["vehicles"] if v["id"] == view["agent"]), None)
+                if view.get("at"):      # a camera that is not on a vehicle, such as the hub's on its mast
+                    v = {**view["at"], "heading": 0}
                 if v:
                     picture, _ = draw({**v, "detail": "low", "targetAt": {"lat": v["lat"], "lng": v["lng"]}}, False)
                     try:
-                        haris.call("POST", "/companion/cameras/" + view["agent"], {"picture": base64.b64encode(picture).decode(), "lat": v["lat"], "lng": v["lng"], "height": v["height"],
+                        haris.call("POST", "/companion/cameras/" + urllib.parse.quote(view.get("id", view["agent"])), {"ms": 12, "picture": base64.b64encode(picture).decode(), "lat": v["lat"], "lng": v["lng"], "height": v["height"],
                                                                                        "heading": v["heading"], "tilt": view["tilt"]})
                     except urllib.error.HTTPError as e:
                         if e.code != 404:

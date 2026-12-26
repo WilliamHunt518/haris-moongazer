@@ -44,7 +44,9 @@ public class CompanionHandler extends RestHandler {
             else if (p.length == 1 && p[0].equals("world")) sendJson(resp, 200, companion().world(token));
             else if (p.length == 1 && p[0].equals("update")) sendJson(resp, 200, companion().update(token));
             else if (p.length == 1 && p[0].equals("wall")) sendJson(resp, 200, companion().wall());
+            else if (p.length == 1 && p[0].equals("hub")) sendJson(resp, 200, companion().hub());
             else if (p.length == 2 && p[0].equals("pictures")) sendPicture(resp, p[1]);
+            else if (p.length == 1 && p[0].equals("frames")) sendFrames(req, resp);
             else if (p.length == 2 && p[0].equals("cameras")) {
                 Object[] frame = companion().newestFrame(p[1]);
                 if (frame == null) resp.sendError(404, "No picture from that camera");
@@ -72,6 +74,8 @@ public class CompanionHandler extends RestHandler {
                 // A web page elsewhere can post here from the operator's browser, but only a program can set this header
                 if (req.getHeaders().get("X-Companion") == null) throw new Refused(400, "The X-Companion header is missing");
                 sendJson(resp, 200, companion().connect(body(req)));
+            } else if (p.length == 1 && p[0].equals("link")) {
+                sendJson(resp, 200, Map.of("byDistance", companion().setLinkByDistance(Boolean.TRUE.equals(body(req).get("byDistance")))));
             } else if (p.length == 1 && p[0].equals("look")) {
                 sendJson(resp, 200, Map.of("camera", companion().look(body(req))));
             } else if (p.length == 2 && p[0].equals("scans")) {
@@ -101,6 +105,32 @@ public class CompanionHandler extends RestHandler {
         } catch (Refused e) {
             sendJson(resp, e.status, Map.of("error", e.getMessage()));
         }
+    }
+
+    /**
+     * GET /companion/frames?have=<id>:<number>,<id>:<number>: the frames newer than those numbers, one after another. Each is
+     * four bytes with the length of a line of JSON about the frame, that JSON, and the picture ("bytes" in the JSON says how long).
+     */
+    private void sendFrames(Request req, Response resp) throws IOException {
+        Map<String, Long> have = new java.util.LinkedHashMap<>();
+        String asked = req.getParams().get("have");
+        for (String one : asked == null ? new String[0] : asked.split(",")) {
+            int at = one.lastIndexOf(':');
+            if (at <= 0 || have.size() >= 12) continue;
+            try {
+                have.put(one.substring(0, at), Long.parseLong(one.substring(at + 1)));
+            } catch (NumberFormatException e) {
+                have.put(one.substring(0, at), 0L);
+            }
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        for (CompanionController.Sent f : companion().frames(have, 800)) {
+            byte[] about = new com.google.gson.Gson().toJson(f.about()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out.write(new byte[]{(byte) (about.length >>> 24), (byte) (about.length >>> 16), (byte) (about.length >>> 8), (byte) about.length});
+            out.write(about);
+            out.write(f.picture());
+        }
+        send(resp, "application/octet-stream", out.toByteArray());
     }
 
     private void sendPicture(Response resp, String id) throws IOException {

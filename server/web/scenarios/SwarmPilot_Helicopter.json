@@ -1,6 +1,6 @@
 {
   "gameId": "Helicopter and wingmen: Southampton Common",
-  "gameDescription": "Five drones search Southampton Common. Give them tasks as usual, then click a drone and press <b>Fly</b> to take it over and fly it by hand, while HARIS carries on with the others. <b>Hand back</b> returns it to the swarm. The camera is a simple sketch until the 3D world is ready.",
+  "gameDescription": "Five drones and a crewed helicopter over Southampton Common. Click the helicopter (HELI-6) and press <b>Fly</b> to fly it with drones as wingmen, or take any drone and fly it as a drone. <b>Hand back</b> returns it.",
   "comment": "Flying one drone of the swarm by hand (docs/hand-flight.md). The map and targets are those of SeaAirLand/Common.json.",
   "hub": {
     "lat": 50.928955248687274,
@@ -78,6 +78,11 @@
     {
       "lat": 50.92880002299894,
       "lng": -1.405
+    },
+    {
+      "lat": 50.9286,
+      "lng": -1.4075,
+      "model": "helicopter"
     },
     {
       "lat": 50.92880002299894,
@@ -204,7 +209,6 @@
   "handFlight": {
     "maxSpeed": 10,
     "minHeight": 10,
-    "maxHeight": 120,
-    "aircraft": "helicopter"
+    "maxHeight": 120
   }
 }

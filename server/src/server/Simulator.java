@@ -1126,7 +1126,10 @@ public class Simulator {
                     } else {
                         // Neither programmed or communication-required. One on water or on the ground is named as those are
                         Movement how = Movement.parse(GsonUtils.getValue(agentJSon, "movement"));
-                        agent = agentController.addVirtualAgent(lat, lng, 0, how == Movement.WATER ? "BOAT-" : how == Movement.GROUND ? "UGV-" : null);
+                        Object asked = GsonUtils.getValue(agentJSon, "model");
+                        String model = asked != null && java.util.List.of("helicopter", "jet", "jet-drone").contains(String.valueOf(asked)) ? String.valueOf(asked) : null;
+                        agent = agentController.addVirtualAgent(lat, lng, 0, how == Movement.WATER ? "BOAT-" : how == Movement.GROUND ? "UGV-" : "helicopter".equals(model) ? "HELI-" : "jet".equals(model) ? "JET-" : "jet-drone".equals(model) ? "UCAV-" : null);
+                        agent.setCraft(how == Movement.AIR ? model : null);
                     }
                     Double battery = GsonUtils.getValue(agentJSon, "battery");
                     if(battery != null) {

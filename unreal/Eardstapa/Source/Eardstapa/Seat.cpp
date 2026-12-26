@@ -37,7 +37,19 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 	{
 		bFollowing = false;
 	}
-	if (View == EView::Cockpit)
+	if (View == EView::Cockpit && bAir)
+	{
+		// A drone's first-person camera, fixed to the front of its frame: the picture tips and rolls with the drone, and has a
+		// little of the rotors in its upper corners. It looks up a bit, so as to look ahead when the drone leans into its flight
+		const FQuat Frame = (FRotator(0, Points, 0).Quaternion() * Vehicle.Lean().Quaternion());
+		Eye = At + Frame.RotateVector(FVector(30, 0, -9));
+		Way = (Frame * FRotator(8 - (Tilt - 25), FMath::Clamp(FRotator::NormalizeAxis(Now.Pan), -120.0, 120.0), 0).Quaternion()).Rotator();
+		Cabin = Way;
+		Field = 105;
+		Near = 90;
+		bOwnShown = true;
+	}
+	else if (View == EView::Cockpit)
 	{
 		// The pilot leans with the cockpit, but less than the vehicle does, and holds the head a little straighter still
 		const FRotator Lean = Vehicle.Lean();
@@ -45,7 +57,7 @@ void FSeat::Sit(EView View, const FTurn& Turn, const AVehicle& Vehicle, const AP
 		// The head turns in the cockpit, which stays as it is
 		const double Side = FMath::Clamp(FRotator::NormalizeAxis(Now.Pan), -120.0, 120.0);
 		Way = (FRotator(0.8 * Cabin.Pitch, Points, 0.8 * Cabin.Roll).Quaternion() * FRotator(-2 - (Tilt - 25), Side, 0).Quaternion()).Rotator();
-		Eye = At + FRotator(Slope.Pitch, Points, Slope.Roll).RotateVector(bHelicopter ? Helicopter::Eye * 100 : bDriven ? Driven::Eye(Vehicle.Kind()) * 100 : bAir ? FVector(0, 0, 35) : Vehicle.Kind() == FAttitude::Water ? FVector(40, 0, 190) : FVector(200, -40, 200));
+		Eye = At + FRotator(Slope.Pitch, Points, Slope.Roll).RotateVector(bHelicopter ? Helicopter::Eye * 100 : bDriven ? Driven::Eye(Vehicle.Kind()) * 100 : Vehicle.Kind() == FAttitude::Water ? FVector(40, 0, 190) : FVector(200, -40, 200));
 		Field = 90;
 		Near = bHelicopter ? 560 : 450;
 	}

@@ -51,3 +51,8 @@
 .mg-fly-pad .up { grid-area: u; } .mg-fly-pad .down { grid-area: d; } .mg-fly-pad .left { grid-area: l; } .mg-fly-pad .right { grid-area: r; }
 @media (pointer: coarse) { .mg-fly-pads { display: flex; } .mg-fly-help { display: none; } }
 @media (max-width: 700px) { .mg-fly-source, .mg-fly-back kbd { display: none; } .mg-fly-top b { flex: 1; } .mg-fly-swarm { width: 150px; } .mg-fly-swarm h3 { display: none; } .mg-fly-map { height: 120px; } .mg-fly-swarm p { font-size: 12px; } }
+.mg-fly-wingviews small { position: absolute; right: 0; top: 0; padding: 1px 6px; background: rgba(13, 42, 64, .8); font: 10px var(--mg-mono); }
+.mg-fly-wingviews small:empty, .mg-fly-data:empty { display: none; }
+.mg-fly-data { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); padding: 2px 10px; border-radius: 6px; background: rgba(13, 42, 64, .8); font: 12px var(--mg-mono); pointer-events: none; }
+/* Under the flying view the map is not seen: the browser need not paint it */
+body.mg-flying #map_canvas { visibility: hidden; }

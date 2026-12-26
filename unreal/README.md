@@ -9,7 +9,7 @@ The name is Old English for "earth-stepper", one who walks the land.
 
 The [3D companion](../docs/companion.md) in Unreal: it builds a real place, shows where every vehicle is, and answers each scan with a picture taken from the drone.
 
-It draws the ground, trees, roads, water and buildings of any place on the map, at any hour, in fog, rain and cloud. You can watch from its own window, or fly a drone by hand in the browser through its live camera: from the nose, from behind, from a cockpit or straight down, in colour, thermal or night vision. It replays recorded flights, and makes labelled pictures for training detectors.
+It draws the ground, trees, roads, water and buildings of any place on the map, at any hour, in fog, rain and cloud. You can watch from its own window, or fly a drone by hand in the browser through its live camera: from the nose, from behind, through a first-person camera or a cockpit, or straight down, in colour, thermal or night vision. It replays recorded flights, and makes labelled pictures for training detectors.
 
 It needs Unreal 5.9 on the computer: there is no version yet that runs without it.
 
@@ -25,6 +25,10 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-Distance=3` | How many metres behind it, instead of 15 |
 | `-View=cockpit` | See it from there: `around`, `chase`, `cockpit`, `nose` or `down` |
 | `-Thermal` | The window and every picture as from a thermal camera |
+| `-MaxFps=60` | The window's frames a second while it is in front; 0 for no cap |
+| `-BackFps=30` | And while another program is in front, such as the browser; 0 for as many as in front |
+| `-NoView` | No 3D picture in the window, as when it is minimised. The cameras go on |
+| `-NormalPriority` | Don't give way to other programs (Eardstapa asks for a little less than its share of the processor and the graphics card) |
 | `-Noise= -Blur= -Distortion= -Vignette= -Exposure=` | The faults of the cameras, from 0 to 1, when the scenario doesn't say ([below](#like-a-real-camera)) |
 | `-PathsInCameras` | The lines of a recorded flight show in the cameras' pictures too, not only in the window |
 | `-Film=<folder>` | Write the window as numbered pictures, 30 for each second |
@@ -94,6 +98,20 @@ Open **Build a place** on the HARIS launch page, click anywhere on the map, name
 - Scans are too dark or too light: the sun's intensity in `ACompanion::SetWeather`.
 - For frames a second, type `stat fps` in the console, opened with the key left of 1.
 
+### What the cameras cost
+
+On the laptop (RTX A2000 8 GB), Southampton Common, the window at 1600 x 900, measured on 26 December 2026 as the load of the graphics card. A large camera is 960 x 540 and a small one 480 x 270, 5 pictures a second.
+
+| | As it was, no cap | Window in front (60) | Browser in front (30) | `-NoView` |
+|---|---|---|---|---|
+| Window alone | 98%, 77 a second | 58% | 38% | |
+| + 1 large | 97%, 68 | 70% | 40% | |
+| + 1 large, 4 small | 97%, 60 | 83% | 44% | 38% |
+| + 1 large, 5 small | | 84% | 47% | |
+| + 2 large, 3 small | 97%, 56 | 94% | 54% | |
+
+The percentages are of what the card gives at that moment: it slows its clock when there is little to do. One picture takes about 6 ms of the card for a large camera and 4 to 5 ms for a small one: most of it, the shapes and the shadows, is the same however small the picture. Memory hardly changes (about 2.4 GB in all).
+
 ## How fast it is
 
 On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowest 1% is what a stutter looks like.
@@ -117,6 +135,7 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | File | |
 |---|---|
 | `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
+| `Manners.cpp` | Leaves room for the browser: the caps and the priority |
 | `LiveCamera.cpp` | The views from the vehicles: 20 pictures a second for one that is flown by hand, 5 for the small ones |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Viewer.cpp` | The mouse and keys of the window, and the help line |
@@ -124,7 +143,7 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 | `Helicopter.cpp` | The crewed helicopter, its cockpit and the dials in it |
 | `Driven.cpp`, `Wake.cpp` | The boat and the truck that someone drives, inside and out, and the foam behind the boat |
 | `Vehicle.cpp`, `Attitude.cpp`, `Parts.cpp` | A quadcopter, truck or boat, put together from plain shapes, and how it leans |
-| `Seat.cpp`, `Cockpit.cpp` | Where the eye is in each view, and the cockpit |
+| `Seat.cpp`, `Cockpit.cpp` | Where the eye is in each view, and the cockpit of a vehicle that has one |
 | `Optics.cpp` | The faults of a real camera |
 | `Trails.cpp` | The ways of a recorded flight as lines in the air |
 | `Dataset.cpp` | Labelled pictures for detectors |
@@ -200,8 +219,12 @@ The flying page can look from four places (P) and in four styles (I). The Eardst
 
 | | |
 |---|---|
-| ![](../docs/images/eardstapa/view-chase.jpg) `chase` glides after the vehicle and keeps clear of walls and trees | ![](../docs/images/eardstapa/view-cockpit-wingmen.jpg) `cockpit`, with two wingmen ahead. No real drone of this size has one |
+| ![](../docs/images/eardstapa/view-chase.jpg) `chase` glides after the vehicle and keeps clear of walls and trees | ![](../docs/images/eardstapa/view-cockpit-wingmen.jpg) `cockpit`, as it looked until 26 December: a drone now has a first-person camera there (below) |
 | ![](../docs/images/eardstapa/style-thermal-black.jpg) `thermal-black`: warm things are dark | ![](../docs/images/eardstapa/style-night.jpg) `night`: night vision, here with the searchlight on |
+
+![](../docs/images/eardstapa/drone-first-person.jpg)
+
+On a drone `cockpit` is a first-person camera on the front of its frame: there is no cockpit, the picture tips and rolls with the drone, and the blur of the front rotors is in its upper corners. The helicopter, the boat and the truck have a cockpit with frames and dials.
 
 Drag on the page's picture to turn the camera, and turn the wheel to zoom. In the cockpit that turns the pilot's head, up to 120 degrees to either side: the canopy stays where it is, the heading tape still shows which way the drone points, and the horizon goes with the head. From behind, the camera swings round the drone. The one that looks straight down can look up to 50 degrees ahead. Each view keeps the way it was turned.
 
@@ -211,7 +234,7 @@ Drag on the page's picture to turn the camera, and turn the wheel to zoom. In th
 
 In `chase` and `cockpit` the page puts green brackets round wingmen. On the laptop (RTX A2000) every place and style gives about 20 pictures and 62 to 68 frames a second, with the window at 1600 x 900.
 
-`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit.
+`Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit of the helicopter, the boat and the truck.
 
 ## The helicopter
 

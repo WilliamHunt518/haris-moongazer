@@ -78,6 +78,7 @@ $LAB.setOptions({
     .script("app/views/review.js")
     .script("app/views/sensorViewer.js")
     .script("app/flight/sketch.js")
+    .script("app/feeds.js")
     .script("app/flight/flight.js")
     .script("app/views/map/MapController.js")
     .script("app/views/map/MapAgentController.js")

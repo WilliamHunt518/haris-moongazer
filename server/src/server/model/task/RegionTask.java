@@ -105,7 +105,7 @@ public class RegionTask extends PatrolTask {
                     workingAgents.remove(agent);
                 }
             }
-            workingAgents.removeIf(w -> !w.getAllocatedTaskId().equals(getId()));
+            workingAgents.removeIf(w -> !getId().equals(w.getAllocatedTaskId()));
 
             return coveredPoints.size() >= points.size();
         }

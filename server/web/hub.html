@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hub · HARIS</title>
+    <link rel="icon" href="theme/hare.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="theme/tokens.css">
+    <link rel="stylesheet" href="theme/cameras.css">
+    <link rel="stylesheet" href="theme/hub.css">
+</head>
+<body>
+<header class="cw-top">
+    <img src="theme/hare.svg" alt="">
+    <h1>Hub</h1>
+    <label>Hub camera
+        <select id="hb-mode" aria-label="Style of the hub camera's picture">
+            <option value="ordinary">Ordinary</option>
+            <option value="thermal">Thermal, white hot</option>
+            <option value="thermal-black">Thermal, black hot</option>
+            <option value="night">Night vision</option>
+        </select>
+    </label>
+    <label>Drone feeds
+        <select id="hb-feeds" aria-label="How many drone feeds">
+            <option value="0">None</option>
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+        </select>
+    </label>
+    <label title="Pictures a second, how old each picture is, and how much comes down the link"><input type="checkbox" id="hb-data"> Feed data</label>
+    <label title="A first, simple rule: pictures from vehicles far from the hub come less often, later and more coarsely"><input type="checkbox" id="hb-distance"> Poorer feeds far away</label>
+    <span class="cw-chip" id="hb-companion" role="status">3D view: looking…</span>
+</header>
+<p class="cw-note" id="hb-note" hidden></p>
+<main class="hb">
+    <section class="hb-main cw-tile is-waiting">
+        <canvas id="hb-camera" width="16" height="9"></canvas>
+        <p class="hb-caption" id="hb-caption">The hub's camera</p>
+        <p class="cw-data" id="hb-camera-data" hidden></p>
+    </section>
+    <aside class="hb-side">
+        <canvas id="hb-map" class="hb-map" width="360" height="260" aria-label="Map of the vehicles around the hub"></canvas>
+        <div id="hb-cycle" class="hb-cycle"></div>
+    </aside>
+    <section class="hb-table">
+        <table>
+            <thead><tr><th>Vehicle</th><th>Doing</th><th>From hub</th><th>Height</th><th>Speed</th><th>Battery</th><th>Link</th><th>Feed</th></tr></thead>
+            <tbody id="hb-rows"></tbody>
+        </table>
+        <p class="hb-hint">Click a vehicle to keep the hub's camera on it. Click it again to let the camera go round them all.</p>
+    </section>
+</main>
+<script src="app/feeds.js"></script>
+<script src="app/hub.js"></script>
+</body>
+</html>

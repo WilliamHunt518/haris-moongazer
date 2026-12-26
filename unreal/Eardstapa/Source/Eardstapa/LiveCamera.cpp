@@ -3,8 +3,10 @@
 #include "Async/Async.h"
 #include "Cockpit.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ImageUtils.h"
+#include "Manners.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Base64.h"
 #include "Modules/ModuleManager.h"
@@ -144,7 +146,7 @@ bool ALiveCamera::IsThermal() const
 	return bThermal;
 }
 
-void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, bool& bFrameTaken, TFunctionRef<void(const FString& Body)> Send)
+void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<AVehicle>>& All, const APlace& Place, int32& Room, TFunctionRef<void(const FString& Body)> Send)
 {
 	if (!Film || !Vehicle)
 	{
@@ -163,12 +165,13 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		Cockpit->Destroy();
 		Cockpit = nullptr;
 	}
-	if (View == EView::Cockpit && !Cockpit)
+	const bool bInside = View == EView::Cockpit && Vehicle->IsCrewed();
+	if (bInside && !Cockpit)
 	{
 		Cockpit = GetWorld()->SpawnActor<ACockpit>();
 		Cockpit->Fit(*Vehicle, false);
 	}
-	else if (View != EView::Cockpit && Cockpit)
+	else if (!bInside && Cockpit)
 	{
 		Cockpit->Destroy();
 		Cockpit = nullptr;
@@ -178,12 +181,12 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		Cockpit->SetActorLocationAndRotation(Seat.Eye, Seat.Cabin);
 		Cockpit->Show(*Vehicle, All, Place, Dark);
 	}
-	if (Now >= Next && !bFrameTaken)
+	if (Now >= Next - GetWorld()->GetDeltaSeconds() / 2 && Room > 0) // with the frame that is nearest to when it is due
 	{
-		bFrameTaken = true;
+		--Room;
 		const double Every = IsSmall() ? SmallEvery : FullEvery;
 		// In step with the clock, but without hurrying to catch up after a delay
-		Next = FMath::Max(Next + Every, Now);
+		Next = Now - Next > Every ? Now + Every : Next + Every;
 		Lens->SetWorldLocationAndRotation(Seat.Eye, Seat.Way);
 		Lens->FOVAngle = Seat.Field;
 		Lens->HiddenActors.Empty();
@@ -192,6 +195,14 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 			Lens->HiddenActors.Add(const_cast<AVehicle*>(Vehicle));
 		}
 		ACockpit::HideAll(GetWorld(), Lens->HiddenActors, Cockpit);
+		Lens->HiddenComponents.Empty();
+		if (View == EView::Cockpit)
+		{
+			for (UStaticMeshComponent* Blade : Vehicle->Solid())
+			{
+				Lens->HiddenComponents.Add(Blade);
+			}
+		}
 		// The camera sees that its last picture was too light or too dark, and makes up for some of it, but not at once
 		const float Light = Desk->Light;
 		if (bThermal || Light < 0)
@@ -210,7 +221,14 @@ void ALiveCamera::Work(const AVehicle* Vehicle, const TMap<FString, TObjectPtr<A
 		{
 			Optics.Put(Sensor, { Seat.Way, Vehicle->Going(), Vehicle->Swinging(), Dark, Seat.Field, static_cast<double>(Film->SizeX) / Film->SizeY, Seat.Near, static_cast<float>(FMath::Fmod(Now, 100.0) * 60), Style });
 		}
-		Lens->CaptureSceneDeferred();
+		if (AManners::IsWorldShown(GetWorld()))
+		{
+			Lens->CaptureSceneDeferred();
+		}
+		else
+		{
+			Lens->CaptureScene();
+		}
 		double Lat, Lng, Height;
 		Place.Whereabouts(Seat.Eye, Lat, Lng, Height);
 		From = FString::Printf(TEXT("\"lat\": %.8f, \"lng\": %.8f, \"height\": %.2f, \"heading\": %.2f, \"tilt\": %.2f, \"fov\": %.2f, \"roll\": %.2f"),
