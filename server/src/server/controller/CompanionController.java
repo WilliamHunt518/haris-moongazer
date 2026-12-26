@@ -292,6 +292,8 @@ public class CompanionController extends AbstractController {
         else if (role != null) m.put("piloted", true);
         // A vehicle is drawn as what the scenario made it, whether or not somebody flies it
         if (a.getCraft() != null) m.put("model", a.getCraft());
+        double roll = simulator.getHandFlightController().roll(a.getId());
+        if (roll != 0) m.put("roll", Math.round(roll * 10) / 10.0);
         return m;
     }
 

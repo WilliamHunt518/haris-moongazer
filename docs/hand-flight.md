@@ -59,9 +59,13 @@ The ground is flat and bare unless the terrain file has [real heights and trees]
 
 A vehicle you take stays what it is: a drone is flown and drawn as a drone. A scenario can place a crewed helicopter with `"model": "helicopter"` on one of its `agents` (it is named `HELI-n`); the [3D companion](companion.md) draws it as one, with a cockpit, whether or not somebody flies it. It moves as a drone does. Example: `SwarmPilot_Helicopter.json`.
 
+### A jet
+
+`"model": "jet"` on one of the scenario's `agents` places a jet (`JET-n`), and `"model": "jet-drone"` a fast uncrewed aircraft (`UCAV-n`) that only a jet takes as a wingman. A jet that you take always flies forwards, between 45 and 160 m/s: W and S are the throttle, A D or Q E bank it up to 60 degrees and it turns as that bank turns it at its speed, R and F climb and descend at up to 30 m/s, between 40 m and 3 km up. Its wingmen keep 60 m apart. This is a first, simple fixed wing, kept in `HandFlightController.jet` and `follow` for a fuller model to replace; until it is taken, and after it is handed back, the jet holds where it is. The reply to `/flight/stick` has `"aircraft": "jet"` and `"bank"`, and the companion's update has the jet's `"roll"`. Example: `SwarmPilot_Jet.json`, over a place that is too small for it until a larger one is made.
+
 ### Boats and ground vehicles
 
-A simulated boat or ground vehicle that the scenario does not mark `programmed` can be taken in the same way, and is then driven: W and S go forwards and back the way it points, Q and E steer, and it stays on the surface. It is as fast as the scenario's [terrain](terrain.md) allows where it is (a road, a track, open ground, water), never faster than `maxSpeed`, and it stops at a shore. Its wingmen are drones, which fly 30 m up beside it; from the driver's seat and from behind, the camera can look up to 50 degrees up to see them. The reply to `/flight/stick` has `"aircraft"`: `drone`, `helicopter`, `boat` or `vehicle`. Example: `SwarmPilot_Boat.json`.
+A simulated boat or ground vehicle that the scenario does not mark `programmed` can be taken in the same way, and is then driven: W and S go forwards and back the way it points, Q and E steer, and it stays on the surface. It is as fast as the scenario's [terrain](terrain.md) allows where it is (a road, a track, open ground, water), never faster than `maxSpeed`, and it stops at a shore. Its wingmen are drones, which fly 30 m up beside it; from the driver's seat and from behind, the camera can look up to 50 degrees up to see them. The reply to `/flight/stick` has `"aircraft"`: `drone`, `helicopter`, `jet`, `boat` or `vehicle`. Example: `SwarmPilot_Boat.json`.
 
 How the vehicle moves is kept in one place (`HandFlightController.step`, `drive` and `move`), apart from the cameras and the swarm, so that a fuller model of flight or driving can replace it later.
 
