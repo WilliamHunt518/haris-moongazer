@@ -205,8 +205,8 @@ def roof_shape(ring, shared, limit=PITCHED, fill=0.7, ridge=None, rise=None):
         a, b = np.ptp(ring @ u), np.ptp(ring @ v)
         if best is None or a * b < best[0]:
             best = (a * b, u, v) if a >= b else (a * b, v, u)
-    if area > PITCHED:
-        fill = max(fill, 0.85)          # one roof stretched over a large building with wings or a yard looks wrong
+    if area > 200:
+        fill = max(fill, 0.85 if area > PITCHED else 0.75)          # one roof stretched over a large building with wings or a yard looks wrong
     if best is None or not 12 <= area <= limit or area < fill * best[0]:
         return None
     along, across = best[1], best[2]
