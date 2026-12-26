@@ -8,7 +8,7 @@
  */
 (function () {
     "use strict";
-    var AIM_S = 6, FEED_S = 8, KEY = "haris.hub";
+    var AIM_S = 9, FEED_S = 8, KEY = "haris.hub";
     var $ = function (id) { return document.getElementById(id); };
     var feeds = HarisFeeds(), vehicles = [], hub = null, held = null, aimed = null, turn = 0, cycle = [], about = {}, before = {}, saved = {};
     try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { saved = {}; }
