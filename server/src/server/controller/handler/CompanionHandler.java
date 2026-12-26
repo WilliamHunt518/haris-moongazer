@@ -44,6 +44,7 @@ public class CompanionHandler extends RestHandler {
             else if (p.length == 1 && p[0].equals("world")) sendJson(resp, 200, companion().world(token));
             else if (p.length == 1 && p[0].equals("update")) sendJson(resp, 200, companion().update(token));
             else if (p.length == 1 && p[0].equals("wall")) sendJson(resp, 200, companion().wall());
+            else if (p.length == 1 && p[0].equals("hub")) sendJson(resp, 200, companion().hub());
             else if (p.length == 2 && p[0].equals("pictures")) sendPicture(resp, p[1]);
             else if (p.length == 1 && p[0].equals("frames")) sendFrames(req, resp);
             else if (p.length == 2 && p[0].equals("cameras")) {

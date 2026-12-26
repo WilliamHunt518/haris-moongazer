@@ -75,6 +75,8 @@ public class CompanionController extends AbstractController {
         long wanted, kept, seq;
         /** Frames that the link lost or held back, for the diagnostics. */
         long lost;
+        /** A camera at the hub keeps this vehicle in the middle of its picture, or null. */
+        String aim;
         /** How good the link from this vehicle is by the rule of distance, 0 to 1; 1 when that rule is off. */
         double quality = 1;
         final ArrayList<Frame> frames = new ArrayList<>();
@@ -92,6 +94,10 @@ public class CompanionController extends AbstractController {
 
     /** A frame on its way to a page: the camera's id, the frame, and what is known about the feed. */
     public record Sent(String id, String type, byte[] picture, Map<String, Object> about) {}
+
+    /** The camera at the hub: the id it is asked for by, and how high its mast is, in metres. */
+    public static final String HUB = "HUB";
+    static final double MAST = 6;
 
     /** How far a vehicle's pictures reach by the rule of distance when the scenario has no communication range, in metres. */
     static final double FEED_RANGE = 1200;
@@ -240,6 +246,15 @@ public class CompanionController extends AbstractController {
                 if (c.look.light) view.put("light", true);
                 if (c.look.pan != 0) view.put("pan", c.look.pan);
                 if (c.look.zoom != 1) view.put("zoom", c.look.zoom);
+                // The hub's own camera is on a mast there, not on a vehicle, and turns to the vehicle it is aimed at
+                if (c.agent.equals(HUB)) {
+                    Coordinate hub = simulator.getState().getHubLocation();
+                    if (hub == null) return;
+                    Map<String, Object> at = new LinkedHashMap<>(at(hub));
+                    at.put("height", MAST);
+                    view.put("at", at);
+                    if (c.aim != null) view.put("aim", c.aim);
+                }
                 views.add(view);
             });
             m.put("cameras", views);
@@ -428,6 +443,40 @@ public class CompanionController extends AbstractController {
     }
 
     /**
+     * For the hub screen: where the hub is, and every vehicle with what the hub knows of it, including how far away it
+     * is and how good its link is by the rule of distance (whether or not that rule is switched on for the pictures).
+     */
+    public Map<String, Object> hub() {
+        Map<String, Object> m = status();
+        State state = simulator.getState();
+        Coordinate hub = state.getHubLocation();
+        List<Map<String, Object>> vehicles = new ArrayList<>();
+        if (hub != null) {
+            m.put("hub", at(hub));
+            List<Agent> agents;
+            synchronized (state.getAgents()) {
+                agents = new ArrayList<>(state.getAgents());
+            }
+            for (Agent a : agents) {
+                if (a instanceof Hub) continue;
+                Map<String, Object> v = vehicle(a);
+                v.put("distance", Math.round(a.getCoordinate().getDistance(hub)));
+                v.put("battery", a.getBattery());
+                v.put("speed", a.getSpeed());
+                v.put("task", a.getAllocatedTaskId());
+                v.put("working", a.isWorking());
+                v.put("contact", !a.isTimedOut());
+                v.put("link", Math.round(qualityOf(a.getId()) * 100) / 100.0);
+                vehicles.add(v);
+            }
+        }
+        m.put("vehicles", vehicles);
+        m.put("byDistance", linkByDistance);
+        m.put("time", state.getTime());
+        return m;
+    }
+
+    /**
      * A page wants the view from a vehicle: {agent, tilt, mode, view, pan, zoom, small, light}. Asked again a few times a second
      * for as long as it is wanted.
      *
@@ -435,7 +484,10 @@ public class CompanionController extends AbstractController {
      */
     public boolean look(Map<?, ?> body) throws Refused {
         String agent = String.valueOf(body.get("agent"));
-        if (!watchable().containsKey(agent)) throw new Refused(404, "No such vehicle");
+        Map<String, String> all = watchable();
+        boolean hub = agent.equals(HUB) && simulator.getState().getHubLocation() != null;
+        if (!hub && !all.containsKey(agent)) throw new Refused(404, "No such vehicle");
+        String aim = hub && body.get("aim") != null && all.containsKey(String.valueOf(body.get("aim"))) ? String.valueOf(body.get("aim")) : null;
         double tilt = body.get("tilt") instanceof Number n && Double.isFinite(n.doubleValue()) ? Math.max(0, Math.min(89, n.doubleValue())) : 25;
         Look look = new Look(tilt, String.valueOf(body.get("mode")), String.valueOf(body.get("view")), Boolean.TRUE.equals(body.get("small")), Boolean.TRUE.equals(body.get("light")))
                 .turned(body.get("pan") instanceof Number n ? n.doubleValue() : 0, body.get("zoom") instanceof Number n ? n.doubleValue() : 1);
@@ -446,7 +498,9 @@ public class CompanionController extends AbstractController {
             Camera c = cameras.get(id);
             // Somebody flying this vehicle by hand chooses its camera: the wall shows what they see
             if (c != null && c.pilot && now() - c.wanted < CAMERA_MS) return shown(c) != null;
-            return watch(id, agent, look) > 0;
+            boolean frame = watch(id, agent, look) > 0;
+            if (cameras.get(id) != null) cameras.get(id).aim = aim;
+            return frame;
         }
     }
 

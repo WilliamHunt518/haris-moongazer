@@ -117,6 +117,13 @@ With each frame, `lat`, `lng`, `height`, `heading` and `tilt` say where the came
 | GET | `/companion/wall` | | `{connected, name, vehicles: [{id, kind}], views, modes}` |
 | POST | `/companion/look` | `{agent, view, mode, tilt, pan, zoom, small, light}` | Asks for that vehicle's view, as in [Live views](#live-views). Ask again at least once a second for as long as it is wanted. Answers `{camera: true}` once there is a frame at `/companion/cameras/<agent>`. |
 
+## The hub screen
+
+`hub.html` is what somebody at the hub would have in front of them. The large picture is from a camera on a mast at the hub, which the companion turns to one vehicle after another, six seconds each; a click on a vehicle's line keeps it there. Beside it are a small map, one or two feeds that go round the drones' own cameras, and a line for every vehicle: what it is doing, how far away, its height, speed and battery, its link by the rule of distance, and its feed while one is shown. It only looks.
+
+- `GET /companion/hub` answers with where the hub is and every vehicle with those figures.
+- A page asks for the hub's camera with `POST /companion/look {"agent": "HUB", "aim": "<vehicle>", "zoom": n}`. Its `cameras` entry has `"agent": "HUB"`, `"at": {lat, lng, height}` (the top of a 6 m mast: a camera that is on no vehicle) and `"aim"`, the vehicle to keep in the middle of the picture. Its frames are posted to `/companion/cameras/HUB`.
+
 ## Light and weather
 
 `conditions` in the scenario says what the companion should draw. Every part is optional:

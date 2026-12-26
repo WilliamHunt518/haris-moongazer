@@ -95,6 +95,8 @@ def follow(haris, name, delay=0.0, ignore=0, say=print, stop=lambda: False):
             for view in now.get("cameras", []):
                 # One frame per round is plenty to show that live views work: the drone as if it were scanning the spot below it
                 v = next((v for v in now["vehicles"] if v["id"] == view["agent"]), None)
+                if view.get("at"):      # a camera that is not on a vehicle, such as the hub's on its mast
+                    v = {**view["at"], "heading": 0}
                 if v:
                     picture, _ = draw({**v, "detail": "low", "targetAt": {"lat": v["lat"], "lng": v["lng"]}}, False)
                     try:
