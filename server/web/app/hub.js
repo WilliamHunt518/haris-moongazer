@@ -40,8 +40,8 @@
         if (held && !vehicles.some(function (v) { return v.id === held; })) held = null;
         aimed = held || (all.length ? all[Math.floor(turn / AIM_S) % all.length].id : null);
         var v = vehicles.filter(function (x) { return x.id === aimed; })[0];
-        // Nearer the longer the way: a drone 400 m off fills as much of the picture as one at 50 m
-        var zoom = v ? Math.max(1, Math.min(8, Math.hypot(v.distance, v.height) / 50)) : 1;
+        // A long lens for a long way: at 420 m and 30 times, a drone's arms and rotors can be made out
+        var zoom = v ? Math.max(1, Math.min(30, Math.hypot(v.distance, v.height) / 15)) : 1;
         $("hb-caption").textContent = aimed ? "The hub's camera · " + (held ? "kept on " : "looking at ") + aimed + (v ? ", " + v.distance + " m away" : "") : "The hub's camera";
         json("POST", "companion/look", {agent: "HUB", aim: aimed || undefined, mode: $("hb-mode").value, view: "nose", tilt: 0, zoom: zoom}).catch(function () { });
         feeds.want("HUB", draw($("hb-camera"), $("hb-camera-data")));
