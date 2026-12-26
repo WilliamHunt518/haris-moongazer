@@ -54,6 +54,7 @@ public:
 
 	/** Trunks, with the radius of the crown as Z, and corners of walls. */
 	TArray<FVector> Trees, Walls;
+	TArray<float> Tops; // how high each of the trees reaches
 	const FVector* Nearest(const TArray<FVector>& Of, const FVector2D& To) const;
 
 private:

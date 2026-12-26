@@ -590,7 +590,7 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 					Mast = GetWorld()->SpawnActor<AMast>();
 				}
 				const FVector Top = Place->Locate((*At)->GetNumberField(TEXT("lat")), (*At)->GetNumberField(TEXT("lng")), (*At)->GetNumberField(TEXT("height")));
-				Mast->Stand(Top, Place->GroundAt(Top.X, Top.Y));
+				Mast->Stand(Top, *Place);
 			}
 			FView* Same = Views.FindByPredicate([&View](const FView& One)
 			{

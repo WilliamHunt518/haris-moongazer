@@ -303,6 +303,14 @@ One picture is 960 x 540 and comes 30 times a second. Several are 480 x 270, and
 
 A vehicle can have several cameras at once, each with a view and a style of its own. Those that look the same way share one drawing ([what it costs](#what-the-cameras-cost)).
 
+## The hub's camera
+
+`hub.html` on HARIS ([more](../docs/companion.md#the-hub-screen)) shows what a camera on a mast at the hub sees. `Mast.cpp` turns it to one vehicle after another, at most 60 degrees a second, and keeps each in the middle: after half a turn it is there within 3 s, and doesn't swing past. HARIS asks for a mast of 6 m. Among trees that would show leaves, so there it is pulled out until it looks over those within 25 m, to 30 m at most: 17 m on Southampton Common. Trees and buildings further off can still hide a drone.
+
+![The hub screen](../docs/images/eardstapa/hub-screen.jpg)
+
+With two small feeds beside it the window keeps its 30 frames a second, and the graphics card is at 47%.
+
 ## Recorded flights
 
 [Recorded flights](../docs/recorded-flights.md) play in the window like a mission, with the whole way of each vehicle as a thin line in the air, a colour for each. The window follows the vehicle chosen on that page, until you choose another one, move or press F.

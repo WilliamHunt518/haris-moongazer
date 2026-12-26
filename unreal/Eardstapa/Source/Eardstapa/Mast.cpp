@@ -3,9 +3,13 @@
 #include "Parts.h"
 #include "Place.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogHarisMast, Log, All);
+
 namespace
 {
 	constexpr double Fastest = 60;   // degrees a second
+	constexpr double Near = 2500;    // centimetres: the trees that would hide much
+	constexpr double Longest = 3000; // centimetres: as long as a mast on a trailer gets
 	constexpr double Hardest = 150;  // degrees a second, a second
 }
 
@@ -20,13 +24,27 @@ AMast::AMast()
 	Head->SetupAttachment(Neck);
 }
 
-void AMast::Stand(const FVector& Top, double Ground)
+void AMast::Stand(const FVector& Wanted, const APlace& Place)
 {
-	if (Top.Equals(Stood, 1))
+	if (Wanted.Equals(Stood, 1))
 	{
 		return;
 	}
-	Stood = Top;
+	Stood = Wanted;
+	const double Ground = Place.GroundAt(Wanted.X, Wanted.Y);
+	FVector Top = Wanted;
+	for (int32 I = 0; I < Place.Trees.Num(); ++I)
+	{
+		if (FVector2D(Place.Trees[I] - Wanted).SizeSquared() < FMath::Square(Near + Place.Trees[I].Z))
+		{
+			Top.Z = FMath::Max(Top.Z, Place.Tops[I] + 150);
+		}
+	}
+	Top.Z = FMath::Min(Top.Z, FMath::Max(Wanted.Z, Ground + Longest));
+	if (Top.Z > Wanted.Z)
+	{
+		UE_LOG(LogHarisMast, Display, TEXT("The hub is among trees: its mast is %.0f m high instead of %.0f"), (Top.Z - Ground) / 100, (Wanted.Z - Ground) / 100);
+	}
 	SetActorLocation(Top);
 	TArray<USceneComponent*> Old;
 	Foot->GetChildrenComponents(true, Old);

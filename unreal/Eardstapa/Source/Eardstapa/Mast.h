@@ -5,6 +5,8 @@
 #include "Mast.generated.h"
 
 /** The camera at the hub: a head on a mast, that turns to one vehicle after another and stays on it. */
+class APlace;
+
 UCLASS()
 class AMast : public AActor
 {
@@ -13,8 +15,8 @@ class AMast : public AActor
 public:
 	AMast();
 
-	/** Top is the middle of the lens, Ground how high the ground is there, both in the world's centimetres. */
-	void Stand(const FVector& Top, double Ground);
+	/** Where the middle of the lens is to be. Among trees the mast is pulled out further, until it looks over them. */
+	void Stand(const FVector& Top, const APlace& Place);
 
 	/** Every frame. Without a target it looks slowly round. */
 	void Turn(const FVector* Target, double Seconds);
