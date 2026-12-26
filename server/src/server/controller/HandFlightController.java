@@ -251,7 +251,8 @@ public class HandFlightController extends AbstractController {
         if (Boolean.TRUE.equals(body.get("wingViews"))) {
             List<String> views = new ArrayList<>();
             for (Wingman w : f.wing)
-                if (simulator.getCompanionController().watch(w.agent.getId(), look.smaller()) > 0)
+                // As the pilot's own camera: a page that only watches, such as the wall, shows this view and does not ask for another
+                if (simulator.getCompanionController().watchAsPilot(w.agent.getId(), look.smaller()) > 0)
                     views.add(w.agent.getId());
             m.put("wingCameras", views);
         }

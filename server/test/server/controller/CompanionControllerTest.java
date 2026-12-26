@@ -202,6 +202,22 @@ class CompanionControllerTest {
     }
 
     @Test
+    void aPageThatOnlyWatchesDoesNotChangeACameraThePilotChose() throws Exception {
+        Agent wingman = drone();
+        String token = (String) companion.connect(HELLO).get("token");
+        // The pilot's page asks for its wingman's camera in thermal; the wall asks for the same vehicle as an ordinary picture
+        companion.watchAsPilot(wingman.getId(), new Look(30, "thermal", "chase", true, false));
+        companion.look(Map.of("agent", wingman.getId(), "mode", "ordinary", "view", "down"));
+        Map<?, ?> view = (Map<?, ?>) list(companion.update(token).get("cameras")).get(0);
+        assertEquals("thermal", view.get("mode"), "or the companion would draw the two by turns, and each page see the other's flash by");
+        assertEquals("chase", view.get("view"));
+        // Once the pilot stops asking, the wall has the camera to itself
+        clock += CompanionController.CAMERA_MS;
+        companion.look(Map.of("agent", wingman.getId(), "mode", "ordinary", "view", "down"));
+        assertEquals("down", ((Map<?, ?>) list(companion.update(token).get("cameras")).get(0)).get("view"));
+    }
+
+    @Test
     void aPoorLinkHoldsFramesBackAndLetsFewerThrough() throws Exception {
         String token = (String) companion.connect(HELLO).get("token");
         companion.setLink(0.5, 2, 0);
