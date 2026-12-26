@@ -37,7 +37,7 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-NormalPriority` | Don't give way to other programs (Eardstapa asks for a little less than its share of the processor and the graphics card) |
 | `-Noise= -Blur= -Distortion= -Vignette= -Exposure=` | The faults of the cameras, from 0 to 1, when the scenario doesn't say ([below](#like-a-real-camera)) |
 | `-PathsInCameras` | The lines of a recorded flight show in the cameras' pictures too, not only in the window |
-| `-Film=<folder>` | Write the window as numbered pictures, 30 for each second |
+| `-Film=<folder>` | Write the window as numbered pictures, 30 for each second. Shows the free view, or with `-Panels` the cameras |
 | `-Dataset=500` | Make labelled pictures and stop, without HARIS ([its options](#labelled-pictures-for-detectors)) |
 | `-RenderOffscreen` | Unreal's own: no window, for tests |
 

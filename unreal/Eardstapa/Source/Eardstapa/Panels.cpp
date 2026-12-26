@@ -34,7 +34,7 @@ void APanels::BeginPlay()
 {
 	Super::BeginPlay();
 	FString Any;
-	bWanted = !FParse::Param(FCommandLine::Get(), TEXT("Free")) && !FParse::Value(FCommandLine::Get(), TEXT("Follow="), Any) && !FParse::Value(FCommandLine::Get(), TEXT("View="), Any)
+	bWanted = FParse::Param(FCommandLine::Get(), TEXT("Panels")) || !FParse::Param(FCommandLine::Get(), TEXT("Free")) && !FParse::Value(FCommandLine::Get(), TEXT("Follow="), Any) && !FParse::Value(FCommandLine::Get(), TEXT("View="), Any)
 		&& !FParse::Value(FCommandLine::Get(), TEXT("Film="), Any);
 	FParse::Value(FCommandLine::Get(), TEXT("Shots="), Shots);
 	FString Play;
