@@ -187,6 +187,12 @@ check("a measured roof with four slopes keeps its slopes", hipped["pitched"] and
 b.surface = np.where(first, lie + 6 + 0.4 * ((x + y) % 2), lie)
 level = b.measure(square)
 check("and a level one is flat", not level["pitched"] and abs(level["top"] - 6.2) < 0.4, level)
+# A survey that lies 2 m east and 1 m south of the map is moved back, and the house measures as before
+b.surface = np.full_like(was, np.nan)
+b.surface[1:, 2:] = was[:-1, :-2]
+moved = b.line_up()
+again = b.measure(square)
+check("a survey that lies beside the map is moved onto it", moved == (-2, 1) and again["pitched"] and abs(again["eaves"] - 5) < 0.6 and abs(again["rise"] - 3) < 0.6, (moved, again))
 b.surface = was
 
 # ----- The same map as a place ten times as large: 20 km across -----

@@ -322,11 +322,13 @@ class Builder:
         clear = (self.masks["road"] | self.masks["track"] | self.masks["water"] | self.masks["building"]) == 0
         t = find_trees(self.canopy, clear) if cell == 1 else stand_trees(self.canopy, clear, 4, cell)
         self.trees = np.stack([t[:, 0] - self.half, self.half - t[:, 1], t[:, 2], t[:, 3]], 1)
+        self.shift = (0, 0)
         self.surface, self.no_survey = None, "not asked for" if cell == 1 else "not used for a place this large"
         if surface and cell == 1:
             try:
                 self.surface = survey.from_file(surface, self.place, x, y) if isinstance(surface, str) else survey.surface_heights(self.place, x, y, CACHE)
                 self.no_survey = None
+                self.shift = self.line_up()
             except survey.NoSurvey as e:
                 self.no_survey = str(e)
         self.sizes = {i: self.size(props, rings) for i, (kind, props, rings) in enumerate(self.features) if kind == "building"}
@@ -386,6 +388,30 @@ class Builder:
         return np.where(fc > fr, nw + (ne - nw) * fc + (se - ne) * fr, nw + (sw - nw) * fr + (se - sw) * fc)
 
     # ----- Buildings -----
+    def line_up(self, most=4):
+        """Moves the survey to where the map's outlines are, and says how far: metres east and north. The two were drawn
+        apart and lie a metre or two from each other, the same way over a whole place, so that the edge of every roof would
+        be measured as ground. The right place is where the most height stands inside the outlines."""
+        inside = self.masks["building"] > 0
+        if inside.sum() < 200:
+            return (0, 0)
+        above = np.nan_to_num(np.clip(self.surface - self.ground - self.base, 0, 15))
+        rows, cols = np.nonzero(inside)
+        ok = (rows >= most) & (rows < SIZE - most) & (cols >= most) & (cols < SIZE - most)
+        rows, cols = rows[ok], cols[ok]
+        ways = sorted(((e, n) for e in range(-most, most + 1) for n in range(-most, most + 1)), key=lambda w: w[0] ** 2 + w[1] ** 2)
+        scores = [float(above[rows + n, cols - e].sum()) for e, n in ways]      # the survey moved e east and n north
+        best = next(i for i, v in enumerate(scores) if v >= 0.995 * max(scores))     # the smallest move that is as good as any
+        if scores[best] < scores[0] * 1.02:
+            return (0, 0)
+        east, north = ways[best]
+        moved = np.full_like(self.surface, np.nan)
+        r, c = np.arange(SIZE), np.arange(SIZE)
+        rs, cs = r[(r + north >= 0) & (r + north < SIZE)], c[(c - east >= 0) & (c - east < SIZE)]
+        moved[np.ix_(rs, cs)] = self.surface[np.ix_(rs + north, cs - east)]
+        self.surface = moved
+        return (east, north)
+
     def measure(self, outline):
         """A building's roof as the laser survey saw it: metres from the ground beside it up to the eaves, the rise from there
         to the ridge, and the way the ridge runs; or a flat roof's height. None where the survey can't say: nothing measured
@@ -429,7 +455,7 @@ class Builder:
             if half < 1.5:
                 continue
             down = np.abs(points @ across - t.min() - half) / half      # 0 on the ridge, 1 at the eaves
-            keep = h <= np.percentile(h, 95)                             # a tree over the roof, an aerial
+            keep = (h <= np.percentile(h, 95)) & (h >= 1.0)             # a tree over the roof, an aerial; ground at the edge
             if keep.sum() < 8 or np.ptp(down[keep]) < 0.3:
                 continue
             slope, top = np.polyfit(down[keep], h[keep], 1)
@@ -442,7 +468,9 @@ class Builder:
             return {"source": "survey", "pitched": True, "eaves": float(ridge - rise), "rise": float(rise), "ridge": along}
         # No single ridge fits: a flat roof, or one with hips, wings or steps. A flat roof is level. A house's roof that isn't
         # keeps its slopes, between the heights that were seen; a large building's is more likely plant on a flat roof
-        kept = h[h <= np.percentile(h, 95)]
+        kept = h[(h <= np.percentile(h, 95)) & (h >= 1.8)]             # without the ground beside a wall that is drawn a little out
+        if len(kept) < max(4, 0.6 * len(h)):
+            return flat
         low, high = np.percentile(kept, (10, 90))
         x, y = outline[:, 0], outline[:, 1]
         area = abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
@@ -647,6 +675,8 @@ class Builder:
         """How many buildings got their height from the survey, from the map and from a guess, and why there was no survey."""
         counts = collections.Counter(s["source"] for s in self.sizes.values())
         out = {k: counts.get(k, 0) for k in ("survey", "map", "guess")}
+        if any(self.shift):
+            out["moved"] = list(self.shift)     # the survey, metres east and north, to lie on the map's outlines
         if out["survey"]:
             out["sloping"] = sum(1 for s in self.sizes.values() if s["source"] == "survey" and s.get("pitched"))     # of the measured
         if self.no_survey:
