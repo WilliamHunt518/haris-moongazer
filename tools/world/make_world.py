@@ -100,24 +100,26 @@ def bilinear(a, col, row):
     return ((a[r, c] * (1 - fc) + a[r, c + 1] * fc) * (1 - fr) + (a[r + 1, c] * (1 - fc) + a[r + 1, c + 1] * fc) * fr)
 
 
-def ground_heights(place, x, y):
+def ground_heights(place, x, y, zoom=ZOOM):
     """Metres above the sea at each point."""
-    tx, ty = place.tile(x, y, ZOOM)
+    tx, ty = place.tile(x, y, zoom)
     x0, x1, y0, y1 = int(tx.min()), int(tx.max()), int(ty.min()), int(ty.max())
     whole = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256))
     for i in range(x0, x1 + 1):
         for j in range(y0, y1 + 1):
-            p = np.asarray(Image.open(fetch(GROUND % (ZOOM, i, j), "ground-%d-%d-%d.png" % (ZOOM, i, j))).convert("RGB")).astype(float)
+            p = np.asarray(Image.open(fetch(GROUND % (zoom, i, j), "ground-%d-%d-%d.png" % (zoom, i, j))).convert("RGB")).astype(float)
             whole[(j - y0) * 256:(j - y0 + 1) * 256, (i - x0) * 256:(i - x0 + 1) * 256] = p[..., 0] * 256 + p[..., 1] + p[..., 2] / 256 - 32768
     return bilinear(whole, (tx - x0) * 256 - 0.5, (ty - y0) * 256 - 0.5)
 
 
-def canopy_heights(place, x, y):
-    """Height of the trees at each point, 0 where there are none."""
-    path = os.path.join(CACHE, "trees-%.5f-%.5f-%d.npy" % (place.lat, place.lng, x.shape[0]))
+def canopy_heights(place, x, y, cell=1):
+    """Height of the trees at each point, 0 where there are none. cell: metres between the points; for a coarse place the
+    file's own smaller copies are read, not all of it."""
+    path = os.path.join(CACHE, "trees-%.5f-%.5f-%d%s.npy" % (place.lat, place.lng, x.shape[0], "" if cell == 1 else "-%d" % cell))
     if os.path.exists(path):
         return np.load(path)
     import rasterio
+    from rasterio.enums import Resampling
     from rasterio.windows import Window
     os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
     out = np.zeros(x.shape)
@@ -126,13 +128,34 @@ def canopy_heights(place, x, y):
         for j in range(int(ty.min()), int(ty.max()) + 1):
             key = "".join(str(((i >> b) & 1) | (((j >> b) & 1) << 1)) for b in range(9, -1, -1))
             here = (tx.astype(int) == i) & (ty.astype(int) == j)
+            if not here.any():
+                continue
             with rasterio.open("/vsicurl/" + TREES % key) as d:
                 col, row = (tx - i) * d.width, (ty - j) * d.height
                 c0, c1, r0, r1 = int(col[here].min()), int(col[here].max()) + 1, int(row[here].min()), int(row[here].max()) + 1
-                part = d.read(1, window=Window(c0, r0, c1 - c0, r1 - r0)).astype(float)
-            out[here] = bilinear(part, col[here] - c0 - 0.5, row[here] - r0 - 0.5)
+                # how many of the file's cells go into one of ours
+                less = max(1, int(round(cell * (c1 - c0) / max(1.0, float(np.ptp(x[here]))))))
+                shape = (max(1, (r1 - r0) // less), max(1, (c1 - c0) // less))
+                part = d.read(1, window=Window(c0, r0, c1 - c0, r1 - r0), out_shape=shape, resampling=Resampling.average).astype(float)
+            out[here] = bilinear(part, (col[here] - c0) * shape[1] / (c1 - c0) - 0.5, (row[here] - r0) * shape[0] / (r1 - r0) - 0.5)
     np.save(path, out)
     return out
+
+
+def stand_trees(canopy, allowed, apart, cell):
+    """For a coarse place, where single trees can't be told apart and would be far too many: one tree for each patch of
+    `apart` cells each way that is mostly woodland, as tall as the wood there and wide enough to meet its neighbours,
+    a little off its place so that they don't stand in rows. Returns rows of column, row, height, crown radius."""
+    n = (canopy.shape[0] // apart) * apart
+    wood = ((canopy >= 3) & allowed)[:n, :n].reshape(n // apart, apart, n // apart, apart)
+    tall = np.where(wood, canopy[:n, :n].reshape(wood.shape), np.nan)
+    share = wood.mean((1, 3))
+    rows, cols = np.nonzero(share >= 0.4)
+    if not len(rows):
+        return np.zeros((0, 4))
+    height = np.nansum(tall, (1, 3))[rows, cols] / wood.sum((1, 3))[rows, cols]
+    chance = np.random.default_rng(1).uniform(-0.3, 0.3, (len(rows), 2)) * apart
+    return np.column_stack([cols * apart + apart / 2 + chance[:, 0], rows * apart + apart / 2 + chance[:, 1], height, np.full(len(rows), apart * cell * 0.62)])
 
 
 def find_trees(canopy, allowed):
@@ -228,15 +251,16 @@ def one_side(ring, t):
 class Mesh:
     """Triangles of one colour. Put in metres east, north, up; written as Unreal has them: centimetres, east, SOUTH, up."""
 
-    def __init__(self, name, colour):
+    def __init__(self, name, colour, cell=1):
+        """cell: how many metres one unit of the points' x and y is. Heights are always in metres."""
         self.name, self.colour, self.points, self.normals, self.paint, self.corners = name, colour, [], [], [], []
-        self.count = 0
+        self.count, self.cell = 0, cell
 
     def add(self, points, triangles, facing, paint=(0, 0, 0, 0)):
         """facing: a normal for all, or one for each point. Unreal shows a triangle from the side where its corners go
         clockwise, which is where cross(b - a, c - a), in Unreal's axes, points away from you. Turned round where needed.
         paint: four numbers for the material, for all or for each point (building())."""
-        p = np.asarray(points, float) * (100, -100, 100)
+        p = np.asarray(points, float) * (100 * self.cell, -100 * self.cell, 100)
         n = np.broadcast_to(np.asarray(facing, float) * (1, -1, 1), p.shape)
         t = np.asarray(triangles, int).reshape(-1, 3).copy()
         cross = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
@@ -256,16 +280,22 @@ class Mesh:
 
 
 class Builder:
-    def __init__(self, geo, centre, surface=True):
-        """surface: True to ask the laser survey, False to leave it, or the path of a surface model."""
+    def __init__(self, geo, centre, surface=True, cell=1):
+        """surface: True to ask the laser survey, False to leave it, or the path of a surface model.
+        cell: 1 for a place 2 km across with everything in it. More makes a larger, coarser place of the same number of
+        cells: 10 is 20 km across with a cell of 10 m, for fast aircraft. Then x and y are in cells in here, not in metres:
+        buildings are plain blocks, a tree stands for a patch of woodland, and the survey isn't asked."""
         self.place = Place(*centre)
+        self.cell = cell
+        self.mesh = MESH if cell == 1 else 2       # cells between the posts of the ground
+        self.tiles = TILES if cell == 1 else 2 * TILES
         self.half = (SIZE - 1) / 2
         self.features = []
         for f in geo["features"]:
             g, kind = f["geometry"], f["properties"]["class"]
             shapes = [[g["coordinates"]]] if g["type"] == "LineString" else [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"] if g["type"] == "MultiPolygon" else []
             for shape in shapes:
-                rings = [np.stack(self.place.metres(*np.asarray(r, float).T[:2]), 1) for r in shape]
+                rings = [np.stack(self.place.metres(*np.asarray(r, float).T[:2]), 1) / cell for r in shape]
                 if kind == "water":                     # a lake or the sea may be far larger than the place
                     rings = [self.cut(r) for r in rings]
                     if not len(rings[0]):
@@ -277,17 +307,22 @@ class Builder:
                     self.features.append((kind, f["properties"], rings))
         side = np.arange(SIZE) - self.half
         x, y = np.meshgrid(side, -side)                 # the first row is the north edge
-        sea = ground_heights(self.place, x, y)
+        sea = ground_heights(self.place, x, y) if cell == 1 else ground_heights(self.place, x * cell, y * cell, min(ZOOM, 17 - math.ceil(math.log2(cell))))
+        if cell > 1:        # away from the laser survey the heights come in blocks of 30 m, which would be terraces
+            k = np.array([1, 4, 6, 4, 1]) / 16
+            sea = np.pad(sea, 2, mode="edge")
+            sea = sum(w * sea[i:sea.shape[0] - 4 + i, :] for i, w in enumerate(k))
+            sea = sum(w * sea[:, i:sea.shape[1] - 4 + i] for i, w in enumerate(k))
         self.levels = self.fill(sea)
         self.base = float(sea[SIZE // 2, SIZE // 2])
         self.ground = sea - self.base
-        self.canopy = canopy_heights(self.place, x, y)
+        self.canopy = canopy_heights(self.place, x * cell, y * cell, cell) if cell > 1 else canopy_heights(self.place, x, y)
         self.masks = {k: self.paint(k) for k in ("road", "track", "water", "building")}
         clear = (self.masks["road"] | self.masks["track"] | self.masks["water"] | self.masks["building"]) == 0
-        t = find_trees(self.canopy, clear)
+        t = find_trees(self.canopy, clear) if cell == 1 else stand_trees(self.canopy, clear, 4, cell)
         self.trees = np.stack([t[:, 0] - self.half, self.half - t[:, 1], t[:, 2], t[:, 3]], 1)
-        self.surface, self.no_survey = None, "not asked for"
-        if surface:
+        self.surface, self.no_survey = None, "not asked for" if cell == 1 else "not used for a place this large"
+        if surface and cell == 1:
             try:
                 self.surface = survey.from_file(surface, self.place, x, y) if isinstance(surface, str) else survey.surface_heights(self.place, x, y, CACHE)
                 self.no_survey = None
@@ -320,7 +355,7 @@ class Builder:
             if inside.any():
                 levels[i] = float(np.median(sea[inside]))
                 sea[inside] = levels[i]
-                near = np.asarray(image.filter(ImageFilter.MaxFilter(7))) > 0
+                near = np.asarray(image.filter(ImageFilter.MaxFilter(7 if self.cell == 1 else 3))) > 0
                 sea[near] = np.minimum(sea[near], levels[i])
         return levels
 
@@ -330,9 +365,9 @@ class Builder:
         def at(ring): return [(float(x + self.half), float(self.half - y)) for x, y in ring]
         for kind, props, rings in self.features:
             if kind == "waterway" and wanted == "water":
-                d.line(at(rings[0]), 255, round(props.get("width") or 3))
+                d.line(at(rings[0]), 255, max(1, round((props.get("width") or 3) / self.cell)))
             elif kind == wanted and kind in ("road", "track"):
-                d.line(at(rings[0]), 255, round(ROAD if kind == "road" else TRACK))
+                d.line(at(rings[0]), 255, max(1, round((ROAD if kind == "road" else TRACK) / self.cell)))
             elif kind == wanted:
                 d.polygon(at(rings[0]), 255)
                 for hole in rings[1:]:
@@ -414,42 +449,46 @@ class Builder:
         `shown` is its height for a drawing that only has flat roofs."""
         outline = rings[0][:-1] if np.allclose(rings[0][0], rings[0][-1]) else rings[0]
         size = self.measure(outline) if self.surface is not None and len(outline) > 2 else None
-        size = size or tagged_size(props) or {"source": "guess", "top": float(building_height(outline))}
+        size = size or tagged_size(props) or {"source": "guess", "top": float(building_height(outline * self.cell))}
+        if self.cell > 1:
+            size["pitched"] = False
         size["shown"] = size.get("top") or size.get("total") or size["eaves"] + size.get("rise", 0) / 2
         return size
 
     # ----- For Eardstapa -----
     def ground_meshes(self):
-        a = self.ground[::MESH, ::MESH]
+        a = self.ground[::self.mesh, ::self.mesh]
         n = a.shape[0]
-        south, east = np.gradient(a, MESH)
+        south, east = np.gradient(a, self.mesh * self.cell)
         normal = np.stack([-east, south, np.ones_like(a)], -1)
         normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
-        side = np.arange(n) * MESH - self.half
+        side = np.arange(n) * self.mesh - self.half
         x, y = np.meshgrid(side, -side)
         points = np.stack([x, y, a], -1)
-        edges = np.linspace(0, n - 1, TILES + 1).astype(int)
+        edges = np.linspace(0, n - 1, self.tiles + 1).astype(int)
         for r0, r1 in zip(edges, edges[1:]):
             for c0, c1 in zip(edges, edges[1:]):
                 p, q = points[r0:r1 + 1, c0:c1 + 1], normal[r0:r1 + 1, c0:c1 + 1]
                 at = np.arange(p.shape[0] * p.shape[1]).reshape(p.shape[:2])
                 nw, ne, sw, se = (v.ravel() for v in (at[:-1, :-1], at[:-1, 1:], at[1:, :-1], at[1:, 1:]))
-                m = Mesh("ground", COLOURS["ground"])
+                m = Mesh("ground", COLOURS["ground"], self.cell)
                 m.add(p.reshape(-1, 3), np.concatenate([np.stack([nw, ne, se], 1), np.stack([nw, se, sw], 1)]), q.reshape(-1, 3))
                 yield m
 
     def strip(self, mesh, line, width, lift):
-        """A road or stream lying on the ground: cut into short pieces, each a little longer than it is, for the bends."""
+        """A road or stream lying on the ground: cut into short pieces, each a little longer than it is, for the bends.
+        width in metres, lift in metres; in a coarse place nothing is drawn narrower than 4 m, or it would flicker from afar."""
+        width = max(width, 4 if self.cell > 1 else 0) / self.cell
         for a, b in zip(line, line[1:]):
             long = float(np.hypot(*(b - a)))
             if long < 0.01 or not (np.all(np.abs(a) < self.half) or np.all(np.abs(b) < self.half)):
                 continue
             along = (b - a) / long
             across = np.array([-along[1], along[0]]) * width / 2
-            s = np.linspace(-width / 4, long + width / 4, max(2, int(math.ceil(long / (MESH / 2))) + 1))
+            s = np.linspace(-width / 4, long + width / 4, max(2, int(math.ceil(long / (self.mesh / 2))) + 1))
             middle = a + s[:, None] * along
             columns = np.stack([middle + across * k for k in (-1, 0, 1)], 1).reshape(-1, 2)
-            z = self.height(columns[:, 0], columns[:, 1], MESH) + lift
+            z = self.height(columns[:, 0], columns[:, 1], self.mesh) + lift
             i = (np.arange(len(s) - 1)[:, None] * 3 + np.array([0, 1])).ravel()
             mesh.add(np.column_stack([columns, z]), np.concatenate([np.stack([i, i + 1, i + 4], 1), np.stack([i, i + 4, i + 3], 1)]), (0, 0, 1))
 
@@ -491,8 +530,8 @@ class Builder:
         if p is None or not len(t):
             return
         outline = rings[0][:-1] if np.allclose(rings[0][0], rings[0][-1]) else rings[0]
-        z = self.height(p[:, 0], p[:, 1], MESH)
-        size = size or {"source": "guess", "top": float(building_height(outline))}
+        z = self.height(p[:, 0], p[:, 1], self.mesh)
+        size = size or {"source": "guess", "top": float(building_height(outline * self.cell))}
         ground, foot = float(z.mean()), float(z.min()) - 0.5
         def number_of(at): return math.sin(at[0] * 12.9898 + at[1] * 78.233) * 43758.5453 % 1
         number = number_of(outline[0])
@@ -521,7 +560,7 @@ class Builder:
                     n = np.array([*(across * way * rise), half])
                     m["roof"].add(np.column_stack([q, up(q)]), t, n / np.linalg.norm(n), np.column_stack([q @ along - (outline @ along).min(), down * math.hypot(1, rise / half), np.full(len(q), number), np.ones(len(q))]))
         else:
-            m["roof"].add(np.column_stack([p, np.full(len(p), eaves)]), t, (0, 0, 1), np.column_stack([p - p.min(0), np.full(len(p), number), np.zeros(len(p))]))
+            m["roof"].add(np.column_stack([p, np.full(len(p), eaves)]), t, (0, 0, 1), np.column_stack([(p - p.min(0)) * self.cell, np.full(len(p), number), np.zeros(len(p))]))
         floors = max(1, round((eaves - ground) / 3))
         each = (eaves - ground) / floors
         for hole, ring in enumerate(rings):
@@ -532,6 +571,7 @@ class Builder:
                 d = b - a
                 long = np.hypot(*d) or 1
                 out = np.array([d[1], -d[0], 0]) / long
+                long *= self.cell
                 if anticlockwise == bool(hole):
                     out = -out
                 windows = 0 if long < 1.8 else max(1, int(long / 2.7))
@@ -548,18 +588,18 @@ class Builder:
 
     def meshes(self):
         yield from self.ground_meshes()
-        m = {k: Mesh(k, COLOURS[k]) for k in ("water", "track", "road", "wall", "roof")}
+        m = {k: Mesh(k, COLOURS[k], self.cell) for k in ("water", "track", "road", "wall", "roof")}
         sides = collections.Counter(s for kind, _, rings in self.features if kind == "building" for s in self.sides(rings[0]))
         rows = self.rows()
         for i, (kind, props, rings) in enumerate(self.features):
             if kind in ("road", "track"):
-                self.strip(m[kind], rings[0], ROAD if kind == "road" else TRACK, 0.16 if kind == "road" else 0.12)
+                self.strip(m[kind], rings[0], ROAD if kind == "road" else TRACK, (0.16 if kind == "road" else 0.12) * (1 if self.cell == 1 else 4))
             elif kind == "waterway":
-                self.strip(m["water"], rings[0], props.get("width") or 3, 0.08)
+                self.strip(m["water"], rings[0], props.get("width") or 3, 0.08 if self.cell == 1 else 0.4)
             elif kind == "water":
                 p, t = self.flat(rings)
                 if p is not None and len(t) and i in self.levels:
-                    m["water"].add(np.column_stack([p, np.full(len(p), self.levels[i] - self.base + 0.1)]), t, (0, 0, 1))
+                    m["water"].add(np.column_stack([p, np.full(len(p), self.levels[i] - self.base + (0.1 if self.cell == 1 else 0.6))]), t, (0, 0, 1))
             elif kind == "building" and np.all(np.abs(rings[0]) < self.half):   # or part of it would hang over the edge
                 self.building(m, rings, sides, rows, self.sizes.get(i))
         yield from (v for v in m.values() if v.count)
@@ -567,11 +607,11 @@ class Builder:
     def save_place(self, folder, name, credits):
         os.makedirs(os.path.join(folder, "landscape"), exist_ok=True)
         meshes = list(self.meshes())
-        grid = self.ground[::MESH, ::MESH].astype("<f4")
-        trees = np.column_stack([self.trees[:, 0] * 100, self.trees[:, 1] * -100, self.height(self.trees[:, 0], self.trees[:, 1], MESH) * 100, self.trees[:, 2] * 100, self.trees[:, 3] * 100])
+        grid, cm = self.ground[::self.mesh, ::self.mesh].astype("<f4"), 100 * self.cell
+        trees = np.column_stack([self.trees[:, 0] * cm, self.trees[:, 1] * -cm, self.height(self.trees[:, 0], self.trees[:, 1], self.mesh) * 100, self.trees[:, 2] * 100, self.trees[:, 3] * 100])
         with open(os.path.join(folder, "place.bin"), "wb") as f:
             f.write(b"HARISWD2")
-            f.write(struct.pack("<2dI2f", self.place.lat, self.place.lng, grid.shape[0], MESH * 100, -self.half * 100))
+            f.write(struct.pack("<2dI2f", self.place.lat, self.place.lng, grid.shape[0], self.mesh * cm, -self.half * cm))
             f.write((grid * 100).astype("<f4").tobytes())
             f.write(struct.pack("<I", len(trees)) + trees.astype("<f4").tobytes())
             f.write(struct.pack("<I", len(meshes)))
@@ -587,7 +627,8 @@ class Builder:
         for k, v in layers.items():
             Image.fromarray(v.astype(np.uint8)).save(os.path.join(folder, "landscape", k + ".png"))
         about = {"name": name, "centre": {"lat": self.place.lat, "lng": self.place.lng}, "centreAboveSea": round(self.base, 2), "credits": credits,
-                 "landscape": {"size": [SIZE, SIZE], "scale": [100, 100, 100], "location": [-self.half * 100, -self.half * 100, 0]},
+                 "across": round((SIZE - 1) * self.cell / 1000, 2), "cell": self.cell,
+                 "landscape": {"size": [SIZE, SIZE], "scale": [cm, cm, 100], "location": [-self.half * cm, -self.half * cm, 0]},
                  "triangles": int(sum(len(c) for m in meshes for c in m.corners)), "trees": len(trees), "buildings": self.building_counts()}
         with open(os.path.join(folder, "place.json"), "w", encoding="utf-8") as f:
             json.dump(about, f, indent=1, ensure_ascii=False)
@@ -604,10 +645,10 @@ class Builder:
     # ----- For the browser -----
     def save_sketch(self, path, credits):
         a = self.ground[::SKETCH, ::SKETCH]
-        trees = np.round(self.trees[:, :3]).astype(int)
+        trees = np.round(self.trees[:, :3] * (self.cell, self.cell, 1)).astype(int)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"centre": {"lat": self.place.lat, "lng": self.place.lng}, "note": "Made by tools/world/make_world.py. Heights in decimetres above the ground at the centre, "
-                       "row by row from the north-west; trees as x, y, height in metres, x, y, height...", "credits": credits, "step": SKETCH, "size": a.shape[0],
+                       "row by row from the north-west; trees as x, y, height in metres, x, y, height...", "credits": credits, "step": SKETCH * self.cell, "size": a.shape[0],
                        "heights": np.round(a * 10).astype(int).ravel().tolist(), "trees": trees.ravel().tolist()}, f, separators=(",", ":"), ensure_ascii=False)
 
 

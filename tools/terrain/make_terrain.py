@@ -77,11 +77,13 @@ def bbox_around(points, margin):
     return min(lats) - dlat, min(lngs) - dlng, max(lats) + dlat, max(lngs) + dlng
 
 
-def overpass_query(bbox):
+def overpass_query(bbox, coarse=False):
+    """coarse: for an area of hundreds of square kilometres, the roads that join places and no tracks or paths."""
     b = "%.6f,%.6f,%.6f,%.6f" % bbox
-    return f"""[out:json][timeout:90];
+    roads = '["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified)(_link)?$"]' if coarse else '["highway"]'
+    return f"""[out:json][timeout:{240 if coarse else 90}];
 (
-  way["highway"]({b});
+  way{roads}({b});
   way["building"]({b});
   relation["building"]({b});
   way["natural"="water"]({b});

@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
 /**
  * Builds a place for the 3D companion from a point on the map (docs/places.md), by running
  * {@code tools/world/make_place.py}: the 2 km square around the point, with its roads, buildings, water, hills and
- * trees from open data, and a scenario to fly there. One at a time, in the background; about half a minute.
+ * trees from open data, and a scenario to fly there. One at a time, in the background; about half a minute. A larger
+ * square, up to 20 km, is built at coarser detail for fast aircraft, and takes a minute or two.
  *
  * The script needs Python 3 with the modules of {@code tools/world/requirements.txt}. Which Python: the environment
  * variable {@code HARIS_PYTHON}, or else the first of python3, python and py that answers.
@@ -103,6 +104,13 @@ public class PlaceBuilder {
         if (!(asked.get("lat") instanceof Double lat) || !(asked.get("lng") instanceof Double lng) || lat.isNaN() || lng.isNaN()
                 || Math.abs(lat) > 80 || Math.abs(lng) > 180)
             throw new Refused(400, "Choose a point on the map first");
+        int across = 2;
+        if (asked.get("across") != null) {
+            if (!(asked.get("across") instanceof Double a) || !List.of(2.0, 4.0, 10.0, 20.0).contains(a))
+                throw new Refused(400, "A place is 2, 4, 10 or 20 km across");
+            across = a.intValue();
+        }
+        final int km = across;
         if (new File(web, "terrain/" + name + ".geojson").isFile())
             throw new Refused(400, name + " is one of the places that come with HARIS: choose another name");
         Map<String, Object> mine = new LinkedHashMap<>();
@@ -112,12 +120,12 @@ public class PlaceBuilder {
         mine.put("steps", 4);
         mine.put("text", "Starting");
         build = mine;
-        Thread t = new Thread(() -> run(mine, name, lat, lng), "place-builder");
+        Thread t = new Thread(() -> run(mine, name, lat, lng, km), "place-builder");
         t.setDaemon(true);
         t.start();
     }
 
-    private void run(Map<String, Object> mine, String name, double lat, double lng) {
+    private void run(Map<String, Object> mine, String name, double lat, double lng, int across) {
         String python = findPython();
         if (python == null) {
             fail(mine, "Python 3 wasn't found on this computer. Install it, or set " + PYTHON_ENV_VAR + " to its path, and start HARIS again.");
@@ -125,7 +133,7 @@ public class PlaceBuilder {
         }
         Deque<String> last = new ArrayDeque<>();
         try {
-            ProcessBuilder pb = new ProcessBuilder(python, script.getPath(), name, "--at", lat + "," + lng,
+            ProcessBuilder pb = new ProcessBuilder(python, script.getPath(), name, "--at", lat + "," + lng, "--across", String.valueOf(across),
                     "--web", web.getPath(), "--places", new File(root, "local-data/world").getPath());
             pb.redirectErrorStream(true);
             pb.environment().put("PYTHONIOENCODING", "utf-8");

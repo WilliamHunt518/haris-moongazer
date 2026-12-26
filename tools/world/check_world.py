@@ -73,8 +73,8 @@ def read(path):
 
 
 # A hill 100 m to the east and 200 m to the north of the centre, and a wood in the south-west
-mw.ground_heights = lambda place, x, y: 50 + 30 * np.exp(-((x - 100) ** 2 + (y - 200) ** 2) / 300 ** 2)
-mw.canopy_heights = lambda place, x, y: np.where((x < -300) & (x > -400) & (y < -300) & (y > -400), 15.0, 0.0)
+mw.ground_heights = lambda place, x, y, zoom=None: 50 + 30 * np.exp(-((x - 100) ** 2 + (y - 200) ** 2) / 300 ** 2)
+mw.canopy_heights = lambda place, x, y, cell=1: np.where((x < -300) & (x > -400) & (y < -300) & (y > -400), 15.0, 0.0)
 geo = {"features": [feature("road", [(-900, 200), (100, 200), (100, -900)]),
                     feature("track", [(-350, -500), (-350, -200)]),
                     feature("water", square(500, -500, 80), [square(500, -500, 20)]),
@@ -174,6 +174,23 @@ check("where nothing was measured the map's floors count", mapped.sum() >= 2 and
 check("and without them, the guess", guessed.sum() >= 2 and np.all(kind[guessed, 3] == 1))
 props = geo["features"][3]["properties"]
 check("each building's height is written for the browser", props.get("builtFrom") == "survey" and abs(props.get("builtHeight", 0) - 6.5) < 0.6, props)
+
+
+# ----- The same map as a place ten times as large: 20 km across -----
+with tempfile.TemporaryDirectory() as folder:
+    b = mw.Builder(geo, (LAT, LNG), cell=10)
+    about = b.save_place(folder, "Made up", ["nobody"])
+    place = read(os.path.join(folder, "place.bin"))
+by = {s[0]: s for s in place["sections"]}
+check("a large place reads the same way, with its posts 20 m apart over 20 km", place["left"] == 0 and place["step"] == 2000 and place["edge"] == -1008000 and place["side"] == 1009 and about["across"] == 20.16, (place["step"], place["edge"], place["side"]))
+check("its hill is where it was", abs(ground(10000, -20000) / 100 - hill) < 0.5, ground(10000, -20000))
+above = [p[2] - ground(p[0], p[1]) for p in by["road"][2]]
+check("its road lies on the ground, wide enough to see", 20 < min(above) and max(above) < 120 and abs(np.ptp(by["road"][2][:3, 1]) - 600) < 1, (min(above), max(above)))
+roof = by["roof"][2] / 100
+check("its buildings are blocks of their own size, where they are", np.all(by["roof"][4][:, 3] == 0) and abs(np.ptp(roof[np.hypot(*roof[:, :2].T) < 10, 0]) - 12) < 0.01, roof[:8])
+trees = place["trees"] / 100
+check("a few wide trees stand for the wood", 2 <= len(trees) <= 9 and np.all((trees[:, 0] < -280) & (trees[:, 1] > 280) & (trees[:, 4] > 20)), trees)
+check("and the survey isn't asked", about["buildings"]["survey"] == 0)
 
 
 def refuse(*a):

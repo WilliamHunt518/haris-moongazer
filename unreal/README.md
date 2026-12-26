@@ -88,7 +88,7 @@ You need Windows, an NVIDIA or AMD graphics card, and about 100 GB of free disk 
 
 ## Another place
 
-Open **Build a place** on the HARIS launch page, click anywhere on the map, name it and press Build: about half a minute later the place is there, with a scenario to fly it. Eardstapa builds it when that scenario loads, with nothing to restart. [Places](../docs/places.md) has the command behind it and what the data is like outside England.
+Open **Build a place** on the HARIS launch page, click anywhere on the map, name it and press Build: about half a minute later the place is there, with a scenario to fly it. Eardstapa builds it when that scenario loads, with nothing to restart. A place can also be 4, 10 or 20 km across at coarser detail, for a fast aircraft. [Places](../docs/places.md) has the command behind it, what a larger place leaves out, and what the data is like outside England.
 
 ## If something looks wrong
 
