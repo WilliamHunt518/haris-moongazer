@@ -147,7 +147,7 @@ const float2 of[13] = { float2(-6, 2), float2(6, 18), float2(14, 25), float2(9, 
 int k = clamp(int(mark + 0.5), 0, 12);
 // Trees aren't marked, as there are so many that drawing them twice takes too long: they are what stands before the marked
 // things, or is marked as nothing and nearer than the sky
-if (depth < 7e5 && (k == 0 || depth < marked * 0.998 - 5)) k = 7;
+if (depth < 5e6 && (k == 0 || depth < marked * 0.998 - 5)) k = 7;
 float day = saturate(D), t = lerp(of[k].x, of[k].y, day);
 if (k == 4) t = lerp(t, 11, saturate(-D));     // at dusk the water is still the coldest, but it keeps its warmth through the night
 if (k == 0) t = lerp(5, t, smoothstep(0, 0.35, up));

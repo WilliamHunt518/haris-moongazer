@@ -199,7 +199,9 @@ void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
 	}
 	// Without fog, enough to pale the far side of the place and none between a low drone and the ground under it. With all of it,
 	// things are lost from sight at some 60 m
-	Haze->SetFogDensity(0.009 * FMath::Pow(1 / 0.009, FMath::Pow(Fog, 0.8)));
+	// A place 20 km across is there to see far
+	const double Clear = 0.009 * FMath::Pow(100000 / FMath::Max(100000.0, Place ? Place->Reach() : 0), 0.8);
+	Haze->SetFogDensity(Clear * FMath::Pow(1 / Clear, FMath::Pow(Fog, 0.8)));
 	Haze->SetFogHeightFalloff(0.05f);
 	Haze->SetStartDistance(Fog > 0 ? 0 : 8000);
 	const float Thick = FMath::Min(1.0, 2 * FMath::Max(Fog, Cloud));

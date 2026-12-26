@@ -86,5 +86,6 @@ private:
 	float Edge = 0;        // X and Y of the first one, in the north-west corner
 	TArray<float> Heights; // row by row, to the south
 	TArray<float> Wood;    // likewise
-	TBitArray<> Covered;   // by water or a building, for each square metre
+	TBitArray<> Covered;   // by water or a building, for each square of Grain centimetres
+	double Grain = 100;
 };

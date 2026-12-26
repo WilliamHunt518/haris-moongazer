@@ -28,6 +28,7 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-MaxFps=30` | The frames a second of the window and all else; 0 for no cap |
 | `-BackFps=` | Another number while another program is in front, such as the browser |
 | `-CameraFps=30` | The pictures a second of a large camera |
+| `-Without=trees` | Leaves out `ground`, `trees`, `buildings` or `roads`, to see what each costs |
 | `-Free` | Start with the free view instead of [the cameras](#the-window) |
 | `-Shots=<folder>` | A picture of the window every 3 seconds, whatever it shows |
 | `-Minimised` | Start with the window minimised |
@@ -332,6 +333,26 @@ The boat floats at the lake's level and leaves foam behind it. Trucks tilt with 
 - **Movement**: at 160 m/s the pictures are 4.9 m apart. In 1080 of them, each step was between 4.1 and 5.5 m. Seen from the jet, its wingmen shook by less than 0.02 degrees from picture to picture, on average (root mean square).
 
 Beyond the edge of the place the ground goes on to the horizon as a plain in the place's average colour, for everything that flies.
+
+### Over a large place
+
+Places larger than 2 km have fewer posts and trees. Eardstapa then draws each stand-in for a piece of wood as eight trees, and the air is clearer, so that one can see across.
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/lakes-jet-low.jpg) 40 m above the Lake District, 20 km across | ![](../docs/images/eardstapa/lakes-jet-high.jpg) 1000 m above it |
+
+Measured in the free view from behind the jet, at 1600 x 900 and 160 m/s, without the cap of 30 frames a second:
+
+| | 40 m up | 1000 m up |
+|---|---|---|
+| Everything | 115 frames a second, 8.1 ms | 86 frames a second, 11.0 ms |
+| The ground's share | 2.5 ms | 1.7 ms |
+| The trees' share | 1.5 ms | 4.3 ms |
+| The buildings' share | 0.8 ms | 0.2 ms |
+| The roads' share | too little to measure | too little to measure |
+
+The times are the graphics card's for one frame; a share is what is saved without that part (`-Without=ground`, `trees`, `buildings` or `roads`).
 
 ## The camera wall
 

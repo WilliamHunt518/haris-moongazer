@@ -129,7 +129,8 @@ bool APlace::Load(const FString& File, FString& Why)
 	{
 		Trees.Add(FVector(T.X, T.Y, T.Crown));
 		Tops.Add(T.Ground + T.Height);
-		const double Reach = (T.Crown + 450) / Step, C = (T.X - Edge) / Step, R = (T.Y - Edge) / Step;
+		// where the posts are far apart, at least the nearest
+		const double Reach = FMath::Max((T.Crown + 450) / Step, 1.2), C = (T.X - Edge) / Step, R = (T.Y - Edge) / Step;
 		for (int32 I = FMath::Max(0, FMath::CeilToInt32(R - Reach)); I <= FMath::Min<int32>(Side - 1, FMath::FloorToInt32(R + Reach)); ++I)
 		{
 			for (int32 J = FMath::Max(0, FMath::CeilToInt32(C - Reach)); J <= FMath::Min<int32>(Side - 1, FMath::FloorToInt32(C + Reach)); ++J)
@@ -217,6 +218,29 @@ bool APlace::Load(const FString& File, FString& Why)
 	}
 	Posts = static_cast<int32>(Side);
 	Beyond();
+	// To see what each costs
+	FString Without;
+	FParse::Value(FCommandLine::Get(), TEXT("Without="), Without, false);
+	const auto Leave = [&](const TCHAR* What, std::initializer_list<const TCHAR*> Names)
+	{
+		for (const TCHAR* Name : Names)
+		{
+			if (Without.Contains(What) && Parts.Contains(Name))
+			{
+				Parts[Name]->SetVisibility(false);
+			}
+		}
+	};
+	Leave(TEXT("buildings"), { TEXT("wall"), TEXT("roof") });
+	Leave(TEXT("roads"), { TEXT("road"), TEXT("track") });
+	if (Without.Contains(TEXT("ground")))
+	{
+		Mesh->SetVisibility(false);
+	}
+	if (Without.Contains(TEXT("trees")))
+	{
+		return true;
+	}
 
 	// The trees of Tools/make_look.py, stretched to the height and crown of each. Which one, and which way round, is by chance
 	TArray<UStaticMesh*> Kinds;
@@ -232,7 +256,29 @@ bool APlace::Load(const FString& File, FString& Why)
 	FRandomStream Chance(1);
 	// The engine's shapes are 100 cm across, with the middle at 0
 	TArray<FTransform> Crowns, Trunks;
+	// In a large place one stands for a piece of wood 50 m across. Drawn as one it would be a flat umbrella, so it is a few of its height
+	TArray<FTree> Drawn;
 	for (const FTree& T : Grown)
+	{
+		if (T.Crown < 1500)
+		{
+			Drawn.Add(T);
+			continue;
+		}
+		constexpr int32 Few = 8;
+		for (int32 I = 0; I < Few; ++I)
+		{
+			const double Away = 0.9 * T.Crown * FMath::Sqrt((I + 0.5) / Few), Turn = 2.4 * I + 0.4 * T.X; // as the seeds of a sunflower
+			FTree One = T;
+			One.X += Away * FMath::Cos(Turn);
+			One.Y += Away * FMath::Sin(Turn);
+			One.Ground = GroundAt(One.X, One.Y);
+			One.Height *= Chance.FRandRange(0.8f, 1.15f);
+			One.Crown = FMath::Clamp(0.55f * One.Height, 250.f, 0.42f * T.Crown);
+			Drawn.Add(One);
+		}
+	}
+	for (const FTree& T : Drawn)
 	{
 		if (!Kinds.IsEmpty())
 		{
@@ -342,18 +388,20 @@ void APlace::Whereabouts(const FVector& At, double& Lat, double& Lng, double& He
 
 void APlace::Cover(const TArray<FVector>& Vertices, const TArray<int32>& Corners)
 {
-	const int32 Side = FMath::CeilToInt32(-2 * Edge / 100);
+	// Square metres, or larger ones for a large place
+	Grain = FMath::Max(100.0, Step / 5.0);
+	const int32 Side = FMath::CeilToInt32(-2 * Edge / Grain);
 	if (Covered.IsEmpty())
 	{
 		Covered.Init(false, Side * Side);
 	}
 	for (int32 I = 0; I + 2 < Corners.Num(); I += 3)
 	{
-		// Seen from above, in metres from the north-west corner
+		// Seen from above, in squares from the north-west corner
 		FVector2D P[3];
 		for (int32 K = 0; K < 3; ++K)
 		{
-			P[K] = (FVector2D(Vertices[Corners[I + K]]) - FVector2D(Edge)) / 100;
+			P[K] = (FVector2D(Vertices[Corners[I + K]]) - FVector2D(Edge)) / Grain;
 		}
 		const double Area = FVector2D::CrossProduct(P[1] - P[0], P[2] - P[0]);
 		if (FMath::Abs(Area) < 1e-6)
@@ -379,7 +427,7 @@ void APlace::Cover(const TArray<FVector>& Vertices, const TArray<int32>& Corners
 
 bool APlace::IsCovered(double X, double Y) const
 {
-	const int32 Side = FMath::CeilToInt32(-2 * Edge / 100), C = FMath::FloorToInt32((X - Edge) / 100), R = FMath::FloorToInt32((Y - Edge) / 100);
+	const int32 Side = FMath::CeilToInt32(-2 * Edge / Grain), C = FMath::FloorToInt32((X - Edge) / Grain), R = FMath::FloorToInt32((Y - Edge) / Grain);
 	return !Covered.IsEmpty() && C >= 0 && R >= 0 && C < Side && R < Side && Covered[R * Side + C];
 }
 
