@@ -7,6 +7,7 @@
 #include "Companion.generated.h"
 
 class ALiveCamera;
+class AMast;
 class APlace;
 class ATrails;
 class AVehicle;
@@ -70,7 +71,12 @@ private:
 	UPROPERTY()
 	TMap<FString, TObjectPtr<AVehicle>> Vehicles;
 	UPROPERTY()
-	TMap<FString, TObjectPtr<ALiveCamera>> Cameras; // by the drone they are on
+	TMap<FString, TObjectPtr<ALiveCamera>> Cameras; // by the id of their main feed
+	TMap<FString, FString> OnWhat;                  // which vehicle each is on
+	UPROPERTY()
+	TObjectPtr<AMast> Mast;                         // at the hub, once somebody has looked from it
+	FString Aim;                                    // the vehicle that its camera is to look at, or nothing
+	bool bMastUsed = false;
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> Markers;
 	UPROPERTY()
@@ -93,8 +99,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> Rain;
 	UPROPERTY()
-	TObjectPtr<UMaterialInstanceDynamic> Dry; // the same with no rain, for a camera that doesn't see it
-	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> Heat; // the picture of a thermal camera
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> Sensor; // the faults of a real one
@@ -103,6 +107,8 @@ private:
 
 	FOptics Optics;
 	double Dark = 0;        // from 0 by day to 1 at night
+	double DayHeat = 1;     // how far the day has warmed things, for a thermal picture
+	double Fogginess = 0;
 	FVector SunWay = FVector::UpVector; // the way to it
 
 	FString Haris;

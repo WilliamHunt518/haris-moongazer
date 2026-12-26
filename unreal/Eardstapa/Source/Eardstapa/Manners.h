@@ -6,8 +6,9 @@
 
 /**
  * Leaves room for the browser and HARIS on the same computer. Uncapped, the window alone would take the whole graphics card.
- * Command line: -MaxFps=60 while the window is in front, -BackFps=30 while another program is, -NoView for no picture in the
- * window at all (as when it is minimised: the cameras go on), and -NormalPriority not to give way to other programs.
+ * A window that nobody can see, as it is minimised or lies wholly behind others, isn't drawn. The cameras go on.
+ * Command line: -MaxFps=30 for the window and all else, -BackFps= for another number while another program is in front,
+ * -Minimised to start so, -NoView for no picture in the window at all, and -NormalPriority not to give way to other programs.
  */
 UCLASS()
 class AManners : public AActor
@@ -24,9 +25,13 @@ public:
 
 private:
 	void GiveWay() const;
+	bool IsSeen();
 
-	int32 Front = 60;
-	int32 Back = 30;
+	int32 Front = 30;
+	int32 Back = 0;
 	int32 Now = 0;
 	bool bNoView = false;
+	bool bMinimise = false;
+	bool bSeen = true;
+	double LookAgain = 0;
 };

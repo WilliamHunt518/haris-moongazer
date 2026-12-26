@@ -15,8 +15,9 @@ param(
     [string]$Unreal,                               # the folder of Unreal Engine 5.9, if it isn't found
     [int]$Width = 1600,
     [int]$Height = 900,
-    [int]$MaxFps = 60,                             # the window's frames a second when it is in front, 0 for no cap
-    [int]$BackFps = 30,                            # and while another program is
+    [int]$MaxFps = 30,                             # frames a second, 0 for no cap
+    [int]$BackFps = 0,                             # another number while another program is in front, 0 for the same
+    [switch]$Minimised,                            # start with the window minimised: for flying in the browser
     [switch]$NoView,                               # no 3D picture in the window, only the cameras: the least work
     [switch]$NoBrowser
 )
@@ -153,6 +154,7 @@ if (-not $running) {
     if ($Follow) { $with += "-Follow=$Follow" }
     if ($Thermal) { $with += '-Thermal' }
     $with += "-MaxFps=$MaxFps", "-BackFps=$BackFps"
+    if ($Minimised) { $with += '-Minimised' }
     if ($NoView) { $with += '-NoView' }
     $game = Start-Process "$Unreal\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $with -PassThru
 }

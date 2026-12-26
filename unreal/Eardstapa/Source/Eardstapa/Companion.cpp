@@ -14,6 +14,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
 #include "GameFramework/PlayerController.h"
 #include "HttpModule.h"
 #include "ImageUtils.h"
@@ -24,6 +25,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "LiveCamera.h"
+#include "Mast.h"
 #include "Misc/Paths.h"
 #include "Place.h"
 #include "Serialization/JsonReader.h"
@@ -124,7 +126,6 @@ void ACompanion::MakeLight()
 	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Rain.Rain"), nullptr, LOAD_NoWarn))
 	{
 		Rain = UMaterialInstanceDynamic::Create(Made, this);
-		Dry = UMaterialInstanceDynamic::Create(Made, this); // its Amount is 0
 	}
 	if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Look/Heat.Heat"), nullptr, LOAD_NoWarn))
 	{
@@ -218,9 +219,11 @@ void ACompanion::SetWeather(const TSharedPtr<FJsonObject>& World, double Lat)
 		Rain->SetVectorParameterValue(TEXT("Light"), FLinearColor(0.75f, 0.8f, 0.86f) * static_cast<float>(0.2 + 0.8 * FMath::Sqrt(Day)));
 		Eyes->Settings.AddBlendable(Rain, 1); // it reaches the scans and the live cameras too
 	}
+	DayHeat = Up > 0 ? FMath::Min(Up / 40, 1.0) * (1 - 0.6 * Cloud) * (1 - 0.6 * Wet) : FMath::Max(Up / 25, -1.0); // below 0: how far into the night
+	Fogginess = Fog;
 	if (Heat)
 	{
-		Heat->SetScalarParameterValue(TEXT("Day"), Up > 0 ? FMath::Min(Up / 40, 1.0) * (1 - 0.6 * Cloud) * (1 - 0.6 * Wet) : FMath::Max(Up / 25, -1.0)); // below 0: how far into the night
+		Heat->SetScalarParameterValue(TEXT("Day"), DayHeat);
 		Heat->SetVectorParameterValue(TEXT("Sun"), FLinearColor(-Rays.Vector()));
 		Heat->SetScalarParameterValue(TEXT("Fog"), Fog);
 		if (bThermal)
@@ -534,43 +537,94 @@ AActor* ACompanion::MakeMarker(bool bReal)
 
 void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 {
-	TSet<FString> Wanted;
+	// Entries for the same view of the same vehicle, that differ only in the style of the picture, are feeds of one camera
+	struct FView
+	{
+		FString Name; // the first entry's
+		FString Agent;
+		EView From = EView::Nose;
+		FSeat::FTurn Turn;
+		TArray<FWish> Wishes;
+	};
+	TArray<FView> Views;
 	TMap<FString, double> Lit;
-	const TArray<TSharedPtr<FJsonValue>>* List = nullptr; // an older HARIS doesn't send it
+	bool bHub = false;
+	const TArray<TSharedPtr<FJsonValue>>* List = nullptr; // an older HARIS doesn't send it, nor much of what is in it
 	if (Update->TryGetArrayField(TEXT("cameras"), List))
 	{
 		for (const TSharedPtr<FJsonValue>& Value : *List)
 		{
-			const TSharedPtr<FJsonObject> Wish = Value->AsObject();
-			const FString Agent = Wish->GetStringField(TEXT("agent"));
-			Wanted.Add(Agent);
-			TObjectPtr<ALiveCamera>& Live = Cameras.FindOrAdd(Agent);
-			if (!Live)
-			{
-				Live = GetWorld()->SpawnActor<ALiveCamera>();
-			}
-			FString Mode; // an older HARIS doesn't send it
-			Wish->TryGetStringField(TEXT("mode"), Mode);
-			const EStyle Style = Mode == TEXT("thermal-black") ? EStyle::ThermalBlack : Mode == TEXT("thermal") || bThermal ? EStyle::Thermal : Mode == TEXT("night") ? EStyle::Night : EStyle::Ordinary;
-			const bool bHeat = Heat && (Style == EStyle::Thermal || Style == EStyle::ThermalBlack) && !bThermal; // when every picture is, this one is without asking
-			Live->Fit(Optics, Sensor ? Sensor->Parent : nullptr);
-			Live->Heat(bHeat ? Heat : nullptr, Dry);
-			Live->Be(Style);
-			Live->Expose(bHeat ? 0 : Camera->PostProcessSettings.AutoExposureBias + (Style == EStyle::Night ? 1.5 * Dark : 0), Dark);
-			FString View; // nor this
-			Wish->TryGetStringField(TEXT("view"), View);
-			bool bLight = false; // nor this
-			Wish->TryGetBoolField(TEXT("light"), bLight);
+			const TSharedPtr<FJsonObject> Entry = Value->AsObject();
+			FView View;
+			View.Agent = Entry->GetStringField(TEXT("agent"));
+			FString From, Mode;
+			Entry->TryGetStringField(TEXT("view"), From);
+			View.From = FSeat::Named(From);
+			View.Turn.Tilt = Entry->GetNumberField(TEXT("tilt"));
+			Entry->TryGetNumberField(TEXT("pan"), View.Turn.Pan);
+			Entry->TryGetNumberField(TEXT("zoom"), View.Turn.Zoom);
+			FWish Wish;
+			Wish.Id = View.Agent;
+			Entry->TryGetStringField(TEXT("id"), Wish.Id);
+			Entry->TryGetStringField(TEXT("mode"), Mode);
+			Wish.Style = Mode == TEXT("thermal-black") ? EStyle::ThermalBlack : Mode == TEXT("thermal") || bThermal ? EStyle::Thermal : Mode == TEXT("night") ? EStyle::Night : EStyle::Ordinary;
+			Wish.Width = Entry->GetIntegerField(TEXT("width"));
+			Wish.Height = Entry->GetIntegerField(TEXT("height"));
+			Entry->TryGetNumberField(TEXT("quality"), Wish.Quality);
+			Entry->TryGetNumberField(TEXT("rate"), Wish.Rate);
+			View.Name = Wish.Id;
+			bool bLight = false;
+			Entry->TryGetBoolField(TEXT("light"), bLight);
 			if (bLight)
 			{
-				Lit.Add(Agent, FMath::Clamp(Wish->GetNumberField(TEXT("tilt")), 35.0, 90.0)); // where the camera looks, but always downwards
+				Lit.Add(View.Agent, FMath::Clamp(View.Turn.Tilt, 35.0, 90.0)); // where the camera looks, but always downwards
 			}
-			FSeat::FTurn Turn; // nor these
-			Turn.Tilt = Wish->GetNumberField(TEXT("tilt"));
-			Wish->TryGetNumberField(TEXT("pan"), Turn.Pan);
-			Wish->TryGetNumberField(TEXT("zoom"), Turn.Zoom);
-			Live->Want(FSeat::Named(View), Turn, Wish->GetIntegerField(TEXT("width")), Wish->GetIntegerField(TEXT("height")));
+			const TSharedPtr<FJsonObject>* At = nullptr;
+			if (Entry->TryGetObjectField(TEXT("at"), At)) // it is on no vehicle, but on a mast there
+			{
+				bHub = true;
+				Aim.Empty();
+				Entry->TryGetStringField(TEXT("aim"), Aim);
+				if (!Mast)
+				{
+					Mast = GetWorld()->SpawnActor<AMast>();
+				}
+				const FVector Top = Place->Locate((*At)->GetNumberField(TEXT("lat")), (*At)->GetNumberField(TEXT("lng")), (*At)->GetNumberField(TEXT("height")));
+				Mast->Stand(Top, Place->GroundAt(Top.X, Top.Y));
+			}
+			FView* Same = Views.FindByPredicate([&View](const FView& One)
+			{
+				return One.Agent == View.Agent && One.From == View.From && FMath::IsNearlyEqual(One.Turn.Tilt, View.Turn.Tilt, 0.01) && FMath::IsNearlyEqual(One.Turn.Pan, View.Turn.Pan, 0.01) && FMath::IsNearlyEqual(One.Turn.Zoom, View.Turn.Zoom, 0.001);
+			});
+			if (!Same)
+			{
+				Same = &Views.Add_GetRef(View);
+			}
+			Same->Wishes.Add(Wish);
 		}
+	}
+	TSet<FString> Wanted;
+	int32 SmallOnes = 0;
+	for (FView& View : Views)
+	{
+		// The larger picture first: it is the main one, whatever the order in which they were asked for
+		View.Wishes.StableSort([](const FWish& One, const FWish& Other) { return One.Width > Other.Width; });
+		View.Name = View.Wishes[0].Id;
+		SmallOnes += View.Wishes[0].Width <= 640;
+	}
+	for (const FView& View : Views)
+	{
+		Wanted.Add(View.Name);
+		TObjectPtr<ALiveCamera>& Live = Cameras.FindOrAdd(View.Name);
+		if (!Live)
+		{
+			Live = GetWorld()->SpawnActor<ALiveCamera>();
+		}
+		Live->Fit(Optics, Sensor ? Sensor->Parent : nullptr);
+		Live->Expose(Camera->PostProcessSettings.AutoExposureBias, Dark);
+		Live->Warm(DayHeat, Fogginess, SunWay);
+		Live->Want(View.From, View.Turn, View.Wishes, FMath::Clamp(24.0 / FMath::Max(1, SmallOnes), 5.0, 10.0));
+		OnWhat.Add(View.Name, View.Agent);
 	}
 	for (const auto& [Id, Vehicle] : Vehicles)
 	{
@@ -584,36 +638,57 @@ void ACompanion::ReadCameras(const TSharedPtr<FJsonObject>& Update)
 	{
 		if (!Wanted.Contains(It.Key()))
 		{
+			OnWhat.Remove(It.Key());
 			It.Value()->Destroy();
 			It.RemoveCurrent();
 		}
 	}
+	bMastUsed = bHub;
 }
 
 void ACompanion::WorkCameras()
 {
-	// The one that is flown goes first. The small ones take the frames it leaves, the one that has waited longest before the
-	// others: with more cameras than frames, all of them get slower alike
-	Cameras.ValueStableSort([](const ALiveCamera& One, const ALiveCamera& Other) { return One.IsSmall() != Other.IsSmall() ? Other.IsSmall() : One.Due() < Other.Due(); });
-	int32 Room = GetWorld()->GetDeltaSeconds() > 1 / 45.0 ? 2 : 1; // more would make the window stutter
-	for (const auto& [Agent, Live] : Cameras)
+	if (Mast && bMastUsed)
 	{
+		const TObjectPtr<AVehicle>* Target = Vehicles.Find(Aim);
+		const FVector At = Target ? (*Target)->GetActorLocation() : FVector::ZeroVector;
+		Mast->Turn(Target ? &At : nullptr, GetWorld()->GetDeltaSeconds());
+	}
+	// The one that has waited longest goes first, so that with more cameras than there is room for all of them get slower
+	// alike. A large picture may push in a little
+	const auto Turn = [](const ALiveCamera& One) { return One.Due() - (One.IsSmall() ? 0 : 0.03); };
+	Cameras.ValueStableSort([&Turn](const ALiveCamera& One, const ALiveCamera& Other) { return Turn(One) < Turn(Other); });
+	// From whichever thread made the picture, and not from here, where it would have to wait for the next frame
+	const auto Send = [Address = Haris + TEXT("/companion/cameras/"), Mine = Token](const TSharedPtr<FFeed, ESPMode::ThreadSafe>& Feed, const FString& Id, const FString& Body)
+	{
+		const TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+		Request->SetURL(Address + FGenericPlatformHttp::UrlEncode(Id));
+		Request->SetVerb(TEXT("POST"));
+		Request->SetHeader(TEXT("X-Companion"), TEXT("1"));
+		Request->SetHeader(TEXT("X-Companion-Token"), Mine);
+		Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+		Request->SetTimeout(10);
+		Request->SetContentAsString(Body);
+		Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+		// 404 means that it is no longer wanted: the next update will say so too
+		Request->OnProcessRequestComplete().BindLambda([Feed](FHttpRequestPtr, FHttpResponsePtr Response, bool bWorked)
+		{
+			--Feed->Flying;
+			Feed->Taken += bWorked && Response.IsValid() && Response->GetResponseCode() == 200;
+		});
+		Request->ProcessRequest();
+	};
+	int32 Room = GetWorld()->GetDeltaSeconds() > 1 / 45.0 ? 3 : 1; // more would make the window stutter
+	for (const auto& [Name, Live] : Cameras)
+	{
+		const FString Agent = OnWhat.FindRef(Name);
 		const TObjectPtr<AVehicle>* Vehicle = Vehicles.Find(Agent);
-		if (!Vehicle || !Place)
+		const AMast* From = !Vehicle && bMastUsed && Agent == TEXT("HUB") ? Mast.Get() : nullptr;
+		if ((!Vehicle && !From) || !Place)
 		{
 			continue;
 		}
-		Live->Work(*Vehicle, Vehicles, *Place, Room, [this, &Agent, &Live](const FString& Body)
-		{
-			// 404 means that it is no longer wanted: the next update will say so too
-			Ask(TEXT("POST"), TEXT("/companion/cameras/") + Agent, Body, [Eye = TWeakObjectPtr<ALiveCamera>(Live)](int32 Status, const TSharedPtr<FJsonObject>&)
-			{
-				if (Eye.IsValid())
-				{
-					Eye->Sent(Status == 200);
-				}
-			});
-		});
+		Live->Work(Vehicle ? Vehicle->Get() : nullptr, From, Vehicles, *Place, Room, Send);
 	}
 }
 
@@ -651,6 +726,7 @@ void ACompanion::ShowHeat()
 	{
 		Show(Marker);
 	}
+	Show(Mast);
 	bHeatShown = bWanted;
 }
 
@@ -661,6 +737,7 @@ void ACompanion::DropCameras()
 		Live->Destroy();
 	}
 	Cameras.Empty();
+	OnWhat.Empty();
 }
 
 bool ACompanion::Photograph(const FVector& Eye, const FRotator& Way, AActor* Own, const FVector& Going, double Turning, int32 Width, int32 Height, float Seed, TArray<FColor>& Pixels)
@@ -680,7 +757,7 @@ bool ACompanion::Photograph(const FVector& Eye, const FRotator& Way, AActor* Own
 	}
 	if (Sensor)
 	{
-		Optics.Put(Sensor, { Way, Going, Turning, Dark, FieldOfView, static_cast<double>(Width) / Height, 0, Seed, bThermal ? EStyle::Thermal : EStyle::Ordinary });
+		Optics.Put(Sensor, { Way, Going, FVector(0, 0, Turning), Dark, FieldOfView, static_cast<double>(Width) / Height, 0, Seed, bThermal ? EStyle::Thermal : EStyle::Ordinary });
 	}
 	Camera->bCameraCutThisFrame = true; // nothing of the picture before
 	Camera->CaptureScene();

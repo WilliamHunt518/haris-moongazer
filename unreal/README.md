@@ -25,9 +25,11 @@ After `EardstapaEditor`'s usual `-game -windowed -ResX=1600 -ResY=900` (step 6 b
 | `-Distance=3` | How many metres behind it, instead of 15 |
 | `-View=cockpit` | See it from there: `around`, `chase`, `cockpit`, `nose` or `down` |
 | `-Thermal` | The window and every picture as from a thermal camera |
-| `-MaxFps=60` | The window's frames a second while it is in front; 0 for no cap |
-| `-BackFps=30` | And while another program is in front, such as the browser; 0 for as many as in front |
-| `-NoView` | No 3D picture in the window, as when it is minimised. The cameras go on |
+| `-MaxFps=30` | The frames a second of the window and all else; 0 for no cap |
+| `-BackFps=` | Another number while another program is in front, such as the browser |
+| `-CameraFps=30` | The pictures a second of a large camera |
+| `-Minimised` | Start with the window minimised |
+| `-NoView` | No 3D picture in the window even when it can be seen. The cameras go on |
 | `-NormalPriority` | Don't give way to other programs (Eardstapa asks for a little less than its share of the processor and the graphics card) |
 | `-Noise= -Blur= -Distortion= -Vignette= -Exposure=` | The faults of the cameras, from 0 to 1, when the scenario doesn't say ([below](#like-a-real-camera)) |
 | `-PathsInCameras` | The lines of a recorded flight show in the cameras' pictures too, not only in the window |
@@ -100,21 +102,25 @@ Open **Build a place** on the HARIS launch page, click anywhere on the map, name
 
 ### What the cameras cost
 
-On the laptop (RTX A2000 8 GB), Southampton Common, the window at 1600 x 900, measured on 26 December 2026 as the load of the graphics card. A large camera is 960 x 540 and a small one 480 x 270, 5 pictures a second.
+On the laptop (RTX A2000 8 GB), Southampton Common, the window at 1600 x 900, measured on 26 December 2026 as the load of the graphics card. A large camera is 960 x 540 with 30 pictures a second, a small one 480 x 270 with 6 to 10. All at 30 frames a second, except the first column.
 
-| | As it was, no cap | Window in front (60) | Browser in front (30) | `-NoView` |
-|---|---|---|---|---|
-| Window alone | 98%, 77 a second | 58% | 38% | |
-| + 1 large | 97%, 68 | 70% | 40% | |
-| + 1 large, 4 small | 97%, 60 | 83% | 44% | 38% |
-| + 1 large, 5 small | | 84% | 47% | |
-| + 2 large, 3 small | 97%, 56 | 94% | 54% | |
+| | As it was, no cap | Window in front | Behind another window | Minimised | `-NoView` |
+|---|---|---|---|---|---|
+| Window alone | 98%, 77 a second | 39% | 18% | 10% | 7% |
+| + 1 large | 97%, 68 | 45% | | | 38% |
+| + 1 large, 4 small | 97%, 60 | 53 to 59% | 39% | 36% | 42% |
+| + 1 large, 5 small | | 58% | | | |
+| + 2 large, 3 small | 97%, 56 | 78% | | | |
 
-The percentages are of what the card gives at that moment: it slows its clock when there is little to do. One picture takes about 6 ms of the card for a large camera and 4 to 5 ms for a small one: most of it, the shapes and the shadows, is the same however small the picture. Memory hardly changes (about 2.4 GB in all).
+The percentages are of what the card gives at that moment: it slows its clock when there is little to do, so small ones look larger than they are. The window isn't drawn while nobody can see it, because it is minimised or lies wholly behind others. Any part of it that shows is enough to have it drawn.
+
+A second and a third style of the same camera, such as a small thermal picture beside the main one, come from the same drawing: they made no difference to the graphics card that could be measured (45% with none, 47 to 48% with one, two or three). Another view, or another vehicle, is a drawing of its own.
+
+The processor makes the pictures: 14 to 16 ms of one core for a large one and 4 ms for a small one. A large camera takes a little under half a core, and each small one about a thirtieth. Memory of the card hardly changes (about 2.4 GB in all).
 
 ## How fast it is
 
-On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowest 1% is what a stutter looks like.
+On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900, with no cap (`-MaxFps=0`). Measured before 26 December, when a large camera had 20 pictures a second. The slowest 1% is what a stutter looks like.
 
 | | Frames a second | Slowest 1% |
 |---|---|---|
@@ -128,7 +134,7 @@ On a laptop with an NVIDIA RTX A2000 (8 GB), the window at 1600 x 900. The slowe
 | Camera wall with 9 vehicles | 55 to 57 | 44 to 47 |
 | Camera wall with 9 vehicles, one of them flown by hand | 50 to 52 | 42 to 45 |
 
-A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 ms. The flying page shows what the camera saw about 0.25 s before. After a drag with the mouse the picture starts to turn in 0.2 s and is there in 0.32 s. On a poor video link it is 0.7 s behind.
+A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 ms. A picture leaves for HARIS about 0.05 s after it was drawn. Measured with the earlier cameras, which took 0.05 to 0.1 s longer: the flying page showed what the camera saw about 0.25 s before. After a drag with the mouse the picture starts to turn in 0.2 s and is there in 0.32 s. On a poor video link it is 0.7 s behind.
 
 ## What is in it
 
@@ -136,7 +142,9 @@ A quick scan holds up the picture for about 55 ms and a sharp one for 85 to 95 m
 |---|---|
 | `Companion.cpp` | Talks to HARIS, moves the vehicles, takes the scans |
 | `Manners.cpp` | Leaves room for the browser: the caps and the priority |
-| `LiveCamera.cpp` | The views from the vehicles: 20 pictures a second for one that is flown by hand, 5 for the small ones |
+| `LiveCamera.cpp` | The views from the vehicles: 30 pictures a second for a large one, 5 to 10 for the small ones |
+| `Develop.cpp` | Makes the pictures of a camera: style, noise, compression, and what a weak link does to them |
+| `Mast.cpp` | The camera on a mast at the hub |
 | `Place.cpp` | Builds the place from `place.bin` |
 | `Viewer.cpp` | The mouse and keys of the window, and the help line |
 | `Film.cpp` | Writes the window as numbered pictures |
@@ -191,7 +199,7 @@ Fog, rain and cloud together made no difference to the speed. Try `Eardstapa_Fog
 
 `-Thermal` (also of `start-eardstapa.bat`) makes the window, the live cameras and the scans white-hot infrared pictures: warm things are bright. While flying a drone by hand, the I key switches its live camera to thermal and back; the rest stays in colour.
 
-With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 a second each). Each picture is drawn with a frame of its own and the drone that is flown goes first, so its picture keeps its 20 a second. A typical frame was 77 a second with no camera on, 66 with one and 61 with three, measured without a window on the screen (`-RenderOffscreen`).
+With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 to 10 a second each).
 
 ![The flying page with the cameras of two wingmen](../docs/images/eardstapa/flying-page-wingmen.jpg)
 
@@ -203,11 +211,34 @@ With wingmen, the C key adds small pictures from their cameras (480 x 270, 5 a s
 
 **The temperatures are stand-ins, not physics.** Each kind of thing has one for night and one for a sunny noon, in `HEAT` in `Tools/make_look.py`: targets and vehicles always the warmest, roads and roofs warmer than grass by day, tree crowns a little cooler than grass by day, and water the coldest by day. After dark, ground and roofs that face the sky cool more than walls and trees. Sides towards the sun and dark surfaces are a little warmer by day. Nothing heats up or cools down, shadows are not in it, rain doesn't show, and all targets are equally warm, real or not. Fog hides less than in an ordinary picture, by a guess. `visible` and `through_fog` are worked out as for an ordinary picture.
 
-With one thermal live camera on, a typical frame was 57 a second, the average 50 and the slowest 1% 35. It costs nothing while no thermal camera is on.
-
 ## Like a real camera
 
 Scans and live views have some of the faults of a small camera: noise that grows in the dark, blur when the drone moves or turns, dark corners, slightly bent lines, and in live views an exposure that takes a moment to settle. The window has none of them. A scenario sets each from 0 to 1 with its [`camera` block](../docs/companion.md#light-and-weather); `-Noise=`, `-Blur=`, `-Distortion=`, `-Vignette=` and `-Exposure=` (0.5) do the same for a scenario that says nothing.
+
+Live views are made like a video feed, not like a game:
+
+- **A shutter.** Each picture is blurred only by what moved while its shutter was open: 1/100 s by day and up to 1/30 s at dusk, with `Blur` at 0.5. Nothing of an earlier picture is mixed in, so there are no trails, and nothing is smoothed between pictures.
+- **A steady clock.** 30 pictures a second, 32 to 34 ms apart.
+- **A rolling shutter.** The rows are read out one after another in 1/50 s, so in a fast turn upright things lean.
+- **Noise** that is finer by day and coarser and stronger in the dark.
+- **Compression.** Blocks that hardly changed are kept from the picture before, and a picture that moves a lot is compressed harder, so it gets softer and blockier.
+
+| | |
+|---|---|
+| ![](../docs/images/eardstapa/feed-yaw.jpg) A fast turn by day | ![](../docs/images/eardstapa/feed-dusk-yaw.jpg) The same at dusk |
+
+![Hovering, by day and at dusk](../docs/images/eardstapa/feed-hover.jpg)
+
+HARIS can ask for a poorer picture, as over a weak video link ([more](../docs/companion.md)). It then has less detail, more blocks and fewer pictures a second, and at the lowest levels pieces go missing or it stands still for a moment. Measured while hovering, 960 x 540:
+
+| Quality | Bytes a picture | Pictures a second, as asked in the test |
+|---|---|---|
+| 1 | 48,000 | 30 |
+| 0.6 | 18,000 | 13 |
+| 0.3 | 10,000 | 7 |
+| 0.1 | 5,000 | 4 |
+
+![Quality 1, 0.6, 0.3 and 0.1, hovering and in a turn](../docs/images/eardstapa/feed-quality.jpg)
 
 At night drones show a red light on the left, a green one on the right and a white one behind. The L key on the flying page puts a searchlight under the drone.
 
@@ -232,8 +263,7 @@ Drag on the page's picture to turn the camera, and turn the wheel to zoom. In th
 |---|---|
 | ![](../docs/images/eardstapa/view-cockpit-look-right.jpg) Looking across at a wingman | ![](../docs/images/eardstapa/view-zoom.jpg) Zoomed in 8 times on a drone 211 m away |
 
-In `chase` and `cockpit` the page puts green brackets round wingmen. On the laptop (RTX A2000) every place and style gives about 20 pictures and 62 to 68 frames a second, with the window at 1600 x 900.
-
+In `chase` and `cockpit` the page puts green brackets round wingmen. 
 `Seat.cpp` decides where the eye is, for cameras and window alike. `Cockpit.cpp` is the cockpit of the helicopter, the boat and the truck.
 
 ## The helicopter
@@ -269,15 +299,9 @@ The boat floats at the lake's level and leaves foam behind it. Trucks tilt with 
 
 ![Four vehicles with different views and styles](../docs/images/eardstapa/camera-wall.jpg)
 
-| Pictures | Size | Each arrives |
-|---|---|---|
-| 1 | 960 x 540 | 20 times a second |
-| 4 or 9 | 480 x 270 | 5 times a second |
-| 9, one of them flown by hand | 480 x 270, and 960 x 540 for the one that is flown | About 4 times a second; the pilot still gets 20, of which the wall shows about 6 |
+One picture is 960 x 540 and comes 30 times a second. Several are 480 x 270, and share about 24 pictures a second: 6 each for four. The one that is flown by hand stays large, at 30. When there is more to draw than time for it, all of them get slower alike.
 
-Eardstapa draws at most one camera in each frame of its window. So all the cameras together can't have more pictures a second than the window has frames, about 50 on this laptop. The one that is flown goes first, and the others share what is left evenly.
-
-A vehicle has one camera. Two pictures of the same vehicle on the wall show the same view, whatever is chosen for each.
+A vehicle can have several cameras at once, each with a view and a style of its own. Those that look the same way share one drawing ([what it costs](#what-the-cameras-cost)).
 
 ## Recorded flights
 
